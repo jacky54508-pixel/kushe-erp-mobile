@@ -26,11 +26,21 @@
     return unique.length===1?unique[0]:'依各案場請款設定';
   }
 
-  function buildCombinedView(rows){
+  function buildCombinedView(rows,options={}){
     if(!Array.isArray(rows)||rows.length<2)throw new Error('請至少選擇 2 張請款單');
     if(!window.KusheBillingPrint?.buildExternalView)throw new Error('正式請款 PDF 模組尚未載入');
+    const state=window.KuSheERPStore?.getState?.(),ledger=state?.meta?.billingAllowances,hasLedger=ledger!==undefined&&(!Array.isArray(ledger)||ledger.length>0);
+    if(!window.KusheBillingAdjustmentPrint&&hasLedger)throw new Error('折讓列印核對元件尚未載入，請重新整理後再匯出。');
+    if(hasLedger){
+      const ids=rows.map(row=>text(row?.id));
+      if(ids.some(id=>!id)||new Set(ids).size!==ids.length||!Array.isArray(state.billings))throw new Error('請款來源識別重複或缺漏，請重新選取並核對。');
+      rows=ids.map(id=>{const matches=state.billings.filter(row=>text(row.id)===id);if(matches.length!==1)throw new Error('來源請款已變動或不唯一，請重新選取並核對。');return matches[0]});
+    }
     if(!customerIdentity(rows[0])||rows.some((row)=>!sameCustomer(rows[0],row)))throw new Error('合併請款只能選擇同一客戶／設計公司的請款單');
-    const externalViews=rows.map((row)=>window.KusheBillingPrint.buildExternalView(row));
+    const externalViews=rows.map((row)=>window.KusheBillingPrint.buildExternalView(row,options));
+    const adjustmentPrint=window.KusheBillingAdjustmentPrint;
+    if(!adjustmentPrint&&externalViews.some(view=>view.billingAdjustment))throw new Error('折讓列印核對元件尚未載入，請重新整理後再匯出。');
+    const billingAdjustment=adjustmentPrint?.combine(externalViews)||null;
     const billings=rows.map((row,index)=>{
       const view=externalViews[index];
       return {
@@ -47,7 +57,8 @@
         totalAmount:num(view.totalAmount),
         retentionAmount:num(view.retentionAmount),
         receivableAmount:num(view.receivableAmount),
-        publicNote:text(view.publicNote)
+        publicNote:text(view.publicNote),
+        ...(view.billingAdjustment?{billingAdjustment:adjustmentPrint.validate(view.billingAdjustment,adjustmentPrint.amountsFromView(view))}:{})
       };
     });
     const dates=billings.map((row)=>row.date).filter(Boolean).sort();
@@ -71,14 +82,15 @@
       billings,
       projects,
       totals,
+      ...(billingAdjustment?{billingAdjustment}:{}),
       company:externalViews[0]?.company||{},
-      fileName:`${safeFile(['酷舍_合併請款單',customer,monthLabel].filter(Boolean).join('_'))}.pdf`
+      fileName:`${safeFile(['酷舍_合併請款單',customer,monthLabel,billingAdjustment?(billingAdjustment.edition==='original'?'原請款留存':'目前請款'):''].filter(Boolean).join('_'))}.pdf`
     };
   }
 
   function openView(view,autoPrint){
     const payload=encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(view)))));
-    const url=new URL(`billing-bundle-print.html?v=p41-k29-print-20261127-1&print=${autoPrint?'1':'0'}`,location.href);
+    const url=new URL(`billing-bundle-print.html?v=p41-k31-adjusted-billing-20261128-1&print=${autoPrint?'1':'0'}`,location.href);
     url.hash=payload;
     location.assign(url.href);
   }
@@ -88,7 +100,7 @@
     sameCustomer,
     buildCombinedView,
     openView,
-    export(rows){openView(buildCombinedView(rows),true)},
-    print(rows){openView(buildCombinedView(rows),false)}
+    export(rows,options={}){openView(buildCombinedView(rows,options),true)},
+    print(rows,options={}){openView(buildCombinedView(rows,options),false)}
   };
 }());
