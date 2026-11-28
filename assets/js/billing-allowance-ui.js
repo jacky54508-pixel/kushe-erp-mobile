@@ -121,7 +121,7 @@
       '<fieldset class="billing-allowance-source" data-allowance-evidence="'+esc(invoice.id)+'" data-evidence-billing="'+esc(bill.id)+'"><legend>已開票依據 · '+esc(bill.number||bill.id)+'</legend><p class="allowance-note">原發票 '+esc(invoice.invoiceNumber||invoice.number||'票號待核對')+'。此來源有折讓時，請填已核對的憑證資料。</p><div class="billing-allowance-fields"><label><span>折讓／更正憑證編號</span><input data-voucher-reference maxlength="200"></label><label><span>憑證日期</span><input type="date" data-voucher-date></label></div><label class="allowance-check"><input type="checkbox" data-voucher-verified><span>已核對本次折讓／撤銷所需的票據處理與憑證。</span></label></fieldset>').join('');
   }
   function historyMarkup(history) {
-    return '<h3>折讓與撤銷歷程</h3>'+(history.length?history.map(h=>'<article class="allowance-history-row"><header><strong>'+esc(h.date||'')+' · '+esc(h.eventType==='reverse'?'折讓撤銷':h.status==='reversed'?'折讓（已撤銷）':'已入帳折讓')+' · '+money(h.approvedGrossReduction)+'</strong>'+(h.canReverse?'<button type="button" class="commission-secondary" data-allowance-reverse="'+esc(h.id)+'">預覽撤銷</button>':'')+'</header><p>'+esc(h.reason||'')+' · 核定依據 '+esc(h.reference||'—')+'</p><small>紀錄 '+esc(h.id)+(h.reverseOf?' · 對應原折讓 '+esc(h.reverseOf):'')+'</small></article>').join(''):'<p class="allowance-note">目前沒有正式入帳折讓。</p>');
+    return '<h3>折讓與撤銷歷程</h3>'+(history.length?'<button type="button" class="commission-secondary" data-allowance-print>預覽目前請款單</button><p class="allowance-note">只列正式入帳的折讓與目前餘額；尚未入帳的表單內容不列入。</p>'+history.map(h=>'<article class="allowance-history-row"><header><strong>'+esc(h.date||'')+' · '+esc(h.eventType==='reverse'?'折讓撤銷':h.status==='reversed'?'折讓（已撤銷）':'已入帳折讓')+' · '+money(h.approvedGrossReduction)+'</strong>'+(h.canReverse?'<button type="button" class="commission-secondary" data-allowance-reverse="'+esc(h.id)+'">預覽撤銷</button>':'')+'</header><p>'+esc(h.reason||'')+' · 核定依據 '+esc(h.reference||'—')+'</p><small>紀錄 '+esc(h.id)+(h.reverseOf?' · 對應原折讓 '+esc(h.reverseOf):'')+'</small></article>').join(''):'<p class="allowance-note">目前沒有正式入帳折讓。</p>');
   }
   function commissionImpactMarkup(impact) {
     if(!impact)return '';
@@ -183,6 +183,19 @@
     document.addEventListener('keydown',keydown);window.addEventListener('kushe:data-updated',invalidateExternal);
     activeClose=close;previewButton.textContent='核對雲端並預覽';
     $$('[data-allowance-close]',shade).forEach(b=>b.onclick=close);
+    $('[data-allowance-print]',shade)?.addEventListener('click',()=>{
+      if(busy)return;
+      try{
+        if(options.externalDocumentId){
+          if(!window.KusheBillingGroups?.printSaved)throw new Error('合併請款列印元件尚未載入，請重新整理。');
+          window.KusheBillingGroups.printSaved(String(options.externalDocumentId));
+        }else{
+          const records=store.getState().billings.filter(row=>String(row.id)===String(options.billingId));
+          if(records.length!==1||!window.KusheBillingPrint?.print)throw new Error('原請款或列印元件待核對，請重新開啟。');
+          window.KusheBillingPrint.print(records[0],{edition:'current',newTab:true});
+        }
+      }catch(error){window.KushePhase1?.toast(error.message||String(error))}
+    });
     shade.addEventListener('click',event=>{if(event.target===shade)close()});
     form.addEventListener('input',event=>{if(event.target===confirm){post.disabled=!checked?.allowed||!confirm.checked||busy;return}const terms=event.target.closest('[data-legacy-payment-terms]');if(terms&&!event.target.matches('[data-legacy-terms-confirmed]'))$('[data-legacy-terms-confirmed]',terms).checked=false;invalidate();message.textContent=''});
     form.addEventListener('change',event=>{if(event.target!==confirm)invalidate();else post.disabled=!checked?.allowed||!confirm.checked||busy});

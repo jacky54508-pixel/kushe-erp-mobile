@@ -230,7 +230,6 @@
     const backup = content.cloneNode(true);
     const noteModel = analyzeNote(rawNote);
     const originalSeal = signature.querySelector('#formalCompanySeal');
-    const originalLogo = head.querySelector('#formalCompanyLogo');
     const originalPricing = content.querySelector(':scope > .actual-pricing-label');
     const contextTemplate = document.createElement('div');
     contextTemplate.className = 'p41-quote-contract-context';
@@ -609,8 +608,8 @@
         throw fail('QUOTATION_PRICING_LABEL_PRESERVATION_FAILED', '計價方式顯示核對失敗，已停止列印。');
       }
       if (!content.contains(signature)) throw fail('QUOTATION_SIGNATURE_MISSING', '簽章區分頁核對失敗，已停止列印。');
-      if (document.querySelectorAll('#formalCompanyLogo').length !== 1 || document.querySelectorAll('#formalCompanySeal').length !== 1 ||
-          document.getElementById('formalCompanyLogo') !== originalLogo || document.getElementById('formalCompanySeal') !== originalSeal) {
+      if (document.querySelectorAll('#formalCompanyLogo,.company-logo,.company-logo-frame').length !== 0 || document.querySelectorAll('#formalCompanySeal').length !== 1 ||
+          document.getElementById('formalCompanySeal') !== originalSeal) {
         throw fail('QUOTATION_ASSET_PRESERVATION_FAILED', '公司圖片分頁核對失敗，已停止列印。');
       }
       await Promise.all(Array.from(content.querySelectorAll('img')).filter(image => image.src).map(async image => {

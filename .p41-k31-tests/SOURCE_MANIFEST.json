@@ -1,0 +1,89 @@
+{
+  "baseCommit": "fdc581d5c8ec36b7c41d33263e0f71ed37ba82bf",
+  "files": {
+    ".github/workflows/p41-k31-adjusted-billing.yml": {
+      "bytes": 4270,
+      "sha256": "11cc9ef9bac831d46385b4b6b14848ba3f9cc5c2efef9560890a65733af3f192"
+    },
+    ".p41-k31-tests/README.md": {
+      "bytes": 3260,
+      "sha256": "046058b3db558d4c26e6763d63e8296b01c8e6ab8395c5bea9daca2dc938dd19"
+    },
+    ".p41-k31-tests/browser_print.py": {
+      "bytes": 28104,
+      "sha256": "f01fd34ab5eae43591892b9e8e74ec1860bbd8cb143df7c776b9237d143545c1"
+    },
+    ".p41-k31-tests/fixture.py": {
+      "bytes": 2324,
+      "sha256": "33b0e66faf0984ddde36424f5ca80228120b08b26de85745cd09b7c6c7882ee2"
+    },
+    ".p41-k31-tests/legacy_print_resources.py": {
+      "bytes": 2878,
+      "sha256": "f6fe18b16712fcee79f11cc083e006e15380409d76c786758fdc19b8eb3365ec"
+    },
+    ".p41-k31-tests/probe_print_projection.cjs": {
+      "bytes": 22068,
+      "sha256": "65a877f386c2ed7d162255e907621d9986ad3a054b5baefed1d0373402142259"
+    },
+    ".p41-k31-tests/run_acceptance.py": {
+      "bytes": 3164,
+      "sha256": "e904f9176d45373796bcbc747433fd9aa7daa218fff757597048cbd666a9a3c2"
+    },
+    ".p41-k31-tests/source_guard.py": {
+      "bytes": 6437,
+      "sha256": "38be4b0e59f288d327032523be0b08d2ab55a44514b202caff565f4a93453899"
+    },
+    "assets/js/billing-adjustment-print.js": {
+      "bytes": 12451,
+      "sha256": "577f2ad661ad1dafe83d6bd8ace240e40af1f327ece37cafe70a57dec39c3c70"
+    },
+    "assets/js/billing-allowance-ui.js": {
+      "bytes": 33951,
+      "sha256": "9f2a7f02f1e44a49edd10be6415406303d54db246499752c20307ee82826b90b"
+    },
+    "assets/js/billing-bundle-print.js": {
+      "bytes": 5931,
+      "sha256": "b2e0c27e5c38cdf5aca4314aed595b033df2361d37326f26819dd1a7c48c8c0e"
+    },
+    "assets/js/billing-groups.js": {
+      "bytes": 56596,
+      "sha256": "00899973c9362054988e4c132f8dd0c014712674ba80ddde61711c0669f70284"
+    },
+    "assets/js/billing-print.js": {
+      "bytes": 9730,
+      "sha256": "dfdb974fec9a2d5944b3447f0d4a2ee638fe309734bc3260099294d5443b487f"
+    },
+    "assets/js/billing.js": {
+      "bytes": 235689,
+      "sha256": "dcb5784ffb96d0641644329666a629273387f51b2b4abb60972316272fa22716"
+    },
+    "assets/js/cloud-sync.js": {
+      "bytes": 137280,
+      "sha256": "6aa436bdc69f73ba28891b82eb37f08056dce5bcd6857bf8f96c1106cf18ffde"
+    },
+    "assets/js/erp-store.js": {
+      "bytes": 1098861,
+      "sha256": "6b1788b36601793d94ae8818f6b98cfd81985cb9394b194c85a8957cba21729a"
+    },
+    "assets/js/external-billing-print.js": {
+      "bytes": 11958,
+      "sha256": "f3ba287626eed07638391b9f0ea00f3502938da3a881b3c033b50cae1f010f1d"
+    },
+    "billing-bundle-print.html": {
+      "bytes": 24035,
+      "sha256": "e161f38680d5d35f81b5dda0e996fb7d055a958195fd35e933fa21a0048e4ddc"
+    },
+    "billing-print.html": {
+      "bytes": 57943,
+      "sha256": "e023015f494241c0cfe27c7285da0203ece249bccc0dac0840e9af4cede7c663"
+    },
+    "external-billing-print.html": {
+      "bytes": 4593,
+      "sha256": "43854e0b348776f577f0ee7d9d2ef7d70132ed1751797cd26f1bb61cf5b3b806"
+    },
+    "index.html": {
+      "bytes": 34644,
+      "sha256": "aeb4def65e15df6864eb7a5ed15a49e69590f371bcfd95282315a4c724e0596a"
+    }
+  }
+}

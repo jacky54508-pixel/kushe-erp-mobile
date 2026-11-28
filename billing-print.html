@@ -139,13 +139,59 @@
     #paper.billing-document.invoice-group-document.k29-dense-single .k29-billing-footer .client-sign{grid-column:1;grid-row:2;width:90%;margin:0 auto}
     #paper.billing-document.invoice-group-document.k29-dense-single .k29-billing-footer .company-seals{grid-column:2;grid-row:2;min-width:0}
   </style>
+  <style>
+    /* K31: a separate reconciliation keeps every original detail amount intact. */
+    #paper.billing-document .billing-adjustment-notice{margin:2.5mm 0;padding:2.4mm 3.2mm;border:.25mm solid #9acfc7;border-left:1.2mm solid #07887f;border-radius:1.4mm;background:#eef9f6;color:#145d55;font-size:9pt;line-height:1.4;break-inside:avoid}
+    #paper.billing-document .billing-adjustment-notice strong{font-size:10pt}
+    #paper.billing-document .billing-adjustment-notice small{display:block;margin-top:.8mm;font-size:8pt}
+    #paper.billing-document .billing-adjustment-notice.original{border-color:#c9ad82;background:#fff7e9;color:#745226}
+    #paper.billing-document .billing-adjustment-summary{width:100%;margin-top:3mm;break-inside:avoid;page-break-inside:avoid}
+    #paper.billing-document .billing-adjustment-heading{display:flex;justify-content:space-between;align-items:center;gap:3mm;padding:2.2mm 3mm;background:#edf8f5;color:#145d55;font-size:10pt;font-weight:800;line-height:1.4}
+    #paper.billing-document .billing-adjustment-heading small{font-size:8pt;font-weight:500;white-space:nowrap}
+    #paper.billing-document .billing-adjustment-table th,#paper.billing-document .billing-adjustment-table td{padding:1.7mm 2.5mm;border-bottom:.2mm solid #d6e2e6;font-size:9pt;line-height:1.35;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+    #paper.billing-document .billing-adjustment-table thead th{background:#f6f9fb;font-size:8.2pt;color:#496477}
+    #paper.billing-document .billing-adjustment-table th:first-child{width:25%;text-align:left}
+    #paper.billing-document .billing-adjustment-table [data-effective]{font-weight:800;color:#08786f}
+    #paper.billing-document .billing-adjustment-table [data-adjustment-amount="receivable"]{background:#e9f8f4}
+    #paper.billing-document .billing-adjustment-settlement{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.6mm 5mm;padding:2.5mm 3mm;background:#fff}
+    #paper.billing-document .billing-adjustment-settlement>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2mm;align-items:center;font-size:8.2pt;line-height:1.35}
+    #paper.billing-document .billing-adjustment-settlement span{overflow-wrap:anywhere}
+    #paper.billing-document .billing-adjustment-settlement strong{font-size:9pt;white-space:nowrap;font-variant-numeric:tabular-nums}
+    #paper.billing-document .billing-adjustment-footnote{margin:0;padding:1.8mm 3mm;border-top:.2mm solid #d6e2e6;color:#536b7e;font-size:7.8pt;line-height:1.4}
+    #paper.billing-document.invoice-group-document.k29-dense-single .k29-billing-footer>.billing-adjustment-summary{grid-column:1/-1;grid-row:2;width:100%}
+    #paper.billing-document.invoice-group-document.k29-dense-single.billing-current-adjustment .k29-billing-footer .client-sign,#paper.billing-document.invoice-group-document.k29-dense-single.billing-current-adjustment .k29-billing-footer .company-seals{grid-row:3}
+    @media print{#paper.billing-document .billing-adjustment-notice,#paper.billing-document .billing-adjustment-summary{break-inside:avoid;page-break-inside:avoid}}
+    /* Short current bills retain both work tables and every reconciliation row.
+       Recover space from padding only; original copies, merged pagination,
+       quotations, type sizes and the real seal dimensions stay unchanged. */
+    @media print{
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-notice{display:flex;align-items:baseline;flex-wrap:wrap;gap:1mm 3mm;margin:1.8mm 0;padding:1.4mm 3mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-notice small{margin-top:0}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .section{margin-top:2.5mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .section-title{padding-top:1.6mm;padding-bottom:1.6mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .matrix th,
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .matrix td,
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .detail th,
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .detail td{padding-top:1.2mm;padding-bottom:1.2mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-summary{margin-top:2mm;break-after:avoid;page-break-after:avoid}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-heading{padding-top:1.4mm;padding-bottom:1.4mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-table th,
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-table td{padding-top:1.1mm;padding-bottom:1.1mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-settlement{gap:1mm 5mm;padding-top:1.6mm;padding-bottom:1.6mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-footnote{padding-top:1.2mm;padding-bottom:1.2mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .note{margin-top:2.5mm;padding:2mm 3.5mm;break-after:avoid;page-break-after:avoid}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .sign{margin-top:2.5mm}
+    }
+  </style>
+  <link rel="stylesheet" href="assets/css/p41-k31-formal-documents.css?v=p41-k31-formal-documents-20261128-1">
 </head>
 <body>
-  <div class="toolbar"><button id="safePrintButton" onclick="printDocument()" disabled>載入公司 LOGO／大小章中…</button><button class="close" onclick="closePrintView()">關閉</button></div>
+  <div class="toolbar"><button id="safePrintButton" onclick="printDocument()" disabled>載入公司大小章中…</button><button class="close" onclick="closePrintView()">關閉</button></div>
   <main class="paper" id="paper"></main>
   <script src="assets/js/display-sort.js?v=20260913-p17-3-house-sort1"></script>
   <script src="assets/js/external-billing-invoice.js?v=p39-inv1-source1"></script>
-  <script src="assets/js/p41-quote-pagination.js?v=p41-k27-quote-export-20261127-4"></script>
+  <script src="assets/js/billing-adjustment-print.js?v=p41-k31-adjusted-billing-20261128-1"></script>
+  <script src="assets/js/p41-quote-pagination.js?v=p41-k31-formal-documents-20261128-1"></script>
   <script>
     const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const n=v=>Number(v)||0;
@@ -157,6 +203,16 @@
     function closePrintView(){const current=location.href;try{window.close()}catch(e){}setTimeout(()=>{if(window.closed)return;if(history.length>1){try{history.back()}catch(e){}setTimeout(()=>{if(location.href===current)location.replace(new URL('index.html',location.href).href)},400)}else location.replace(new URL('index.html',location.href).href)},100)}
     function removeSealBackground(image){const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const context=canvas.getContext('2d');context.drawImage(image,0,0);const pixels=context.getImageData(0,0,canvas.width,canvas.height);for(let index=0;index<pixels.data.length;index+=4){if(pixels.data[index]>235&&pixels.data[index+1]>235&&pixels.data[index+2]>235){pixels.data[index]=255;pixels.data[index+1]=255;pixels.data[index+2]=255}}context.putImageData(pixels,0,0);image.src=canvas.toDataURL('image/png')}
     let d={};try{d=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(location.hash.slice(1))))))}catch(e){document.getElementById('paper').innerHTML='<p class="empty">無法讀取文件資料</p>'}
+    let billingAdjustment=null,billingDisplayAmounts=null,billingAdjustmentError='';
+    if(d.billingAdjustment!==undefined){
+      try{
+        const adjustmentPrint=window.KusheBillingAdjustmentPrint;
+        if(d.documentType!=='billing'||typeof adjustmentPrint?.validate!=='function'||typeof adjustmentPrint?.amountsFromView!=='function'||typeof adjustmentPrint?.displayAmounts!=='function')throw new Error('折讓列印核對元件未載入或文件種類不符，請重新開啟請款單。');
+        billingAdjustment=adjustmentPrint.validate(d.billingAdjustment,adjustmentPrint.amountsFromView(d));
+        billingDisplayAmounts=adjustmentPrint.displayAmounts({...d,billingAdjustment});
+        d.billingAdjustment=billingAdjustment;
+      }catch(error){billingAdjustment=null;billingAdjustmentError=error.message||'折讓後請款金額未通過核對，已停止匯出。';}
+    }
     const lines=Array.isArray(d.lines)?d.lines:[],allLinesActual=lines.length>0&&lines.every(line=>line.pricingType==='actual'),c=d.company||{},isQuote=d.documentType==='quotation',isActual=isQuote&&(d.pricingMode==='actual'||d.pricingMode==='mixed'&&allLinesActual),hasTax=isQuote||d.invoiceStatus!=='no_invoice',retention=n(d.retentionAmount),companyInfo=[c.taxId&&'統編 '+c.taxId,c.address,c.phone,c.line&&'LINE：'+c.line].filter(Boolean),houses=[...new Set(lines.map(x=>x.house))].sort(window.KusheDisplaySort.compareHouse),items=[...new Set(lines.map(x=>x.item).filter(Boolean))],sum=(rows,key)=>rows.reduce((total,row)=>total+n(row[key]),0);
     const matrixQuantity=value=>lines.some(line=>['historical-supplement','external-document'].includes(line.sourcePricingType))?new Intl.NumberFormat('zh-TW',{maximumFractionDigits:4}).format(n(value)):q(value);
     const matrix=!isQuote&&houses.length?`<section class="section"><div class="section-title">戶別施工統計</div><table class="matrix"><thead><tr><th>戶別</th>${items.map(item=>`<th>${esc(item)}</th>`).join('')}<th>統計</th></tr></thead><tbody>${houses.map(house=>{const rows=lines.filter(row=>row.house===house);return`<tr><td>${esc(house)}</td>${items.map(item=>`<td>${matrixQuantity(sum(rows.filter(row=>row.item===item),'qty'))}</td>`).join('')}<td>${matrixQuantity(sum(rows,'qty'))}</td></tr>`}).join('')}<tr class="grand"><td>合計</td>${items.map(item=>`<td>${matrixQuantity(sum(lines.filter(row=>row.item===item),'qty'))}</td>`).join('')}<td>${matrixQuantity(sum(lines,'qty'))}</td></tr></tbody></table></section>`:'';
@@ -170,7 +226,17 @@
     const billingRows=[...billingGroups.values()].map(x=>`<tr><td class="item">${x.sourcePricingType==='historical-supplement'&&x.house?esc(x.house)+'｜':''}${esc(x.item||'—')}</td><td class="center">${esc(x.unit||'—')}</td><td class="num">${['historical-supplement','external-document'].includes(x.sourcePricingType)?new Intl.NumberFormat('zh-TW',{maximumFractionDigits:4}).format(n(x.qty)):q(x.qty)}</td><td class="num">${x.price===null||x.price===undefined?'—':['historical-supplement','external-document'].includes(x.sourcePricingType)?'$'+new Intl.NumberFormat('zh-TW',{maximumFractionDigits:4}).format(n(x.price)):m(x.price)}</td><td class="num">${m(x.amount)}</td></tr>`).join('');
     const billingDetailTotal=!isQuote&&hasTax&&d.taxMode==='含稅'?d.totalAmount:d.salesAmount;
     const detail=isQuote?(isActual?`<section class="section"><div class="section-title">施工明細</div><table class="detail"><colgroup><col style="width:52%"><col style="width:11%"><col style="width:13%"><col style="width:24%"></colgroup><thead><tr><th>品名</th><th>單位</th><th>數量</th><th>單價</th></tr></thead><tbody>${quoteRows||'<tr><td class="empty" colspan="4">無明細資料</td></tr>'}</tbody></table></section>`:`<section class="section"><div class="section-title">施工明細</div><table class="detail"><colgroup><col style="width:44%"><col style="width:10%"><col style="width:12%"><col style="width:16%"><col style="width:18%"></colgroup><thead><tr><th>品名</th><th>單位</th><th>數量</th><th>單價${hasTax?'(未稅)':''}</th><th>金額${hasTax?'(未稅)':''}</th></tr></thead><tbody>${quoteRows||'<tr><td class="empty" colspan="5">無明細資料</td></tr>'}<tr class="line-total"><td colspan="4">明細合計</td><td class="num">${m(d.salesAmount)}</td></tr></tbody></table></section>`):`<section class="section"><div class="section-title">施工項目彙總</div><table class="detail"><colgroup><col style="width:46%"><col style="width:9%"><col style="width:12%"><col style="width:15%"><col style="width:18%"></colgroup><thead><tr><th>施工項目</th><th>單位</th><th>總數量</th><th>單價</th><th>小計</th></tr></thead><tbody>${billingRows||'<tr><td class="empty" colspan="5">無明細資料</td></tr>'}<tr class="line-total"><td colspan="4">明細合計</td><td class="num">${m(billingDetailTotal)}</td></tr></tbody></table></section>`;
-    const summary=isActual?`<div class="actual-pricing-label">實做實算</div>`:hasTax?`<section class="summary"><div class="summary-row"><span>未稅金額</span><strong>${m(d.salesAmount)}</strong></div><div class="summary-row"><span>${isQuote?'稅金（5%）':'營業稅'}</span><strong>${m(d.taxAmount)}</strong></div><div class="summary-row total"><span>${isQuote?'含稅總價':'請款金額'}</span><strong>${m(d.totalAmount)}</strong></div>${!isQuote&&retention>0?`<div class="summary-row"><span>保留款</span><strong>-${m(retention)}</strong></div><div class="summary-row receivable"><span>本期實領／應收</span><strong>${m(d.receivableAmount)}</strong></div>`:''}</section>`:`<section class="summary"><div class="summary-row total"><span>請款金額</span><strong>${m(d.totalAmount)}</strong></div>${retention>0?`<div class="summary-row"><span>保留款</span><strong>-${m(retention)}</strong></div><div class="summary-row receivable"><span>本期實領／應收</span><strong>${m(d.receivableAmount)}</strong></div>`:''}</section>`;
+    const originalSummary=isActual?`<div class="actual-pricing-label">實做實算</div>`:hasTax?`<section class="summary"><div class="summary-row"><span>未稅金額</span><strong>${m(d.salesAmount)}</strong></div><div class="summary-row"><span>${isQuote?'稅金（5%）':'營業稅'}</span><strong>${m(d.taxAmount)}</strong></div><div class="summary-row total"><span>${isQuote?'含稅總價':'請款金額'}</span><strong>${m(d.totalAmount)}</strong></div>${!isQuote&&retention>0?`<div class="summary-row"><span>保留款</span><strong>-${m(retention)}</strong></div><div class="summary-row receivable"><span>本期實領／應收</span><strong>${m(d.receivableAmount)}</strong></div>`:''}</section>`:`<section class="summary"><div class="summary-row total"><span>請款金額</span><strong>${m(d.totalAmount)}</strong></div>${retention>0?`<div class="summary-row"><span>保留款</span><strong>-${m(retention)}</strong></div><div class="summary-row receivable"><span>本期實領／應收</span><strong>${m(d.receivableAmount)}</strong></div>`:''}</section>`;
+    function renderAdjustmentSummary(projection){
+      const labels=[['untaxed','未稅金額'],['tax','稅額'],['grossTotal','請款總額'],['retention','保留款'],['receivable','本期應收']];
+      const rows=labels.map(([key,label])=>'<tr data-adjustment-amount="'+key+'"><th scope="row">'+label+'</th><td data-original>'+m(projection.original[key])+'</td><td data-adjustment>'+(projection.adjustment[key]>0?'−':'')+m(projection.adjustment[key])+'</td><td data-effective>'+m(billingDisplayAmounts[key])+'</td></tr>').join('');
+      const paid=projection.settlement,settlementLabels=[['received','已收／已沖銷'],['outstanding','目前未收款'],['pendingChequeReserved','待兌現支票（未列已收）'],['available','扣除待兌現後可收款']];
+      if(paid&&(projection.original.retention>0||paid.retentionReceived>0))settlementLabels.push(['retentionReceived','已收保留款'],['retentionOutstanding','未收保留款']);
+      const settlement=paid?'<div class="billing-adjustment-settlement">'+settlementLabels.map(([key,label])=>'<div data-settlement="'+key+'"><span>'+label+'</span><strong>'+m(paid[key])+'</strong></div>').join('')+'</div>':'';
+      return '<section class="summary billing-adjustment-summary"><div class="billing-adjustment-heading"><span>請款金額核對</span><small>調整日期 '+esc(projection.adjustmentDate)+'</small></div><table class="billing-adjustment-table"><thead><tr><th>項目</th><th>原請款</th><th>累計折讓</th><th>調整後</th></tr></thead><tbody>'+rows+'</tbody></table>'+settlement+'<p class="billing-adjustment-footnote">'+(projection.hasActiveAllowance?'原施工明細與議價調整金額分別列示；本次請款依上方調整後金額。':'折讓已全數撤銷，請款金額已依核定結果恢復。')+'</p></section>';
+    }
+    const summary=billingAdjustment?.edition==='current'?renderAdjustmentSummary(billingAdjustment):originalSummary;
+    const billingAdjustmentNotice=billingAdjustment?billingAdjustment.edition==='original'?'<section class="billing-adjustment-notice original"><strong>原請款留存版・已有調整歷程，僅供核對</strong></section>':'<section class="billing-adjustment-notice"><strong>'+(billingAdjustment.hasActiveAllowance?'議價調整後請款':'目前請款（折讓已撤銷）')+'</strong><small>原施工明細及核定後的請款金額如下。</small></section>':'';
     // P39-INV-1: only the merged billing print payload carries invoices.
     // Validate against the already-validated original billing sums. No writes.
     const invoiceRefs=!isQuote&&d.sourceInvoiceReferences?
@@ -196,8 +262,15 @@
     // Never replace or recalculate the ERP source invoice/receivable records.
     const denseInvoiceGroup=isMergedExternalBilling&&
       (houses.length>9||items.length>5||lines.length>12);
-    let billingRenderError='';
-    if(denseInvoiceGroup&&(lines.length>50||
+    let billingRenderError=billingAdjustmentError;
+    if(!billingRenderError&&billingAdjustment){
+      const originalLineTotal=lines.reduce((total,line)=>total+(typeof line?.amount==='number'?line.amount:NaN),0);
+      if(!lines.every(line=>typeof line?.amount==='number'&&Number.isFinite(line.amount)&&line.amount>=0)||
+        !Number.isFinite(originalLineTotal)||originalLineTotal>Number.MAX_SAFE_INTEGER||
+        !Number.isSafeInteger(Math.round(originalLineTotal))||Math.round(originalLineTotal)!==billingDetailTotal)
+        billingRenderError='原施工明細與原請款合計不一致，已停止匯出；請先核對原始明細。';
+    }
+    if(!billingRenderError&&denseInvoiceGroup&&(lines.length>50||
         !lines.every(line=>Number.isFinite(Number(line.qty))&&
           Number.isFinite(Number(line.price))&&
           Number.isFinite(Number(line.amount)))||
@@ -254,17 +327,17 @@
     const documentMatrix=denseInvoiceGroup?'':matrix;
     const documentDetail=denseInvoiceGroup?denseDetails:detail;
 
-    document.title=d.fileName||d.title||'酷舍對外文件';const paper=document.getElementById('paper');paper.classList.toggle('billing-document',!isQuote);paper.classList.toggle('quotation-document',isQuote);paper.classList.toggle('invoice-group-document',isMergedExternalBilling);paper.classList.toggle('reference-template',!isQuote&&d.referenceTemplateStyle==='dali-standard-2026-11');paper.innerHTML=`<header class="head"><div class="company-block"><span class="company-logo-frame"><img class="company-logo" id="formalCompanyLogo" alt="酷舍企業" onerror="this.hidden=true"></span><div class="company"><h1>${esc(c.name||'酷舍企業有限公司')}</h1><div class="en">${esc(c.englishName||'Cool Sir Limited Company')}</div><div class="sub">${companyInfo.map(value=>`<span>${esc(value)}</span>`).join('')}</div></div></div><div class="doc-title"><h2>${esc(d.title||'請款單')}</h2></div></header><section class="info"><div><span class="label">客戶</span>${esc(d.customer||'—')}</div><div><span class="label">案場</span>${esc(d.project||'—')}</div><div><span class="label">日期</span>${esc(d.date||'—')}</div>${isActual?`<div><span class="label">稅別</span>${esc(d.taxMode==='含稅'?'含稅':'未稅')}</div>`:`<div><span class="label">稅額方式</span>${esc(d.taxMode||'—')}</div>`}</section>${mergedScope}${documentMatrix}${documentDetail}${groupedSummary}${summary}${d.publicNote?`<section class="note"><b>備註：</b><br>${esc(d.publicNote)}</section>`:''}<section class="sign"><div class="client-sign">客戶簽章</div><div class="company-seals"><div>公司大小章</div><div class="seal-wrap"><img class="seal" id="formalCompanySeal" alt="公司大小章" onerror="this.hidden=true"></div></div></section>`;if(isQuote)paper.innerHTML=`<div class="quotation-content" id="quotationContent">${paper.innerHTML}</div>`;
+    document.title=d.fileName||d.title||'酷舍對外文件';const paper=document.getElementById('paper');paper.classList.toggle('billing-document',!isQuote);paper.classList.toggle('quotation-document',isQuote);paper.classList.toggle('invoice-group-document',isMergedExternalBilling);paper.classList.toggle('reference-template',!isQuote&&d.referenceTemplateStyle==='dali-standard-2026-11');paper.classList.toggle('billing-current-adjustment',billingAdjustment?.edition==='current');paper.innerHTML=`<header class="head"><div class="company-block"><div class="company"><h1>${esc(c.name||'酷舍企業有限公司')}</h1><div class="en">${esc(c.englishName||'Cool Sir Limited Company')}</div><div class="sub">${companyInfo.map(value=>`<span>${esc(value)}</span>`).join('')}</div></div></div><div class="doc-title"><h2>${esc(d.title||'請款單')}</h2></div></header><section class="info"><div><span class="label">客戶</span>${esc(d.customer||'—')}</div><div><span class="label">案場</span>${esc(d.project||'—')}</div><div><span class="label">日期</span>${esc(d.date||'—')}</div>${isActual?`<div><span class="label">稅別</span>${esc(d.taxMode==='含稅'?'含稅':'未稅')}</div>`:`<div><span class="label">稅額方式</span>${esc(d.taxMode||'—')}</div>`}</section>${mergedScope}${billingAdjustmentNotice}${documentMatrix}${documentDetail}${groupedSummary}${summary}${d.publicNote?`<section class="note"><b>備註：</b><br>${esc(d.publicNote)}</section>`:''}<section class="sign"><div class="client-sign">客戶簽章</div><div class="company-seals"><div>公司大小章</div><div class="seal-wrap"><img class="seal" id="formalCompanySeal" alt="公司大小章" onerror="this.hidden=true"></div></div></section>`;if(isQuote)paper.innerHTML=`<div class="quotation-content" id="quotationContent">${paper.innerHTML}</div>`;
     function centerPaperInViewport(){const zoom=Number.parseFloat(getComputedStyle(paper).zoom)||1,viewportWidth=document.documentElement.clientWidth;paper.style.setProperty('--preview-center-left',`${viewportWidth/(2*zoom)}px`)}
     if(window.matchMedia('screen').matches){centerPaperInViewport();window.addEventListener('resize',()=>requestAnimationFrame(centerPaperInViewport),{passive:true})}
-    // P40-16CK: original same-origin company logo + red seals must be decoded
+    // K31: only the original same-origin company seals are printed and decoded
     // (including post-processing) before the print button becomes enabled.
     async function loadAssets(){
       const enterpriseUrl=/\/beta(?:\/|$)/.test(window.location.pathname)?'../enterprise/index.html':'./enterprise/index.html';
       const response=await fetch(enterpriseUrl,{cache:'no-store'});
       if(!response.ok)throw new Error('ENTERPRISE_ASSET_FETCH_FAILED');
       const source=await response.text();
-      for(const [name,id] of [['companyLogoAsset','formalCompanyLogo'],['companySealAsset','formalCompanySeal']]){
+      for(const [name,id] of [['companySealAsset','formalCompanySeal']]){
         const start=source.indexOf('const '+name+'=');
         if(start<0)throw new Error('MISSING_'+name);
         let end=source.indexOf(';\n',start);
@@ -288,7 +361,6 @@
         image.hidden=false;
         image.decoding='sync';
         image.src=prepared.src;
-        if(id==='formalCompanyLogo')image.style.display='block';
         await image.decode();
         if(!image.complete||!image.naturalWidth)throw new Error('IMAGE_NOT_READY_'+id);
       }
@@ -338,7 +410,7 @@
       ruler.style.cssText='position:absolute;visibility:hidden;width:210mm;height:297mm;left:0;top:0;pointer-events:none';doc.body.append(ruler);
       const page=ruler.getBoundingClientRect(),box=host.getBoundingClientRect(),style=view.getComputedStyle(host),overflows=[];
       let bottom=box.top;
-      const nodes=Array.from(host.querySelectorAll('th,td,.head,.info>div,.summary-row,.note,.client-sign,.company-seals,img'));
+      const nodes=Array.from(host.querySelectorAll('th,td,.head,.info>div,.summary-row,.billing-adjustment-notice,.billing-adjustment-heading,.billing-adjustment-settlement>div,.billing-adjustment-footnote,.note,.client-sign,.company-seals,img'));
       nodes.forEach((node,index)=>{
         const rect=node.getBoundingClientRect();if(!rect.width||!rect.height)return;
         bottom=Math.max(bottom,rect.bottom);
@@ -421,12 +493,12 @@
       window.__billingPrintReady=false;
       window.__billingPrintError='COMPANY_IMAGES_NOT_READY';
       safePrintButton.disabled=true;
-      safePrintButton.textContent='公司圖片未載入，禁止匯出';
+      safePrintButton.textContent='公司大小章未載入，禁止匯出';
       if(!document.getElementById('sealLoadError')){
         const notice=document.createElement('span');
         notice.id='sealLoadError';
         notice.setAttribute('role','alert');
-        notice.textContent='公司 LOGO／大小章載入失敗，請重新開啟單據，勿使用缺章 PDF。';
+        notice.textContent='公司大小章載入失敗，請重新開啟單據，勿使用缺章 PDF。';
         notice.style.cssText='color:#fff;font-size:12px;font-weight:700;padding:0 8px';
         document.querySelector('.toolbar').appendChild(notice);
       }
@@ -447,9 +519,8 @@
       }
     }
     function allowPrintWhenVerified(){
-      const logo=document.getElementById('formalCompanyLogo');
       const seal=document.getElementById('formalCompanySeal');
-      if(!logo?.complete||!logo.naturalWidth||!seal?.complete||!seal.naturalWidth){
+      if(!seal?.complete||!seal.naturalWidth||!seal.naturalHeight||seal.hidden){
         blockPrintForMissingSeals();
         return;
       }
@@ -462,9 +533,8 @@
     function printDocument(){
       if(!window.__billingPrintReady||safePrintButton.disabled)return;
       if(isQuote){try{verifyQuotationPublicNotes()}catch(error){handleQuotationPrintError(error);return;}}
-      const logo=document.getElementById('formalCompanyLogo');
       const seal=document.getElementById('formalCompanySeal');
-      if(!logo?.naturalWidth||!seal?.naturalWidth){blockPrintForMissingSeals();return;}
+      if(!seal?.complete||!seal.naturalWidth||!seal.naturalHeight||seal.hidden){blockPrintForMissingSeals();return;}
       window.print();
     }
     if(billingRenderError){
