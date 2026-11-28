@@ -122,7 +122,18 @@ def unchanged(context, server, report, name, source, before, printed=None):
 
 def click_print(context, source, selector):
     previous = list(context.pages)
-    source.locator(selector).first.click()
+    button = source.locator(selector + ':visible').first
+    try:
+        button.wait_for(state='visible')
+        if not button.is_enabled():
+            raise AssertionError('Visible print control is disabled: ' + selector)
+        button.click()
+    except Exception as error:
+        controls = source.locator(selector).evaluate_all('''nodes=>nodes.map(node=>({
+            text:node.textContent,classes:node.className,disabled:node.disabled,
+            visible:node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden'}))''')
+        raise AssertionError('Actual visible print control was not actionable: ' + selector + '\n' +
+            json.dumps(controls, ensure_ascii=False) + '\n' + str(error)) from error
     # Inspect the real browser routing choice: existing same-tab and new-tab
     # products are both supported without changing or mocking the producer.
     if source.url.endswith('/fixture.html'):
@@ -142,7 +153,7 @@ def money(value):
     return '$' + format(value, ',')
 
 
-def pdf_checks(page, report, name, expected, original=False, saved_group=False):
+def pdf_checks(page, report, name, expected, original=False, saved_group=False, exact_pages=None, maximum_pages=None):
     projection = page.evaluate('''()=>{const v=location.pathname.endsWith('billing-bundle-print.html')?data:d;return v.billingAdjustment||null}''')
     report.check(name + ': actual rendered payload retains validated current/original edition', projection is not None and projection['edition'] == ('original' if original else 'current'), projection)
     report.check(name + ': actual adjusted amount fields match independent oracle', projection['effective'] == expected, projection)
@@ -151,11 +162,20 @@ def pdf_checks(page, report, name, expected, original=False, saved_group=False):
     page.screenshot(path=str(report.qa / (name + '.png')), full_page=True)
     page.emulate_media(media='print')
     count, text, boxes = artifact_pdf(page, report.qa / (name + '.pdf'))
+    report.data.setdefault('pdfDocuments', []).append({'case': name, 'pages': count,
+        'a4PageBoxes': boxes, 'edition': projection['edition'],
+        'exactPagesForThisFixture': exact_pages, 'maximumPagesForThisFixture': maximum_pages})
     compact = text_key(text)
     report.check(name + ': actual PDF is A4 and retains all selected five amounts',
         count >= 1 and all(594 <= width <= 596 and 841 <= height <= 843 for width, height in boxes)
         and all(text_key(money(value)) in compact for value in expected_amounts.values()), {'pages': count, 'amounts': expected_amounts})
     report.check(name + ': logo and company seal are painted in actual PDF', sum(pdf_image_paints(report.qa / (name + '.pdf'))) >= 2)
+    if exact_pages is not None:
+        report.check(name + ': this short single-document fixture fits one complete A4 page including seals',
+            count == exact_pages, {'pages': count, 'expectedPages': exact_pages, 'a4PageBoxes': boxes})
+    if maximum_pages is not None:
+        report.check(name + ': this two-source one-line-per-source fixture fits at most two A4 pages including seals',
+            count <= maximum_pages, {'pages': count, 'maximumPages': maximum_pages, 'a4PageBoxes': boxes})
     report.check(name + ': original source work markers survive adjustment rendering',
         'SYN-K30-ORIGINAL-WORK-A' in compact or 'SYN-K30-ORIGINAL-WORK-B' in compact)
     report.check(name + ': internal agreement and invoice evidence never reach customer PDF',
@@ -188,7 +208,11 @@ def single_case(browser, server, report, device='desktop', original=False, index
         report.check(name + ': original line values and original monetary anchors stay intact',
             (view['lines'][0]['amount'] == 49999.6 if fractional else view['lines'][0]['amount'] == ORIGINALS[index]['untaxed']) and view['salesAmount'] == ORIGINALS[index]['untaxed']
             and view['totalAmount'] == ORIGINALS[index]['grossTotal'] and view['receivableAmount'] == ORIGINALS[index]['receivable'])
-        text = pdf_checks(printed, report, name, EFFECTIVE[index], original)
+        # This bound belongs only to the explicit <=2-line/short-note fixture,
+        # never to arbitrary long customer documents or saved merged layouts.
+        report.check(name + ': one-page layout case has at most two original lines and the fixed short public note',
+            len(view['lines']) <= 2 and view['publicNote'] == PUBLIC_NOTE)
+        text = pdf_checks(printed, report, name, EFFECTIVE[index], original, exact_pages=1)
         report.check(name + ': public note survives as complete escaped text in actual PDF', text_key(PUBLIC_NOTE) in text_key(text))
         if fractional:
             report.check(name + ': exact original decimal values and rounded-total basis remain in the view',
@@ -244,10 +268,11 @@ def bundle_case(browser, server, report):
         view = view_of(printed)
         report.check(name + ': both source sections retain their original line and summary values',
             len(view['billings']) == 2 and view['totals']['totalAmount'] == 189000
+            and all(len(row['lines']) == 1 and row['publicNote'] == PUBLIC_NOTE for row in view['billings'])
             and {row['lines'][0]['amount'] for row in view['billings']} == {100000, 80000})
         report.check(name + ': current combined total is source sum and has no invented receivable',
             view['billingAdjustment']['effective'] == expected and view['billingAdjustment']['settlement'] is None)
-        pdf_checks(printed, report, name, expected)
+        pdf_checks(printed, report, name, expected, maximum_pages=2)
         report.check(name + ': both source markers survive real PDF',
             all(marker in text_key((report.qa / (name + '-reading.txt')).read_text()) for marker in ('SYN-K30-ORIGINAL-WORK-A', 'SYN-K30-ORIGINAL-WORK-B')))
         unchanged(context, server, report, name, page, before, printed)
@@ -326,7 +351,9 @@ def reversal_case(browser, server, report):
             view['billingAdjustment']['eventCount'] == 2 and view['billingAdjustment']['hasActiveAllowance'] is False
             and view['billingAdjustment']['adjustment'] == {key: 0 for key in FIELDS}
             and view['billingAdjustment']['effective'] == ORIGINALS[0])
-        pdf_checks(printed, report, name, ORIGINALS[0])
+        report.check(name + ': reversal layout case remains the same one-line short-note original',
+            len(view['lines']) == 1 and view['publicNote'] == PUBLIC_NOTE)
+        pdf_checks(printed, report, name, ORIGINALS[0], exact_pages=1)
         unchanged(context, server, report, name, page, before, printed)
         report.case(name)
     finally:

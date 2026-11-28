@@ -10,8 +10,8 @@
       "sha256": "046058b3db558d4c26e6763d63e8296b01c8e6ab8395c5bea9daca2dc938dd19"
     },
     ".p41-k31-tests/browser_print.py": {
-      "bytes": 25942,
-      "sha256": "fa9ebad4853ce1de9911c5c8bc2096c8fb1040ff9f6cd9adfc3e7c7a86e9eca8"
+      "bytes": 28104,
+      "sha256": "f01fd34ab5eae43591892b9e8e74ec1860bbd8cb143df7c776b9237d143545c1"
     },
     ".p41-k31-tests/fixture.py": {
       "bytes": 2324,
@@ -70,12 +70,12 @@
       "sha256": "f3ba287626eed07638391b9f0ea00f3502938da3a881b3c033b50cae1f010f1d"
     },
     "billing-bundle-print.html": {
-      "bytes": 24122,
-      "sha256": "8c2e288561b91d2bbe39c77e094557348804a1737e55ac96664bb5f8194242a4"
+      "bytes": 24035,
+      "sha256": "e161f38680d5d35f81b5dda0e996fb7d055a958195fd35e933fa21a0048e4ddc"
     },
     "billing-print.html": {
-      "bytes": 55459,
-      "sha256": "aaa9a240caa385b3d95cf7a9773dafbebab7f7bf76175de7641346d94785ed51"
+      "bytes": 57943,
+      "sha256": "e023015f494241c0cfe27c7285da0203ece249bccc0dac0840e9af4cede7c663"
     },
     "external-billing-print.html": {
       "bytes": 4593,

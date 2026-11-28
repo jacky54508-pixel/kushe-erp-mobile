@@ -161,6 +161,27 @@
     #paper.billing-document.invoice-group-document.k29-dense-single .k29-billing-footer>.billing-adjustment-summary{grid-column:1/-1;grid-row:2;width:100%}
     #paper.billing-document.invoice-group-document.k29-dense-single.billing-current-adjustment .k29-billing-footer .client-sign,#paper.billing-document.invoice-group-document.k29-dense-single.billing-current-adjustment .k29-billing-footer .company-seals{grid-row:3}
     @media print{#paper.billing-document .billing-adjustment-notice,#paper.billing-document .billing-adjustment-summary{break-inside:avoid;page-break-inside:avoid}}
+    /* Short current bills retain both work tables and every reconciliation row.
+       Recover space from padding only; original copies, merged pagination,
+       quotations, type sizes and the real seal dimensions stay unchanged. */
+    @media print{
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-notice{display:flex;align-items:baseline;flex-wrap:wrap;gap:1mm 3mm;margin:1.8mm 0;padding:1.4mm 3mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-notice small{margin-top:0}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .section{margin-top:2.5mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .section-title{padding-top:1.6mm;padding-bottom:1.6mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .matrix th,
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .matrix td,
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .detail th,
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .detail td{padding-top:1.2mm;padding-bottom:1.2mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-summary{margin-top:2mm;break-after:avoid;page-break-after:avoid}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-heading{padding-top:1.4mm;padding-bottom:1.4mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-table th,
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-table td{padding-top:1.1mm;padding-bottom:1.1mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-settlement{gap:1mm 5mm;padding-top:1.6mm;padding-bottom:1.6mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .billing-adjustment-footnote{padding-top:1.2mm;padding-bottom:1.2mm}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .note{margin-top:2.5mm;padding:2mm 3.5mm;break-after:avoid;page-break-after:avoid}
+      #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .sign{margin-top:2.5mm}
+    }
   </style>
 </head>
 <body>
