@@ -231,7 +231,10 @@ def asset_independence(root, output):
                                 report.check(name + ': missing usable seal blocks manual and automatic print',
                                     page.locator('#safePrintButton').is_disabled() and page.evaluate('()=>__formalPrintCalls===0&&window.__billingPrintReady!==true&&window.__billingBundlePrintReady!==true'))
                             else:
-                                page.wait_for_function('()=>__formalPrintCalls===1&&(window.__billingPrintReady===true||window.__billingBundlePrintReady===true)')
+                                page.wait_for_function('()=>__formalPrintCalls===1||window.__billingPrintError||window.__billingBundlePrintError')
+                                ready = page.evaluate('()=>({calls:__formalPrintCalls,billing:window.__billingPrintReady===true,bundle:window.__billingBundlePrintReady===true,error:window.__billingPrintError||window.__billingBundlePrintError||null})')
+                                report.check(name + ': absent logo reaches verified readiness without a renderer error',
+                                             ready['calls'] == 1 and (ready['billing'] or ready['bundle']) and not ready['error'], ready)
                                 page.emulate_media(media='print')
                                 target = report.qa / (name + '.pdf')
                                 pages, text, boxes = artifact_pdf(page, target)

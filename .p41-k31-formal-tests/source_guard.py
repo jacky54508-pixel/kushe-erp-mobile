@@ -14,6 +14,7 @@ RUNTIME = {'billing-print.html', 'billing-bundle-print.html',
 CACHE_ONLY = {'index.html', 'external-billing-print.html',
               'assets/js/billing-print.js', 'assets/js/billing-bundle-print.js',
               'assets/js/external-billing-print.js', 'assets/js/billing-groups.js', 'assets/js/quotations.js'}
+PAGINATION_ASSET_GUARD = 'assets/js/p41-quote-pagination.js'
 WORKFLOW = '.github/workflows/p41-k31-formal-documents.yml'
 MANIFEST = '.p41-k31-formal-tests/SOURCE_MANIFEST.json'
 PREFIX = '.p41-k31-formal-tests/'
@@ -56,13 +57,25 @@ def main():
         changed.discard('')
         report['changedFiles'] = sorted(changed)
         check('only explicit document presentation, cache literals and new gate files change', all(
-            name in RUNTIME | CACHE_ONLY or name == WORKFLOW or name.startswith(PREFIX) for name in changed), sorted(changed))
+            name in RUNTIME | CACHE_ONLY or name in (PAGINATION_ASSET_GUARD, WORKFLOW) or name.startswith(PREFIX) for name in changed), sorted(changed))
         check('candidate contains no user records or generated evidence', all(
             not any(part in name for part in ('/private/', '/artifacts/', '/results/', '/__pycache__/'))
             and not name.endswith(('.pyc', '.png', '.pdf', '.zip')) for name in changed))
         for name in sorted(CACHE_ONLY):
             before, after = git(root, 'show', BASE + ':' + name), (root / name).read_bytes()
             check(name + ': only reviewed cache version literals changed', cache_normalized(before) == cache_normalized(after))
+        before = git(root, 'show', BASE + ':' + PAGINATION_ASSET_GUARD).decode()
+        asset_edits = [
+            ("    const originalLogo = head.querySelector('#formalCompanyLogo');\n", ''),
+            ("      if (document.querySelectorAll('#formalCompanyLogo').length !== 1 || document.querySelectorAll('#formalCompanySeal').length !== 1 ||\n"
+             "          document.getElementById('formalCompanyLogo') !== originalLogo || document.getElementById('formalCompanySeal') !== originalSeal) {",
+             "      if (document.querySelectorAll('#formalCompanyLogo,.company-logo,.company-logo-frame').length !== 0 || document.querySelectorAll('#formalCompanySeal').length !== 1 ||\n"
+             "          document.getElementById('formalCompanySeal') !== originalSeal) {")]
+        for old, new in asset_edits:
+            check('original quotation asset guard has one exact reviewed occurrence', before.count(old) == 1)
+            before = before.replace(old, new, 1)
+        check('quotation pagination changes only logo identity requirement to absence, retaining exact seal identity and every layout algorithm',
+              before == (root / PAGINATION_ASSET_GUARD).read_text(encoding='utf-8'))
         old_files = git(root, 'ls-tree', '-r', '--name-only', BASE).decode().splitlines()
         historical = [name for name in old_files if name.startswith('.') and '-tests/' in name]
         check('all historical tests fixtures assertions manifests and old K31 workflow remain exact', all(
@@ -72,7 +85,7 @@ def main():
         immutable = ['assets/js/erp-store.js', 'assets/js/cloud-sync.js', 'assets/js/billing-adjustment-print.js',
             'assets/js/billing-allowance-ui.js', 'assets/js/billing.js', 'assets/js/commissions.js',
             'assets/js/commission-agreement-ui.js', 'assets/js/payroll.js', 'assets/js/daily-draft-review.js',
-            'assets/js/p41-quote-pagination.js', 'assets/css/p41-quote-pagination.css', 'enterprise/index.html']
+            'assets/css/p41-quote-pagination.css', 'enterprise/index.html']
         immutable += [name for name in old_files if name.startswith('supabase/')]
         check('business data engine, synchronization, allowance rules, payroll, saved company assets and all SQL remain exact', all(
             (root / name).read_bytes() == git(root, 'show', BASE + ':' + name) for name in immutable))
@@ -83,7 +96,7 @@ def main():
                   and 'formalCompanyLogo' not in content and 'companyLogoAsset' not in content
                   and 'formalCompanySeal' in content and 'companySealAsset' in content)
         files = {}
-        for name in sorted((RUNTIME | CACHE_ONLY | changed | set(immutable)) - {MANIFEST}):
+        for name in sorted((RUNTIME | CACHE_ONLY | changed | set(immutable) | {PAGINATION_ASSET_GUARD}) - {MANIFEST}):
             raw = (root / name).read_bytes()
             files[name] = {'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
         manifest = {'baseCommit': BASE, 'productionBaseCommit': PRODUCTION_BASE, 'files': files}

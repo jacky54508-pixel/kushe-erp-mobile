@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           python .p41-k31-formal-tests/source_guard.py --output "$ARTIFACT_DIR/source"
-          for source in assets/js/billing-adjustment-print.js assets/js/billing-print.js assets/js/billing-bundle-print.js assets/js/external-billing-print.js assets/js/billing-groups.js assets/js/billing.js assets/js/billing-allowance-ui.js assets/js/quotations.js .p41-k31-tests/*.cjs; do node --check "$source"; done
+          for source in assets/js/billing-adjustment-print.js assets/js/billing-print.js assets/js/billing-bundle-print.js assets/js/external-billing-print.js assets/js/billing-groups.js assets/js/billing.js assets/js/billing-allowance-ui.js assets/js/quotations.js assets/js/p41-quote-pagination.js .p41-k31-tests/*.cjs; do node --check "$source"; done
           python - <<'PY'
           import ast
           from pathlib import Path

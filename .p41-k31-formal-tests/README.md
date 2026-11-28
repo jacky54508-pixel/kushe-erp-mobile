@@ -6,7 +6,7 @@ The user explicitly requested publication of K31, the attached formal white-pape
 
 This is an explicit presentation successor to verified K31 commit `99c2176c8eaf8a5fb1b5b0ba85250fa4962086a6`, based on released K30 `fdc581d5c8ec36b7c41d33263e0f71ed37ba82bf`.
 
-Only two print HTML templates, a shared scoped stylesheet and exact document cache literals may change. The Store, cloud synchronization, allowance projection, payroll, commission, daily entry, quotation pagination, stored company assets and every Supabase file remain byte-identical to the predecessor. The seven cache-only files must remain byte-identical after normalizing the specifically reviewed old/new version literals.
+Only two print HTML templates, a shared scoped stylesheet, exact document cache literals and the quotation paginator's company-image identity guard may change. The image guard now requires zero logo elements and the same unique original seal. Its exact two source replacements are checked separately; every page-layout, note-preservation, line, pricing and signature algorithm stays unchanged. The Store, cloud synchronization, allowance projection, payroll, commission, daily entry, stored company assets and every Supabase file remain byte-identical to the predecessor. The seven cache-only files must remain byte-identical after normalizing the specifically reviewed old/new version literals.
 
 All historical verification files, including the complete K31 suite, source manifest and workflow, remain unchanged. They are retained as evidence of their original releases. The source guard rejects new business code, generated evidence, private customer records, databases or unrelated files.
 
@@ -26,7 +26,7 @@ The permitted assertion changes are:
 3. The expected quotation module version is updated to the new literal shared by the actual producer, caller and export URL. Existing stale/missing/wrong-version recovery tests still execute.
 4. Exact candidate CSS/helper resources are added to the owned allowlist. Historical documents receive unused inert placeholders for dependencies they never referenced.
 
-Every other inherited arithmetic, line precision, complete-note, privacy, date-role, page fit, original-document, storage, tamper-blocking and error check runs unchanged. The dense-billing measured-fit engine and its 30-by-30 one-page checks are not replaced.
+Every other inherited arithmetic, line precision, complete-note, privacy, date-role, page fit, original-document, storage, tamper-blocking and error check runs unchanged. The dense-billing measured-fit engine and its 30-by-30 one-page checks are not replaced. The first formal CI caught the old quotation paginator requiring the removed logo; the runtime identity guard was corrected rather than relaxing readiness or test assertions.
 
 ## Real verification
 
