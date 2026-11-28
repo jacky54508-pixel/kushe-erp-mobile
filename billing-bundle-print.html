@@ -28,10 +28,11 @@
     @media screen and (max-width:850px){.paper{zoom:min(1,calc((100vw - 24px)/793.7008px))}}
     @media print{html,body{background:#fff}.toolbar{display:none!important}.paper{width:auto;min-height:0;margin:0;padding:0;box-shadow:none;zoom:1}.project-section,.project-heading,.project-footer,.grand-summary,.sign{break-inside:avoid;page-break-inside:avoid}}
   </style>
+  <link rel="stylesheet" href="assets/css/p41-k31-formal-documents.css?v=p41-k31-formal-documents-20261128-1">
 </head>
 <body>
-  <div class="toolbar"><button type="button" id="safePrintButton" onclick="printDocument()" disabled>載入公司 LOGO／大小章中…</button><button type="button" class="close" onclick="closePrintView()">關閉</button></div>
-  <main class="paper" id="paper"></main>
+  <div class="toolbar"><button type="button" id="safePrintButton" onclick="printDocument()" disabled>載入公司大小章中…</button><button type="button" class="close" onclick="closePrintView()">關閉</button></div>
+  <main class="paper billing-bundle-document" id="paper"></main>
   <script src="assets/js/billing-adjustment-print.js?v=p41-k31-adjusted-billing-20261128-1"></script>
   <script>
     const esc=(value)=>String(value??'').replace(/[&<>"']/g,(char)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -91,18 +92,18 @@
     else if(data.schema==='kushe-combined-billing-v1'){
       const amounts=displayAmounts({...totals,billingAdjustment}),current=billingAdjustment?.edition==='current',original=billingAdjustment?.edition==='original';
       const editionNotice=billingAdjustment?`<p class="adjustment-notice" data-adjustment-edition="${billingAdjustment.edition}">${original?'原請款留存｜僅供查閱，非本次付款通知。':billingAdjustment.hasActiveAllowance?'目前請款｜已納入正式核定折讓；原施工明細及原請款保留。':'目前請款｜折讓已全數撤銷，請款金額恢復原額。'}${current?'核定紀錄截至 '+esc(billingAdjustment.adjustmentDate)+'。':''}</p>`:'';
-      paper.innerHTML=`<header class="head"><div class="company-block"><span class="company-logo-frame"><img class="company-logo" id="formalCompanyLogo" alt="酷舍企業" onerror="this.hidden=true"></span><div class="company"><h1>${esc(company.name||'酷舍企業有限公司')}</h1><div class="en">${esc(company.englishName||'Cool Sir Limited Company')}</div><div class="sub">${companyInfo.map(value=>`<span>${esc(value)}</span>`).join('')}</div></div></div><div class="doc-title"><h2>請款單</h2><p>多案場合併請款明細</p></div></header><section class="info"><div><span class="label">客戶</span>${esc(data.customer||'—')}</div><div><span class="label">請款日期</span>${esc(dateLabel)}</div><div><span class="label">案場</span>${(data.projects||[]).length} 個案場</div><div><span class="label">來源請款</span>${billings.length} 張</div><div><span class="label">來源單號</span>${billings.map(row=>esc(row.number||'—')).join('、')}</div><div><span class="label">稅務／發票</span>${esc(data.taxMode||'—')}｜${esc(data.invoiceDisplay||data.invoiceStatus||'—')}</div></section>${editionNotice}${billings.map(billingSection).join('')}<section class="grand-summary" ${current?'data-bundle-current-summary':''}><h2>${current?'目前合併請款總計':'合併請款總計'}</h2>${current?`<div><span>原請款總額</span><strong>${money(billingAdjustment.original.grossTotal)}</strong></div><div><span>累計有效折讓</span><strong>${billingAdjustment.adjustment.grossTotal?'−':''}${money(billingAdjustment.adjustment.grossTotal)}</strong></div>`:''}<div><span>${current?'調整後未稅合計':'施工／未稅合計'}</span><strong ${current?'data-current-amount="untaxed"':''}>${money(amounts.untaxed)}</strong></div><div><span>${current?'調整後稅額合計':'稅額合計'}</span><strong ${current?'data-current-amount="tax"':''}>${money(amounts.tax)}</strong></div><div class="total"><span>${current?'調整後請款總額':'請款總額'}</span><strong ${current?'data-current-amount="grossTotal"':''}>${money(amounts.grossTotal)}</strong></div><div><span>保留款合計</span><strong ${current?'data-current-amount="retention"':''}>${money(amounts.retention)}</strong></div><div class="receivable"><span>本期應收合計</span><strong ${current?'data-current-amount="receivable"':''}>${money(amounts.receivable)}</strong></div></section><section class="sign"><div class="client-sign">客戶簽章</div><div class="company-seals"><div>公司大小章</div><div class="seal-wrap"><img class="seal" id="formalCompanySeal" alt="公司大小章" onerror="this.hidden=true"></div></div></section>`;
+      paper.innerHTML=`<header class="head"><div class="company-block"><div class="company"><h1>${esc(company.name||'酷舍企業有限公司')}</h1><div class="en">${esc(company.englishName||'Cool Sir Limited Company')}</div><div class="sub">${companyInfo.map(value=>`<span>${esc(value)}</span>`).join('')}</div></div></div><div class="doc-title"><h2>請款單</h2><p>多案場合併請款明細</p></div></header><section class="info"><div><span class="label">客戶</span>${esc(data.customer||'—')}</div><div><span class="label">請款日期</span>${esc(dateLabel)}</div><div><span class="label">案場</span>${(data.projects||[]).length} 個案場</div><div><span class="label">來源請款</span>${billings.length} 張</div><div><span class="label">來源單號</span>${billings.map(row=>esc(row.number||'—')).join('、')}</div><div><span class="label">稅務／發票</span>${esc(data.taxMode||'—')}｜${esc(data.invoiceDisplay||data.invoiceStatus||'—')}</div></section>${editionNotice}${billings.map(billingSection).join('')}<section class="grand-summary" ${current?'data-bundle-current-summary':''}><h2>${current?'目前合併請款總計':'合併請款總計'}</h2>${current?`<div><span>原請款總額</span><strong>${money(billingAdjustment.original.grossTotal)}</strong></div><div><span>累計有效折讓</span><strong>${billingAdjustment.adjustment.grossTotal?'−':''}${money(billingAdjustment.adjustment.grossTotal)}</strong></div>`:''}<div><span>${current?'調整後未稅合計':'施工／未稅合計'}</span><strong ${current?'data-current-amount="untaxed"':''}>${money(amounts.untaxed)}</strong></div><div><span>${current?'調整後稅額合計':'稅額合計'}</span><strong ${current?'data-current-amount="tax"':''}>${money(amounts.tax)}</strong></div><div class="total"><span>${current?'調整後請款總額':'請款總額'}</span><strong ${current?'data-current-amount="grossTotal"':''}>${money(amounts.grossTotal)}</strong></div><div><span>保留款合計</span><strong ${current?'data-current-amount="retention"':''}>${money(amounts.retention)}</strong></div><div class="receivable"><span>本期應收合計</span><strong ${current?'data-current-amount="receivable"':''}>${money(amounts.receivable)}</strong></div></section><section class="sign"><div class="client-sign">客戶簽章</div><div class="company-seals"><div>公司大小章</div><div class="seal-wrap"><img class="seal" id="formalCompanySeal" alt="公司大小章" onerror="this.hidden=true"></div></div></section>`;
       document.title=data.fileName||'酷舍_合併請款單.pdf';
     }
     function centerPaperInViewport(){const zoom=Number.parseFloat(getComputedStyle(paper).zoom)||1,viewportWidth=document.documentElement.clientWidth;paper.style.setProperty('--preview-center-left',`${viewportWidth/(2*zoom)}px`)}
     if(window.matchMedia('screen').matches){centerPaperInViewport();window.addEventListener('resize',()=>requestAnimationFrame(centerPaperInViewport),{passive:true})}
-    // K29: both manual and automatic printing require decoded original images.
+    // K31: manual and automatic printing still require decoded original seals.
     async function loadAssets(){
       const enterpriseUrl=/\/beta(?:\/|$)/.test(location.pathname)?'../enterprise/index.html':'./enterprise/index.html';
       const response=await fetch(enterpriseUrl,{cache:'no-store'});
       if(!response.ok)throw new Error('ENTERPRISE_ASSET_FETCH_FAILED');
       const source=await response.text();
-      for(const [name,id] of [['companyLogoAsset','formalCompanyLogo'],['companySealAsset','formalCompanySeal']]){
+      for(const [name,id] of [['companySealAsset','formalCompanySeal']]){
         const start=source.indexOf('const '+name+'=');
         if(start<0)throw new Error('MISSING_'+name);
         let end=source.indexOf(';\n',start);if(end<0)end=source.indexOf(';\r',start);
@@ -116,7 +117,6 @@
         const image=document.getElementById(id);
         if(!image)throw new Error('MISSING_IMAGE_NODE_'+id);
         image.hidden=false;image.decoding='sync';image.src=prepared.src;
-        if(id==='formalCompanyLogo')image.style.display='block';
         await image.decode();
         if(!image.complete||!image.naturalWidth)throw new Error('IMAGE_NOT_READY_'+id);
       }
@@ -125,13 +125,13 @@
     const autoPrint=new URLSearchParams(location.search).get('print')==='1';
     const safePrintButton=document.getElementById('safePrintButton');
     window.__billingBundlePrintReady=false;window.__billingBundlePrintError='';
-    function imagesReady(){return ['formalCompanyLogo','formalCompanySeal'].every(id=>{const image=document.getElementById(id);return image?.complete&&image.naturalWidth>0&&image.naturalHeight>0&&!image.hidden})}
+    function imagesReady(){return ['formalCompanySeal'].every(id=>{const image=document.getElementById(id);return image?.complete&&image.naturalWidth>0&&image.naturalHeight>0&&!image.hidden})}
     function blockPrintForMissingSeals(){
       window.__billingBundlePrintReady=false;window.__billingBundlePrintError='COMPANY_IMAGES_NOT_READY';
-      safePrintButton.disabled=true;safePrintButton.textContent='公司圖片未載入，禁止匯出';
+      safePrintButton.disabled=true;safePrintButton.textContent='公司大小章未載入，禁止匯出';
       if(!document.getElementById('sealLoadError')){
         const notice=document.createElement('p');notice.id='sealLoadError';notice.setAttribute('role','alert');
-        notice.textContent='公司 LOGO／大小章載入失敗，請重新開啟原單合併 PDF。原請款資料未變更，請勿使用缺章文件。';
+        notice.textContent='公司大小章載入失敗，請重新開啟原單合併 PDF。原請款資料未變更，請勿使用缺章文件。';
         notice.style.cssText='margin:16px;padding:14px;border:1px solid #e5b8ac;border-radius:8px;background:#fff4ef;color:#8c3b26;font-size:14px;line-height:1.6';
         paper.before(notice);
       }

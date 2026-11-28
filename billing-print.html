@@ -183,9 +183,10 @@
       #paper.billing-document.billing-current-adjustment:not(.invoice-group-document) .sign{margin-top:2.5mm}
     }
   </style>
+  <link rel="stylesheet" href="assets/css/p41-k31-formal-documents.css?v=p41-k31-formal-documents-20261128-1">
 </head>
 <body>
-  <div class="toolbar"><button id="safePrintButton" onclick="printDocument()" disabled>載入公司 LOGO／大小章中…</button><button class="close" onclick="closePrintView()">關閉</button></div>
+  <div class="toolbar"><button id="safePrintButton" onclick="printDocument()" disabled>載入公司大小章中…</button><button class="close" onclick="closePrintView()">關閉</button></div>
   <main class="paper" id="paper"></main>
   <script src="assets/js/display-sort.js?v=20260913-p17-3-house-sort1"></script>
   <script src="assets/js/external-billing-invoice.js?v=p39-inv1-source1"></script>
@@ -326,17 +327,17 @@
     const documentMatrix=denseInvoiceGroup?'':matrix;
     const documentDetail=denseInvoiceGroup?denseDetails:detail;
 
-    document.title=d.fileName||d.title||'酷舍對外文件';const paper=document.getElementById('paper');paper.classList.toggle('billing-document',!isQuote);paper.classList.toggle('quotation-document',isQuote);paper.classList.toggle('invoice-group-document',isMergedExternalBilling);paper.classList.toggle('reference-template',!isQuote&&d.referenceTemplateStyle==='dali-standard-2026-11');paper.classList.toggle('billing-current-adjustment',billingAdjustment?.edition==='current');paper.innerHTML=`<header class="head"><div class="company-block"><span class="company-logo-frame"><img class="company-logo" id="formalCompanyLogo" alt="酷舍企業" onerror="this.hidden=true"></span><div class="company"><h1>${esc(c.name||'酷舍企業有限公司')}</h1><div class="en">${esc(c.englishName||'Cool Sir Limited Company')}</div><div class="sub">${companyInfo.map(value=>`<span>${esc(value)}</span>`).join('')}</div></div></div><div class="doc-title"><h2>${esc(d.title||'請款單')}</h2></div></header><section class="info"><div><span class="label">客戶</span>${esc(d.customer||'—')}</div><div><span class="label">案場</span>${esc(d.project||'—')}</div><div><span class="label">日期</span>${esc(d.date||'—')}</div>${isActual?`<div><span class="label">稅別</span>${esc(d.taxMode==='含稅'?'含稅':'未稅')}</div>`:`<div><span class="label">稅額方式</span>${esc(d.taxMode||'—')}</div>`}</section>${mergedScope}${billingAdjustmentNotice}${documentMatrix}${documentDetail}${groupedSummary}${summary}${d.publicNote?`<section class="note"><b>備註：</b><br>${esc(d.publicNote)}</section>`:''}<section class="sign"><div class="client-sign">客戶簽章</div><div class="company-seals"><div>公司大小章</div><div class="seal-wrap"><img class="seal" id="formalCompanySeal" alt="公司大小章" onerror="this.hidden=true"></div></div></section>`;if(isQuote)paper.innerHTML=`<div class="quotation-content" id="quotationContent">${paper.innerHTML}</div>`;
+    document.title=d.fileName||d.title||'酷舍對外文件';const paper=document.getElementById('paper');paper.classList.toggle('billing-document',!isQuote);paper.classList.toggle('quotation-document',isQuote);paper.classList.toggle('invoice-group-document',isMergedExternalBilling);paper.classList.toggle('reference-template',!isQuote&&d.referenceTemplateStyle==='dali-standard-2026-11');paper.classList.toggle('billing-current-adjustment',billingAdjustment?.edition==='current');paper.innerHTML=`<header class="head"><div class="company-block"><div class="company"><h1>${esc(c.name||'酷舍企業有限公司')}</h1><div class="en">${esc(c.englishName||'Cool Sir Limited Company')}</div><div class="sub">${companyInfo.map(value=>`<span>${esc(value)}</span>`).join('')}</div></div></div><div class="doc-title"><h2>${esc(d.title||'請款單')}</h2></div></header><section class="info"><div><span class="label">客戶</span>${esc(d.customer||'—')}</div><div><span class="label">案場</span>${esc(d.project||'—')}</div><div><span class="label">日期</span>${esc(d.date||'—')}</div>${isActual?`<div><span class="label">稅別</span>${esc(d.taxMode==='含稅'?'含稅':'未稅')}</div>`:`<div><span class="label">稅額方式</span>${esc(d.taxMode||'—')}</div>`}</section>${mergedScope}${billingAdjustmentNotice}${documentMatrix}${documentDetail}${groupedSummary}${summary}${d.publicNote?`<section class="note"><b>備註：</b><br>${esc(d.publicNote)}</section>`:''}<section class="sign"><div class="client-sign">客戶簽章</div><div class="company-seals"><div>公司大小章</div><div class="seal-wrap"><img class="seal" id="formalCompanySeal" alt="公司大小章" onerror="this.hidden=true"></div></div></section>`;if(isQuote)paper.innerHTML=`<div class="quotation-content" id="quotationContent">${paper.innerHTML}</div>`;
     function centerPaperInViewport(){const zoom=Number.parseFloat(getComputedStyle(paper).zoom)||1,viewportWidth=document.documentElement.clientWidth;paper.style.setProperty('--preview-center-left',`${viewportWidth/(2*zoom)}px`)}
     if(window.matchMedia('screen').matches){centerPaperInViewport();window.addEventListener('resize',()=>requestAnimationFrame(centerPaperInViewport),{passive:true})}
-    // P40-16CK: original same-origin company logo + red seals must be decoded
+    // K31: only the original same-origin company seals are printed and decoded
     // (including post-processing) before the print button becomes enabled.
     async function loadAssets(){
       const enterpriseUrl=/\/beta(?:\/|$)/.test(window.location.pathname)?'../enterprise/index.html':'./enterprise/index.html';
       const response=await fetch(enterpriseUrl,{cache:'no-store'});
       if(!response.ok)throw new Error('ENTERPRISE_ASSET_FETCH_FAILED');
       const source=await response.text();
-      for(const [name,id] of [['companyLogoAsset','formalCompanyLogo'],['companySealAsset','formalCompanySeal']]){
+      for(const [name,id] of [['companySealAsset','formalCompanySeal']]){
         const start=source.indexOf('const '+name+'=');
         if(start<0)throw new Error('MISSING_'+name);
         let end=source.indexOf(';\n',start);
@@ -360,7 +361,6 @@
         image.hidden=false;
         image.decoding='sync';
         image.src=prepared.src;
-        if(id==='formalCompanyLogo')image.style.display='block';
         await image.decode();
         if(!image.complete||!image.naturalWidth)throw new Error('IMAGE_NOT_READY_'+id);
       }
@@ -493,12 +493,12 @@
       window.__billingPrintReady=false;
       window.__billingPrintError='COMPANY_IMAGES_NOT_READY';
       safePrintButton.disabled=true;
-      safePrintButton.textContent='公司圖片未載入，禁止匯出';
+      safePrintButton.textContent='公司大小章未載入，禁止匯出';
       if(!document.getElementById('sealLoadError')){
         const notice=document.createElement('span');
         notice.id='sealLoadError';
         notice.setAttribute('role','alert');
-        notice.textContent='公司 LOGO／大小章載入失敗，請重新開啟單據，勿使用缺章 PDF。';
+        notice.textContent='公司大小章載入失敗，請重新開啟單據，勿使用缺章 PDF。';
         notice.style.cssText='color:#fff;font-size:12px;font-weight:700;padding:0 8px';
         document.querySelector('.toolbar').appendChild(notice);
       }
@@ -519,9 +519,8 @@
       }
     }
     function allowPrintWhenVerified(){
-      const logo=document.getElementById('formalCompanyLogo');
       const seal=document.getElementById('formalCompanySeal');
-      if(!logo?.complete||!logo.naturalWidth||!seal?.complete||!seal.naturalWidth){
+      if(!seal?.complete||!seal.naturalWidth||!seal.naturalHeight||seal.hidden){
         blockPrintForMissingSeals();
         return;
       }
@@ -534,9 +533,8 @@
     function printDocument(){
       if(!window.__billingPrintReady||safePrintButton.disabled)return;
       if(isQuote){try{verifyQuotationPublicNotes()}catch(error){handleQuotationPrintError(error);return;}}
-      const logo=document.getElementById('formalCompanyLogo');
       const seal=document.getElementById('formalCompanySeal');
-      if(!logo?.naturalWidth||!seal?.naturalWidth){blockPrintForMissingSeals();return;}
+      if(!seal?.complete||!seal.naturalWidth||!seal.naturalHeight||seal.hidden){blockPrintForMissingSeals();return;}
       window.print();
     }
     if(billingRenderError){

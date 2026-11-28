@@ -1,7 +1,7 @@
 (function(){
   'use strict';
-  const QUOTATION_EXPORT_VERSION='p41-k27-quote-export-20261127-4';
-  const BILLING_EXPORT_VERSION='p41-k31-adjusted-billing-20261128-1';
+  const QUOTATION_EXPORT_VERSION='p41-k31-formal-documents-20261128-1';
+  const BILLING_EXPORT_VERSION='p41-k31-formal-documents-20261128-1';
   const num=value=>Number(value)||0;
   const text=value=>String(value??'').trim();
   const safeFile=value=>text(value).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'');

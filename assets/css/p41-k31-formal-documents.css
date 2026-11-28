@@ -1,0 +1,151 @@
+/* K31: customer-approved formal document presentation.
+   Only printable billing/quotation elements are styled here. Original rows,
+   amounts, saved document payloads, pagination and company seals stay intact. */
+#paper.billing-document,
+#paper.billing-bundle-document{
+  --document-serif:"PMingLiU","Songti TC","Noto Serif CJK TC","Noto Serif TC",serif;
+  --document-sans:"Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC",Arial,sans-serif;
+  --document-ink:#20354e;--document-muted:#626d7a;--document-rule:#a2a7ac;
+  color:var(--document-ink);background:#fff;font-family:var(--document-serif)
+}
+#paper.billing-document::before,
+#paper.billing-document::after,
+#paper.billing-document .doc-title::after{display:none!important}
+#paper:is(.billing-document,.billing-bundle-document) .head{
+  display:block;min-width:0;max-width:100%;padding:0;border:0
+}
+#paper:is(.billing-document,.billing-bundle-document) .company-block{
+  display:block;min-width:0;padding:0 0 2mm;border-bottom:.25mm solid var(--document-rule)
+}
+#paper:is(.billing-document,.billing-bundle-document) .company{text-align:center}
+#paper:is(.billing-document,.billing-bundle-document) .company h1{
+  margin:0;font-size:19pt;font-weight:500;letter-spacing:.3pt;line-height:1.2;
+  color:var(--document-ink);white-space:normal;overflow-wrap:anywhere
+}
+#paper:is(.billing-document,.billing-bundle-document) .company .en{
+  margin-top:1.2mm;color:var(--document-muted);font-family:var(--document-sans);
+  font-size:8pt;font-weight:400;line-height:1.3;white-space:normal;overflow-wrap:anywhere
+}
+#paper:is(.billing-document,.billing-bundle-document) .company .sub{
+  justify-content:center;flex-wrap:wrap;gap:.6mm 0;margin-top:1.5mm;
+  color:var(--document-muted);font-family:var(--document-sans);font-size:7.5pt;
+  line-height:1.4;white-space:normal;overflow-wrap:anywhere
+}
+#paper:is(.billing-document,.billing-bundle-document) .company .sub span{min-width:0;max-width:100%}
+#paper.billing-bundle-document .company .sub span+span::before{content:"｜";margin:0 1mm}
+#paper:is(.billing-document,.billing-bundle-document) .doc-title{
+  min-width:0;max-width:100%;margin:2.5mm 0 0;padding:0;background:transparent;
+  border:0;border-radius:0;overflow:visible;text-align:center
+}
+#paper:is(.billing-document,.billing-bundle-document) .doc-title h2{
+  margin:0;color:var(--document-ink);font-size:22pt;font-weight:500;
+  letter-spacing:1pt;line-height:1.2;white-space:normal;overflow-wrap:anywhere
+}
+#paper.billing-bundle-document .doc-title p{
+  margin:.8mm 0 0;color:var(--document-muted);font-size:8.5pt;font-weight:400
+}
+#paper:is(.billing-document,.billing-bundle-document) .info{
+  grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:.5mm 5mm;
+  margin:3mm 0 2mm;padding:0 0 2mm;border:0;border-bottom:.2mm solid var(--document-rule);
+  border-radius:0;background:transparent
+}
+#paper:is(.billing-document,.billing-bundle-document) .info>div{
+  min-width:0;min-height:6.5mm;padding:.5mm 0;border:0;border-radius:0;background:transparent;
+  color:var(--document-ink);font-size:10pt;font-weight:400;line-height:1.4;overflow-wrap:anywhere
+}
+#paper.billing-document .info>div:nth-child(2){grid-column:1;grid-row:2}
+#paper.billing-document .info>div:nth-child(3){grid-column:2;grid-row:1}
+#paper.billing-document .info>div:nth-child(4){grid-column:2;grid-row:2}
+#paper:is(.billing-document,.billing-bundle-document) .info .label{
+  width:auto;min-width:12mm;margin-right:2mm;padding:0;justify-content:flex-start;
+  color:var(--document-muted);background:transparent;border:0;border-radius:0;
+  font-family:var(--document-sans);font-size:8.5pt;font-weight:400;line-height:1.4
+}
+#paper.billing-document .section{border:0;border-radius:0;background:transparent;overflow:visible}
+#paper.billing-document .section-title{
+  padding:1.5mm 0;border:0;background:transparent;color:var(--document-ink);
+  font-size:10.5pt;font-weight:500;letter-spacing:0
+}
+#paper.billing-document .section-title::before{display:none}
+#paper.billing-document :is(.matrix,.detail) :is(th,td){border-color:var(--document-rule);color:var(--document-ink)}
+#paper.billing-document :is(.matrix,.detail) th,
+#paper.billing-document .detail th:first-child{background:#f1f2f3;color:var(--document-ink);font-family:var(--document-sans);font-weight:700}
+#paper.billing-document .matrix tbody tr:not(.grand) td:first-child,
+#paper.billing-document .detail tbody tr:not(.line-total) td.item,
+#paper.billing-document .dense-line-table tbody tr:not(.line-total) td:first-child{
+  background:#fff;color:var(--document-ink);font-weight:400
+}
+#paper.billing-document .matrix .grand td,
+#paper.billing-document .detail .line-total td{background:#f1f2f3;color:var(--document-ink)}
+#paper:is(.billing-document,.billing-bundle-document) .num,
+#paper.billing-document .summary-row strong{font-family:var(--document-sans);font-variant-numeric:tabular-nums}
+#paper.billing-document .summary{border:.2mm solid var(--document-rule);border-radius:0}
+#paper.billing-document .summary-row{color:var(--document-ink);border-bottom-color:var(--document-rule)}
+#paper.billing-document .summary-row.total,
+#paper.billing-document .summary-row.receivable{background:#f1f2f3;color:var(--document-ink)}
+#paper.billing-document .summary:has(.summary-row.receivable) .summary-row.total{background:#fff;color:var(--document-ink)}
+#paper.billing-document .note{
+  padding:0;border:0;border-radius:0;background:transparent;color:var(--document-ink)
+}
+#paper:is(.billing-document,.billing-bundle-document) .sign{
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8mm;align-items:stretch;
+  margin-top:4mm;padding-top:3mm;border-top:.2mm solid var(--document-rule)
+}
+#paper:is(.billing-document,.billing-bundle-document) .client-sign{
+  align-self:stretch;width:100%;margin:0;padding:0 3mm;border:0;text-align:left;
+  color:var(--document-ink);font-size:9.5pt;font-weight:400
+}
+#paper:is(.billing-document,.billing-bundle-document) .company-seals{
+  align-self:stretch;padding-left:6mm;border-left:.15mm solid #bdc1c5;
+  text-align:left;color:var(--document-ink);font-size:9.5pt;font-weight:400
+}
+#paper:is(.billing-document,.billing-bundle-document) .seal-wrap{justify-content:flex-end;padding-right:2mm}
+#paper.billing-document .billing-adjustment-notice{
+  padding:1.8mm 2.5mm;border:.2mm solid var(--document-rule);border-radius:0;
+  background:#f7f8f9;color:var(--document-ink)
+}
+#paper.billing-document .billing-adjustment-notice.original{border-color:var(--document-rule);background:#f7f8f9;color:var(--document-ink)}
+#paper.billing-document .billing-adjustment-heading{background:#f1f2f3;color:var(--document-ink)}
+#paper.billing-document .billing-adjustment-table th,
+#paper.billing-document .billing-adjustment-table td{border-color:var(--document-rule);color:var(--document-ink)}
+#paper.billing-document .billing-adjustment-table thead th,
+#paper.billing-document .billing-adjustment-table [data-adjustment-amount="receivable"]{background:#f1f2f3;color:var(--document-ink)}
+#paper.billing-document .billing-adjustment-table [data-effective]{color:var(--document-ink)}
+#paper.billing-document .billing-adjustment-footnote{border-color:var(--document-rule);color:var(--document-muted)}
+#paper.billing-bundle-document .project-section{border:0;border-radius:0}
+#paper.billing-bundle-document .project-heading{padding:2mm 0;background:transparent;color:var(--document-ink)}
+#paper.billing-bundle-document .project-heading h2{font-weight:500}
+#paper.billing-bundle-document .project-heading p{color:var(--document-muted)}
+#paper.billing-bundle-document .detail th,
+#paper.billing-bundle-document .detail td{border-color:var(--document-rule);color:var(--document-ink)}
+#paper.billing-bundle-document .detail th{background:#f1f2f3;font-family:var(--document-sans)}
+#paper.billing-bundle-document .detail td.item{font-weight:400}
+#paper.billing-bundle-document .project-footer{padding:2.5mm 0;background:transparent}
+#paper.billing-bundle-document .project-note,
+#paper.billing-bundle-document .project-note b,
+#paper.billing-bundle-document .project-summary .emphasis{color:var(--document-ink)}
+#paper.billing-bundle-document .grand-summary{border:.2mm solid var(--document-rule);border-radius:0}
+#paper.billing-bundle-document .grand-summary h2{background:#f1f2f3;color:var(--document-ink);font-weight:500}
+#paper.billing-bundle-document .grand-summary>div{border-color:var(--document-rule)}
+#paper.billing-bundle-document .grand-summary .total,
+#paper.billing-bundle-document .grand-summary .receivable{background:#f1f2f3;color:var(--document-ink)}
+#paper.billing-bundle-document .grand-summary strong{font-family:var(--document-sans)}
+#paper.billing-bundle-document .adjustment-notice{border-color:var(--document-rule);border-radius:0;background:#f7f8f9}
+#paper.billing-bundle-document .billing-adjustment{padding:3mm 0}
+#paper.billing-bundle-document .billing-adjustment h3{color:var(--document-ink)}
+#paper.billing-bundle-document .original-detail-total td{background:#f1f2f3}
+/* Quotation pages already implement this formal reference. Removing the
+   former logo reservation allows the centered heading its complete width. */
+#paper.quotation-document.p41-quote-paginated .company-block{padding-left:0;padding-right:0}
+/* Dense bills retain their existing measured table and seal sizes. Keep
+   footer signatures compact without changing the K29 page-fit decision. */
+#paper.billing-document.invoice-group-document.k29-dense-single .k29-billing-footer .client-sign{padding:0;align-self:stretch}
+#paper.billing-document.invoice-group-document.k29-dense-single .k29-billing-footer .company-seals{padding-left:2mm}
+@media print{
+  #paper.billing-document .head{padding-bottom:0}
+  #paper.billing-document.invoice-group-document:has(.dense-original-details) .info{padding:0 0 1mm;gap:.3mm 4mm}
+  #paper.billing-document.invoice-group-document:has(.dense-original-details) .info>div{min-height:6mm;padding:.3mm 0}
+  #paper.billing-document:not(.invoice-group-document):has(.matrix tbody tr:nth-child(11)) .info{padding:0 0 1mm;gap:.3mm 4mm}
+  #paper.billing-document:not(.invoice-group-document):has(.matrix tbody tr:nth-child(11)) .info>div{min-height:6mm;padding:.3mm 0}
+  #paper:is(.billing-document,.billing-bundle-document) .sign{break-inside:avoid;page-break-inside:avoid}
+}
