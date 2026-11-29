@@ -445,7 +445,7 @@
         transport.postMessage({type:'KUSHE_PRINT_DATA',ticket,serialized});
         window.setTimeout(closeTransport,1000);
       };
-      const url=new URL('external-billing-print.html?v=p41-k31-formal-documents-20261128-1',location.href);
+      const url=new URL('external-billing-print.html?v=p41-k32-seals-collection-20261129-1',location.href);
       url.searchParams.set('ksprint',ticket);
       const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener';
       document.body.append(a);a.click();a.remove();

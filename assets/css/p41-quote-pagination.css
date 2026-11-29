@@ -175,19 +175,18 @@
   border:0;text-align:left;font-size:10.5pt;font-weight:700;color:var(--p41-quote-ink)
 }
 #paper.quotation-document.p41-quote-paginated .company-seals{
-  display:flex;flex-direction:column;justify-content:space-between;padding-left:6mm;border-left:.15mm solid #bdc1c5;
-  text-align:left;font-size:10.5pt;font-weight:700;color:var(--p41-quote-ink)
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding-left:6mm;border-left:.15mm solid #bdc1c5;
+  text-align:center;font-size:10.5pt;font-weight:700;color:var(--p41-quote-ink)
 }
-#paper.quotation-document.p41-quote-paginated .seal-wrap{height:25mm;justify-content:flex-end;padding-right:3mm}
-#paper.quotation-document.p41-quote-paginated .seal{max-height:24mm;max-width:45mm}
+#paper.quotation-document.p41-quote-paginated .seal-wrap{width:100%;height:22mm;justify-content:center;padding:0}
+#paper.quotation-document.p41-quote-paginated .seal{width:auto;height:auto;max-height:21mm;max-width:min(100%,45mm);object-fit:contain}
+#paper.quotation-document.p41-quote-paginated .company-seals>.p41-document-sign-date{max-width:100%;text-align:center}
 #paper.quotation-document.p41-quote-paginated .sign.p41-quote-inline-sign{margin-top:4mm;padding-top:2.5mm}
 #paper.quotation-document.p41-quote-paginated .p41-quote-inline-sign .company-seals{
-  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(22mm,auto) auto;column-gap:3mm;row-gap:0
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between
 }
-#paper.quotation-document.p41-quote-paginated .p41-quote-inline-sign .company-seals>.p41-quote-sign-label{grid-column:1;grid-row:1;align-self:start}
-#paper.quotation-document.p41-quote-paginated .p41-quote-inline-sign .company-seals>.p41-quote-sign-date{grid-column:1 / -1;grid-row:2}
 #paper.quotation-document.p41-quote-paginated .p41-quote-inline-sign .seal-wrap{height:22mm}
-#paper.quotation-document.p41-quote-paginated .p41-quote-inline-sign .company-seals>.seal-wrap{grid-column:2;grid-row:1;min-width:0;padding-right:0}
+#paper.quotation-document.p41-quote-paginated .p41-quote-inline-sign .company-seals>.seal-wrap{min-width:0;padding:0}
 #paper.quotation-document.p41-quote-paginated .p41-quote-inline-sign .seal{max-height:21mm}
 #paper.quotation-document.p41-quote-paginated .p41-quote-continuation-head{
   display:flex;align-items:center;justify-content:space-between;gap:4mm;padding-bottom:3mm;border-bottom:.2mm solid var(--p41-quote-rule)

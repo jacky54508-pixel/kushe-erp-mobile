@@ -92,14 +92,23 @@
   margin-top:4mm;padding-top:3mm;border-top:.2mm solid var(--document-rule)
 }
 #paper:is(.billing-document,.billing-bundle-document) .client-sign{
+  display:flex;flex-direction:column;justify-content:space-between;
   align-self:stretch;width:100%;margin:0;padding:0 3mm;border:0;text-align:left;
   color:var(--document-ink);font-size:9.5pt;font-weight:400
 }
 #paper:is(.billing-document,.billing-bundle-document) .company-seals{
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;
   align-self:stretch;padding-left:6mm;border-left:.15mm solid #bdc1c5;
-  text-align:left;color:var(--document-ink);font-size:9.5pt;font-weight:400
+  text-align:center;color:var(--document-ink);font-size:9.5pt;font-weight:400
 }
-#paper:is(.billing-document,.billing-bundle-document) .seal-wrap{justify-content:flex-end;padding-right:2mm}
+/* K32: the existing combined seal sits directly above its display-only date.
+   Automatic dimensions preserve the original large/small seal proportions. */
+#paper:is(.billing-document,.billing-bundle-document) .seal-wrap{width:100%;height:22mm;justify-content:center;padding:0}
+#paper:is(.billing-document,.billing-bundle-document) .seal{width:auto;height:auto;max-width:min(100%,45mm);max-height:21mm;object-fit:contain}
+#paper:is(.billing-document,.billing-bundle-document) .p41-document-sign-date{
+  max-width:100%;font-size:9pt;line-height:1.4;font-weight:400;white-space:pre-wrap
+}
+#paper:is(.billing-document,.billing-bundle-document) .company-seals>.p41-document-sign-date{text-align:center}
 #paper.billing-document .billing-adjustment-notice{
   padding:1.8mm 2.5mm;border:.2mm solid var(--document-rule);border-radius:0;
   background:#f7f8f9;color:var(--document-ink)
