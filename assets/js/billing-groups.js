@@ -262,6 +262,7 @@
       const cards=kind==='billing'?$$('.mobile-billing-card',root).filter(card=>ids.has($('[data-billing-detail]',card)?.dataset.billingDetail)):$$('[data-mobile-receivable]',root).filter(card=>ids.has(card.dataset.mobileReceivable));
       if(!cards.length)return;
       const box=document.createElement('article');box.className='bg-group bg-group-mobile';box.dataset.bgGroup=g.document.id;box.innerHTML=groupSummary(g,kind);
+      if(kind==='receivable')box.dataset.billingAmount=money(groupTotals(g).grossTotal);
       const content=document.createElement('div');content.className='bg-originals';content.hidden=true;box.append(content);cards[0].before(box);cards.forEach(card=>{compactOriginalCard(card,g,kind);content.append(card)});content.append(groupReadOnlyFacts(g));wireGroup(box,g,kind,content);
     });
   }

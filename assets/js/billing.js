@@ -594,7 +594,7 @@
   const receivableStatusText=status=>status==='本期已收清'?'本期已沖銷':status==='部分收款'?'部分沖銷':status;
   function clarifyReceivableSettlementLabels(){
     const cards=$$('.receivable-kpis article');if(cards[1])$('span',cards[1]).textContent='本月實際匯款';if(cards[2])$('span',cards[2]).textContent='未沖銷應收';
-    const header=$('#receivablesApp .receivable-table thead tr');if(header?.children[3])header.children[3].textContent='應收沖銷';
+    const header=$('#receivablesApp .billing-list-panel > .commission-table-wrap > .receivable-table > thead > tr');if(header?.children[3])header.children[3].textContent='應收沖銷';
     $$('.receivable-progress').forEach((progress)=>{const strong=$('strong',progress),small=$('small',progress),badge=$('.receivable-paid-badge',progress);if(strong&&strong.textContent.startsWith('未收 '))strong.textContent=strong.textContent.replace(/^未收 /,'未沖銷 ');if(small&&small.textContent.startsWith('已收 '))small.textContent=small.textContent.replace(/^已收 /,'已沖銷 ');if(badge)badge.textContent='已沖銷完成'});
     $$('.receivable-view-switch button').forEach((button)=>{if(button.textContent==='已收完')button.textContent='已沖銷完'});
     $$('#receivableStatus option').forEach((option)=>{if(option.value)option.textContent=receivableStatusText(option.value)});
@@ -738,7 +738,7 @@
     const billing=ar?originalBillingForReceivable(ar,state):null;
     const detail=buildOriginalBillingPresentation(billing,state);
     const {payments,retentions}=receivableHistoryPresentation(state,row.id);
-    return {id:String(row.id),projectName:row.projectName||'—',customerName:row.customerName||'—',outstanding:row.outstanding,status:row.status,statusText:receivableStatusText(row.status),sourceNo:row.sourceNo,billingDate:row.billingDate,dueDate:row.dueDate,received:row.received,retention:row.retention,retentionOutstanding:row.retentionOutstanding,invoiceStatus:row.invoiceStatus,detail,payments,retentions};
+    return {row,id:String(row.id),projectName:row.projectName||'—',customerName:row.customerName||'—',outstanding:row.outstanding,status:row.status,statusText:receivableStatusText(row.status),sourceNo:row.sourceNo,billingDate:row.billingDate,dueDate:row.dueDate,received:row.received,retention:row.retention,retentionOutstanding:row.retentionOutstanding,invoiceStatus:row.invoiceStatus,detail,payments,retentions};
   }
   function mobileReceivableSection(title,items,labels,id,kind){
     const stack=mobileReceivableNode('section','mobile-detail-stack');
@@ -995,6 +995,11 @@
   renderReceivables=function(){
     const result=renderReceivablesBeforeRetentionClaims();
     if(receivableActive)window.KusheRetentionClaims?.enhanceReceivables($('#receivablesApp'));
+    if(receivableActive && receivableFilters.view!=='employee_cash'){
+      window.KusheReceivableList?.mount($('#receivablesApp'), mobileReceivablePresentations, {
+        money, invoiceLabel, toggleReceivableDetail
+      });
+    }
     return result;
   };
   window.KusheReceivables.render=renderReceivables;
