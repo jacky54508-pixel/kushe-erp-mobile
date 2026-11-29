@@ -77,6 +77,8 @@ jobs:
           sudo apt-get install -y fonts-noto-cjk poppler-utils
       - name: Verify reminders, new collection inputs and actual seal placement PDFs
         run: python .p41-k32-tests/run_acceptance.py --output "$ARTIFACT_DIR"
+      - name: Render owner previews with original company seals and fictional business content
+        run: python .p41-k32-tests/owner_previews.py --output "$ARTIFACT_DIR/owner-previews"
       - name: Upload machine-readable evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

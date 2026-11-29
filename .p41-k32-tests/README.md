@@ -48,4 +48,6 @@ python .p41-k32-tests/run_acceptance.py --output /owned/evidence
 
 The full workflow runs eight suites on Ubuntu and Windows: unchanged K31 projection; K32 unbilled and payment-term checks; all K31 adjusted UI-to-print routes; K29 dense/capacity/precision; K27 quotation export and recovery; seal-only asset readiness; and the new payment UI suite. It stores exact source hashes, machine results, screenshots and actual PDFs. Visual PDF review remains a required reviewer action before publication.
 
+After those suites pass, `owner_previews.py` prints one quotation and one billing preview through the exact producer and renderer using the unchanged company heading and original company seal. All customer, project and transaction fields are explicitly fictional. The preview profiles reject storage access and external requests. The resulting PDFs retain complete sample content and the same seal/date assertions, and must each fit one A4 page. Original asset and source hashes are recorded for the final visual review.
+
 The workflow is restricted to `p41-k32-seals-collection-20261129`. It does not push or merge main, alter beta, contact a production database, or write production business data.

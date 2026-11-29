@@ -3,12 +3,12 @@
   "version": "p41-k32-seals-collection-20261129-1",
   "files": {
     ".github/workflows/p41-k32-seals-collection.yml": {
-      "bytes": 4464,
-      "sha256": "cc67ee3eec3cfc494388b09b578bc33ffff06028da5217fbd2aadc7f84d2e1c1"
+      "bytes": 4652,
+      "sha256": "5afe3ede16f358d7c5280037fbf19b9db7b98e145abf63cd5b8acf266a7bdcb2"
     },
     ".p41-k32-tests/README.md": {
-      "bytes": 6666,
-      "sha256": "694e06b5277e9712aa3f620f951cc70feb4738afa076ad84be309672cef9edb7"
+      "bytes": 7188,
+      "sha256": "0ec73e06dc40bb8c2ca9a33f5dc63fe82ee312e5c553bc0bd3b8e7071b146160"
     },
     ".p41-k32-tests/acceptance_assertions.py": {
       "bytes": 7554,
@@ -17,6 +17,10 @@
     ".p41-k32-tests/acceptance_successor.py": {
       "bytes": 4436,
       "sha256": "812ebffa95b566f5ce342e4df01ecc27cc5f0dfc44bd81112fc6469d5ae0c7e3"
+    },
+    ".p41-k32-tests/owner_previews.py": {
+      "bytes": 12005,
+      "sha256": "7bcd78d97040f8b64488336c2321fc88d5329ce5a8a8e3981c0d9646e0dc41bd"
     },
     ".p41-k32-tests/payment-terms.cjs": {
       "bytes": 25820,
