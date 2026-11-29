@@ -1,0 +1,103 @@
+name: P41 K33 retention claim dates and reminders candidate
+
+on:
+  push:
+    branches: [p41-k33-retention-reminders-20261129]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p41-k33-retention-reminders-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  retention-acceptance:
+    if: github.ref == 'refs/heads/p41-k33-retention-reminders-20261129'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+          - os: windows-2022
+            platform: windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      ARTIFACT_DIR: artifacts/p41-k33-${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Preserve exact source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify additive source boundary and frozen historical files
+        run: |
+          set -euo pipefail
+          python .p41-k33-tests/source_guard.py --output "$ARTIFACT_DIR/source"
+          for source in assets/js/erp-store.js assets/js/billing.js assets/js/dashboard.js assets/js/retention-claims.js; do node --check "$source"; done
+          python - <<'PY'
+          import ast, subprocess
+          from pathlib import Path
+          for source in Path('.p41-k33-tests').rglob('*'):
+              if source.suffix == '.py':
+                  ast.parse(source.read_text(encoding='utf-8'), filename=str(source))
+              elif source.suffix in ('.cjs', '.js'):
+                  subprocess.check_call(['node', '--check', str(source)])
+          PY
+      - name: Prepare pinned isolated browser dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0 pypdf==5.9.0 Pillow==11.3.0
+          python -m playwright install chromium
+          python - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, '.p41-k28-tests')
+          from k28_browser_store import select_browser
+          result = {'systemExecutable': select_browser(), 'managedBrowserInstalled': True}
+          (Path(os.environ['ARTIFACT_DIR']) / 'BROWSER_SELECTION.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps(result))
+          PY
+      - name: Prepare readable Chinese interface fonts
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Verify retention planning and focused unchanged financial workflows
+        run: python .p41-k33-tests/run_acceptance.py --output "$ARTIFACT_DIR"
+      - name: Upload machine-readable synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p41-k33-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/p41-k33-${{ matrix.platform }}/
+            !artifacts/p41-k33-${{ matrix.platform }}/**/internal-qa/**
+            !artifacts/p41-k33-${{ matrix.platform }}/**/*.png
+            !artifacts/p41-k33-${{ matrix.platform }}/**/*.pdf
+          retention-days: 14
+          include-hidden-files: true
+      - name: Upload synthetic interface evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p41-k33-internal-qa-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/p41-k33-${{ matrix.platform }}/**/internal-qa/
+            artifacts/p41-k33-${{ matrix.platform }}/**/*.png
+            artifacts/p41-k33-${{ matrix.platform }}/**/*.pdf
+          retention-days: 14
+          include-hidden-files: true

@@ -1,0 +1,174 @@
+{
+  "baseCommit": "0426f5b45d632e771e68f815b77f101f751324fe",
+  "version": "p41-k33-retention-reminders-20261129-1",
+  "insertions": {
+    "assets/js/billing.js": [
+      {
+        "label": "UI BRIDGE",
+        "bytes": 465,
+        "sha256": "48e1f8d216c579f5267be779b71889c090fddd1b2706f95c57f01b7a2690ba39"
+      }
+    ],
+    "assets/js/dashboard.js": [],
+    "assets/js/erp-store.js": [
+      {
+        "label": "TRANSACTION GUARD",
+        "bytes": 154,
+        "sha256": "ca0099e055d09791d727b2a5818f705b49bec0a36faf0debdd383297fe7010e7"
+      },
+      {
+        "label": "CLAIM PLANS",
+        "bytes": 19229,
+        "sha256": "738cdef13642712fddc838fe16f78e207996022a8ff25cdb1b4e328d4f048c0e"
+      },
+      {
+        "label": "WRITER REGISTRATION",
+        "bytes": 140,
+        "sha256": "883162fce813472bc42be5ecc88fa3363998d9be59c3e078e82c661c92d7e2d8"
+      },
+      {
+        "label": "EXPORTS",
+        "bytes": 158,
+        "sha256": "049b57618ba8782d5ccf95c05b8bffc94319c834537a55d123b8a54c8c105978"
+      }
+    ],
+    "index.html": [
+      {
+        "label": "STYLES",
+        "bytes": 180,
+        "sha256": "164283079dbcdd86ea2f47fc21e81140d579361f1ef419a674c98133f2582581"
+      },
+      {
+        "label": "SCRIPTS",
+        "bytes": 173,
+        "sha256": "7fcb9267f0551269a1e09f1766abb771ece57ce274d70628acde727eea81bbfe"
+      }
+    ]
+  },
+  "exactDashboardReplacements": [
+    {
+      "label": "retention attention source",
+      "beforeSha256": "59b2430ca5488b906230e1e59e9005889d7bc88e7bc60115fef161f03cf51e3b",
+      "afterSha256": "aa000f2a40f97b3b50f266497604526833cb5fef7925996ea4b4e108b329335d"
+    },
+    {
+      "label": "retention filter action",
+      "beforeSha256": "8631a39c3eb90372ec9746f7596b94d0f406eff57abae1593cd99da5b6ea102f",
+      "afterSha256": "d223b4c963bcc5f21f7a5b9a553938d0fb387a8d72ba3b4470bc8be174425c72"
+    }
+  ],
+  "files": {
+    ".github/workflows/p41-k33-retention-reminders.yml": {
+      "bytes": 4159,
+      "sha256": "4bae17196cca612522d159f614df370ea36de3d8b940fbc98f45e072b85b0d1c"
+    },
+    ".p41-k33-tests/.gitignore": {
+      "bytes": 19,
+      "sha256": "862263fa1f46c20f0d1e4dac5ffcc75abd55c08211b2c3864c5f8764b9d87793"
+    },
+    ".p41-k33-tests/README.md": {
+      "bytes": 12105,
+      "sha256": "04a412c5a52685589bbdb711f96c9dc2ad7d41418091d6bceb701dfa7fdb44db"
+    },
+    ".p41-k33-tests/financial_regression.py": {
+      "bytes": 3070,
+      "sha256": "0a7407d4f1e4a9807c683696a4846f52f7481c9701ebd8a7e5791c00d9cfbdb4"
+    },
+    ".p41-k33-tests/retention-plans.cjs": {
+      "bytes": 29306,
+      "sha256": "52110673167ccb0e05560a11fd9eb3450ce3be953115b1e1a47069267dc2a385"
+    },
+    ".p41-k33-tests/retention-ui.py": {
+      "bytes": 41801,
+      "sha256": "568af06b20c2d9813553589f18f0bbca3e6fb2c81ea7fdaee7862082f47631b9"
+    },
+    ".p41-k33-tests/retention_ui_fixture.py": {
+      "bytes": 5532,
+      "sha256": "cbcf04faf1eba5c5489fc7071e55bcf98087a6efca6fe7e79d719336ce93f292"
+    },
+    ".p41-k33-tests/run_acceptance.py": {
+      "bytes": 4081,
+      "sha256": "459145ef683d0d96802ca575a6de6808bdd8da3ea28a07cf13299f5ceb8a9332"
+    },
+    ".p41-k33-tests/source_guard.py": {
+      "bytes": 12928,
+      "sha256": "97264b72e85fbfdff4c2f3f91ef7b228a4e61dbffbe353a219db6dad0c997363"
+    },
+    "assets/css/retention-claims.css": {
+      "bytes": 8609,
+      "sha256": "cbb6abc401788fb9f9f9dbac049f1b6ed8c652a71ab85b37ec61b05494b58c95"
+    },
+    "assets/js/billing-adjustment-print.js": {
+      "bytes": 12451,
+      "sha256": "577f2ad661ad1dafe83d6bd8ace240e40af1f327ece37cafe70a57dec39c3c70"
+    },
+    "assets/js/billing-allowance-ui.js": {
+      "bytes": 33951,
+      "sha256": "9f2a7f02f1e44a49edd10be6415406303d54db246499752c20307ee82826b90b"
+    },
+    "assets/js/billing-groups.js": {
+      "bytes": 56596,
+      "sha256": "dcc57ce33939f6ba1da241121a8494bc2298689adb8a6408d01c8b5b312da407"
+    },
+    "assets/js/billing-print.js": {
+      "bytes": 9734,
+      "sha256": "96923e9f18f3e9904f06ab686fea578af1d0690b6a26ef3cfbccf499ad02e842"
+    },
+    "assets/js/billing.js": {
+      "bytes": 239832,
+      "sha256": "faa443e06156ba049e99467f3ae38e1318946b99ab07ed3722f50bdf0a0ebb60"
+    },
+    "assets/js/cloud-sync.js": {
+      "bytes": 137280,
+      "sha256": "6aa436bdc69f73ba28891b82eb37f08056dce5bcd6857bf8f96c1106cf18ffde"
+    },
+    "assets/js/commissions.js": {
+      "bytes": 195160,
+      "sha256": "384acc05d267baf9367e75136e1eaed98f04608de82d312a1a345722f2b39fb4"
+    },
+    "assets/js/dashboard.js": {
+      "bytes": 44714,
+      "sha256": "f2facfc74a5b183f818acb86a63753de83ece05dc8e3e1b654d2669cd69e41f7"
+    },
+    "assets/js/erp-store.js": {
+      "bytes": 1122892,
+      "sha256": "6a6bb17173a0d3007276a81f714e4f4497ddba7ea9c005e924569323d110910a"
+    },
+    "assets/js/payroll.js": {
+      "bytes": 46411,
+      "sha256": "96a84edffd5fe73b8da947670f3bc911c57e1ff9948b2d127c8977dabdcb80af"
+    },
+    "assets/js/project-billing-defaults.js": {
+      "bytes": 8031,
+      "sha256": "4365b1ea4461f2f39daf660c74c4fe3ccb50fe57cde214f91d2bbce06c47fd9b"
+    },
+    "assets/js/projects.js": {
+      "bytes": 92195,
+      "sha256": "37af4b0d02770681de5922eef93d9b7293a3b683ac04bdcf2a3124883fc45bdd"
+    },
+    "assets/js/retention-claims.js": {
+      "bytes": 21495,
+      "sha256": "e8664725cf51f54ad313753331b3602b8ac38c7541e32f9d5dc320121716d061"
+    },
+    "billing-bundle-print.html": {
+      "bytes": 24048,
+      "sha256": "a140c8e04bf75ed99c0284fb53fb7564099d2b901255a5300ed0ca55ec305994"
+    },
+    "billing-print.html": {
+      "bytes": 58500,
+      "sha256": "8d5fb3ffc65b4098d8bee3bf992d187a723a1d001cfd131d1c3ad72199c97c94"
+    },
+    "enterprise/index.html": {
+      "bytes": 700336,
+      "sha256": "1fcdb9aabcabad8d022213c3df8fe36cc27a97cd2557c4ccf6fc281300c01548"
+    },
+    "index.html": {
+      "bytes": 35017,
+      "sha256": "59876f8a4e8357be32c174aba5424b150f46816574c59d893f040b21bd382fbf"
+    },
+    "supabase/migrations/20261128032204_k30_billing_allowance_guard.sql": {
+      "bytes": 85784,
+      "sha256": "6a1d50ed3d1d216a170b14a455570a6c9cfd3c3e6dc10ca2acde322b2ebf09da"
+    }
+  }
+}

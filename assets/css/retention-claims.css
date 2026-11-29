@@ -1,0 +1,91 @@
+.retention-claims-overlay{z-index:1300;padding:20px;background:rgba(13,29,47,.48)}
+.retention-claims-overlay .retention-claims-card{display:flex;flex-direction:column;width:min(100%,1050px);max-height:calc(100dvh - 40px);overflow:hidden;border-radius:14px;background:#fff;color:#193d5f}
+.retention-claims-card>header{flex:none;display:flex;justify-content:space-between;gap:18px;padding:20px 24px;border-bottom:1px solid #dce5ee;background:#fff}
+.retention-claims-card>header>div{min-width:0}
+.retention-claims-card>header small{font-size:12px;color:#64809a}
+.retention-claims-card>header h2{margin:5px 0;font-size:24px;color:#193d5f}
+.retention-claims-card>header p{margin:0;color:#657c91;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.retention-claims-card .retention-claims-close{align-self:flex-start;flex:none;width:38px;height:38px;border:1px solid #dce5ee;border-radius:8px;background:#fff;color:#536d83;font-size:23px}
+.retention-claims-body{min-height:0;overflow:auto;padding:22px 24px;overscroll-behavior:contain}
+.retention-claims-card>footer{flex:none;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;padding:14px 24px max(14px,env(safe-area-inset-bottom));border-top:1px solid #dce5ee;background:#fff;margin:0}
+.retention-claims-card :is(button,input,select,textarea){font:inherit;box-sizing:border-box}
+.retention-claims-card button{cursor:pointer;min-height:42px;line-height:1.4}
+.retention-claims-card button:disabled{opacity:.55;cursor:default}
+.retention-claims-card :is(.commission-primary,.commission-secondary){padding:10px 14px;border-radius:8px;font-size:14px;box-shadow:none}
+.retention-claims-card .commission-primary{border:1px solid #1268b6;background:#1268b6;color:#fff}
+.retention-claims-card .commission-secondary{border:1px solid #cfdeeb;background:#fff;color:#234f70}
+.retention-claims-card :is(input,select,textarea){width:100%;min-width:0;min-height:42px;padding:9px 11px;border:1px solid #cbd9e6;border-radius:7px;background:#fff;color:#17344e}
+.retention-claims-card label{display:grid;align-content:start;gap:7px;min-width:0;color:#587189;font-size:13px;font-weight:600}
+.retention-claims-card fieldset{border:0;padding:0;margin:0;min-width:0}
+.retention-claims-card textarea{resize:vertical;min-height:100px}
+.retention-claims-card :is(input,select,textarea,button):focus-visible,#retentionClaimToolbar button:focus-visible,.retention-claim-row-link:focus-visible{outline:2px solid #438dcc;outline-offset:2px}
+.retention-claim-summary{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.retention-claim-summary>div{display:grid;gap:6px;padding:16px 18px;border:1px solid #dce7f1;border-radius:10px;background:#f6f9fd}
+.retention-claim-summary span{font-size:13px;color:#58758f}
+.retention-claim-summary strong{font-size:27px;font-variant-numeric:tabular-nums;color:#174b75}
+.retention-claim-summary small{font-size:12px;color:#6b8297;line-height:1.5}
+.retention-claim-help{font-size:13px;color:#677e92;line-height:1.7;margin:14px 0 18px}
+.retention-claim-filters{display:grid;grid-template-columns:minmax(170px,.65fr) minmax(0,1.5fr);gap:14px;margin:18px 0 10px}
+.retention-claim-count{font-size:12px;color:#71859a;margin:8px 0 12px}
+.retention-claim-list{border:1px solid #dce5ee;border-radius:10px;overflow:hidden}
+.retention-claim-row{display:grid;grid-template-columns:minmax(180px,1.4fr) minmax(150px,1fr) minmax(100px,.6fr) auto;gap:14px;align-items:center;padding:16px;border-bottom:1px solid #e4ebf3}
+.retention-claim-row:last-child{border-bottom:0}
+.retention-claim-row>div{min-width:0;display:grid;gap:6px}
+.retention-claim-row :is(strong,b){font-size:14px;color:#20415d;overflow-wrap:anywhere}
+.retention-claim-row small{font-size:12px;color:#6e8297;overflow-wrap:anywhere;line-height:1.5}
+.retention-claim-row .retention-claim-money{text-align:right}
+.retention-claim-money strong{font-size:20px;font-variant-numeric:tabular-nums}
+.retention-claim-actions{gap:8px!important}
+.retention-claim-actions button{white-space:nowrap}
+.retention-claim-note,.retention-claim-issue{grid-column:1/-1;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6;padding:10px 12px;border-radius:6px;background:#f4f7fb;color:#5c748b}
+.retention-claim-issue{background:#fff1eb;color:#9c432a}
+.retention-claim-empty{padding:24px;font-size:14px;color:#6b8297;line-height:1.6}
+.retention-claim-status{display:inline-flex;width:fit-content;align-items:center;padding:4px 8px;border-radius:5px;font-size:12px;font-weight:600;background:#edf2f7;color:#5d7186;line-height:1.5}
+.retention-claim-status.is-claimable{background:#fff0d4;color:#855819}
+.retention-claim-status.is-upcoming{background:#e8f3ff;color:#245d94}
+.retention-claim-status.is-conditions_pending,.retention-claim-status.is-invalid{background:#fff0e9;color:#9c452b}
+.retention-claim-status.is-settled{background:#e5f5ee;color:#23705b}
+.retention-claim-plan-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 20px;padding:13px 16px;border:1px solid #dfe9f2;border-radius:8px;background:#f7fafd;font-size:13px;color:#6c8296}
+.retention-claim-plan-heading strong{font-size:22px;margin-left:6px;color:#194e76;font-variant-numeric:tabular-nums}
+.retention-claim-fields{display:grid;grid-template-columns:minmax(180px,.7fr) minmax(0,1.3fr);gap:18px}
+.retention-claims-card .retention-claim-confirm{display:flex;align-items:flex-start;gap:10px;margin-top:20px;font-size:14px;line-height:1.7;color:#2c4d69}
+.retention-claim-confirm input[type="checkbox"]{flex:none;width:20px;height:20px;min-height:20px;margin:3px 0 0;padding:0;accent-color:#1268b6}
+.retention-claims-feedback{flex:0 0 100%;margin:0 0 4px;padding:10px 12px;border:1px solid #efcfbf;border-radius:7px;background:#fff2ea;color:#923d25;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.retention-claims-feedback[data-tone="status"]{border-color:#d5e3f2;background:#eff5fc;color:#285577}
+.retention-claims-feedback[hidden]{display:none}
+#receivablesApp .retention-claim-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 16px;margin:0 0 16px;border:1px solid #d8e4ee;border-radius:9px;background:#fff}
+#receivablesApp .retention-claim-toolbar>div{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;min-width:0}
+#receivablesApp .retention-claim-toolbar strong{color:#204766;font-size:15px}
+#receivablesApp .retention-claim-toolbar span{font-size:13px;color:#697f92;line-height:1.6}
+#receivablesApp .retention-claim-toolbar button{white-space:nowrap;min-height:42px;font-size:13px;padding:9px 13px;box-shadow:none}
+#receivablesApp .retention-claim-row-link{display:block;min-height:34px;padding:5px 8px;border:0;border-radius:5px;background:#eef5fc;color:#28628e;font-size:12px;line-height:1.5;cursor:pointer}
+@media(max-width:800px){
+ .retention-claim-row{grid-template-columns:minmax(0,1fr) minmax(140px,.8fr);gap:12px}
+ .retention-claim-money{grid-column:2;grid-row:1;text-align:right}
+ .retention-claim-date{grid-column:1;grid-row:2}
+ .retention-claim-actions{grid-column:2;grid-row:2;justify-items:stretch}
+ .retention-claim-fields{grid-template-columns:1fr}
+}
+@media(max-width:560px){
+ .retention-claims-overlay{padding:8px}
+ .retention-claims-overlay .retention-claims-card{max-height:calc(100dvh - 16px);border-radius:12px}
+ .retention-claims-card>header{padding:14px;gap:10px}
+ .retention-claims-card>header h2{font-size:21px}
+ .retention-claims-body{padding:16px 14px}
+ .retention-claims-card>footer{padding:11px 14px max(11px,env(safe-area-inset-bottom));gap:8px}
+ .retention-claims-card>footer button{flex:1 1 auto;min-height:44px}
+ .retention-claims-card :is(input,select,textarea){font-size:16px;min-height:44px}
+ .retention-claim-filters{grid-template-columns:1fr;gap:12px}
+ .retention-claim-summary{gap:10px}
+ .retention-claim-summary>div{padding:12px}
+ .retention-claim-summary strong{font-size:22px;overflow-wrap:anywhere}
+ .retention-claim-row{padding:12px;grid-template-columns:minmax(0,1fr) minmax(105px,.75fr)}
+ .retention-claim-money strong{font-size:18px}
+ .retention-claim-actions button{min-height:44px;padding:8px 10px}
+ .retention-claims-card .retention-claim-confirm{font-size:13px}
+ .retention-claim-confirm input[type="checkbox"]{min-height:20px}
+ #receivablesApp .retention-claim-toolbar{padding:12px;gap:10px;flex-wrap:wrap}
+ #receivablesApp .retention-claim-toolbar>div{gap:5px}
+ #receivablesApp .retention-claim-toolbar button{min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){.retention-claims-card *{scroll-behavior:auto!important;transition:none!important}}
