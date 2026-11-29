@@ -26,3 +26,16 @@
 @media(max-width:360px) {
   #commissionsApp #commissionDrawerLayer .quick-condition-grid { grid-template-columns:1fr; }
 }
+/* K32: optional collection fields share the existing forms on desktop/mobile. */
+.project-collection-defaults label,
+.billing-collection-settings label{display:grid;gap:6px;min-width:0;margin-top:10px}
+.project-collection-defaults :is(input,textarea),
+.billing-collection-settings :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;max-width:100%;border:1px solid #d7e1ec;border-radius:8px;background:#fff;padding:10px;font:inherit;font-size:12px}
+.project-collection-defaults textarea,
+.billing-collection-settings textarea{min-height:76px;resize:vertical}
+.project-collection-defaults p{font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.billing-collection-settings{margin:16px 0}
+.billing-collection-settings .billing-field-grid{grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start}
+.billing-collection-settings .billing-note{margin-top:10px}
+#billingCollectionError{color:#a62424;font-size:13px}
+@media(max-width:620px){.billing-collection-settings .billing-field-grid{grid-template-columns:minmax(0,1fr)}}

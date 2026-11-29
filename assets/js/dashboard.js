@@ -215,6 +215,14 @@
     return { text: `${rate >= 0 ? '↑' : '↓'} ${Math.abs(rate).toFixed(1)}%`, className: rate >= 0 ? 'positive' : 'negative' };
   }
   function unbilledWorkSummary(data) {
+    const reader = window.KuSheERPStore?.unbilledWork;
+    if (typeof reader === 'function') {
+      // Use the same snapshot as every other dashboard figure. The shared
+      // reader includes confirmed contract balances and deduplicated work.
+      const rows = reader({}, data);
+      return {count: rows.length, amount: sum(rows, (row) => row.amount)};
+    }
+    // Retain the existing read-only legacy path when Store is unavailable.
     const groups=new Map();
     (data.dailyLogs||[]).forEach((log)=>{const key=log.groupId||log.id;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(log)});
     const projects=new Set();let amount=0;

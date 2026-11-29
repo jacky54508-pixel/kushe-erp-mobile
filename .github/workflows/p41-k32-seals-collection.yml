@@ -1,0 +1,104 @@
+name: P41 K32 seals and collection release candidate
+
+on:
+  push:
+    branches: [p41-k32-seals-collection-20261129]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p41-k32-seals-collection-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  print-acceptance:
+    if: github.ref == 'refs/heads/p41-k32-seals-collection-20261129'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+          - os: windows-2022
+            platform: windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      ARTIFACT_DIR: artifacts/p41-k32-${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Preserve exact source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify protected Store regions, frozen historical tests and source manifest
+        run: |
+          set -euo pipefail
+          python .p41-k32-tests/source_guard.py --output "$ARTIFACT_DIR/source"
+          for source in assets/js/billing-adjustment-print.js assets/js/billing-print.js assets/js/billing-bundle-print.js assets/js/external-billing-print.js assets/js/billing-groups.js assets/js/billing.js assets/js/billing-allowance-ui.js assets/js/quotations.js assets/js/p41-quote-pagination.js assets/js/erp-store.js assets/js/dashboard.js assets/js/projects.js assets/js/project-billing-defaults.js .p41-k31-tests/*.cjs .p41-k32-tests/*.cjs; do node --check "$source"; done
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          for source in Path('.p41-k32-tests').glob('*.py'):
+              ast.parse(source.read_text(encoding='utf-8'), filename=str(source))
+          PY
+      - name: Prepare pinned synthetic browser and PDF dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0 pypdf==5.9.0 Pillow==11.3.0
+          python - <<'PY'
+          import json,os,subprocess,sys
+          from pathlib import Path
+          sys.path.insert(0,'.p41-k28-tests')
+          from k28_browser_store import select_browser
+          executable=select_browser()
+          # The unchanged K27 route suite uses the managed browser on Windows.
+          subprocess.check_call([sys.executable,'-m','playwright','install','chromium'])
+          result={'systemExecutable':executable,'managedBrowserInstalled':True}
+          (Path(os.environ['ARTIFACT_DIR'])/'BROWSER_SELECTION.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps(result))
+          PY
+      - name: Prepare readable Chinese PDF fonts
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk poppler-utils
+      - name: Verify reminders, new collection inputs and actual seal placement PDFs
+        run: python .p41-k32-tests/run_acceptance.py --output "$ARTIFACT_DIR"
+      - name: Render owner previews with original company seals and fictional business content
+        run: python .p41-k32-tests/owner_previews.py --output "$ARTIFACT_DIR/owner-previews"
+      - name: Upload machine-readable evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p41-k32-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/p41-k32-${{ matrix.platform }}/
+            !artifacts/p41-k32-${{ matrix.platform }}/**/internal-qa/**
+            !artifacts/p41-k32-${{ matrix.platform }}/**/*.png
+            !artifacts/p41-k32-${{ matrix.platform }}/**/*.pdf
+          retention-days: 14
+          include-hidden-files: true
+      - name: Upload synthetic visual and PDF evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p41-k32-internal-qa-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/p41-k32-${{ matrix.platform }}/**/internal-qa/
+            artifacts/p41-k32-${{ matrix.platform }}/**/*.png
+            artifacts/p41-k32-${{ matrix.platform }}/**/*.pdf
+          retention-days: 14
+          include-hidden-files: true

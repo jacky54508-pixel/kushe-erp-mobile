@@ -2666,11 +2666,11 @@
     if(mode==='mixed')return line?.pricingType==='lump_sum'?'lump_sum':'actual';
     return mode;
   }
-  function confirmedQuoteForProject(projectId) {
-    return [...state.quotations].filter((row)=>row.status==='已確認'&&String(row.project)===String(projectId)&&pricingMode(row.pricingMode)).sort((a,b)=>String(b.date||b.updatedAt||'').localeCompare(String(a.date||a.updatedAt||'')))[0]||null;
+  function confirmedQuoteForProject(projectId, source = state) {
+    return [...(source.quotations || [])].filter((row)=>row.status==='已確認'&&String(row.project)===String(projectId)&&pricingMode(row.pricingMode)).sort((a,b)=>String(b.date||b.updatedAt||'').localeCompare(String(a.date||a.updatedAt||'')))[0]||null;
   }
-  function projectPricingMode(projectId) {
-    const quote=confirmedQuoteForProject(projectId),project=state.projects.find((row)=>String(row.id)===String(projectId));
+  function projectPricingMode(projectId, source = state) {
+    const quote=confirmedQuoteForProject(projectId,source),project=(source.projects || []).find((row)=>String(row.id)===String(projectId));
     return pricingMode(quote?.pricingMode)||pricingMode(project?.defaultPricingMode);
   }
   function contractSources(quote) {
@@ -2678,15 +2678,17 @@
     if(mode==='lump_sum')return [{contractKey:`${quote.id}:contract`,quotationId:quote.id,quotationNo:quote.number||'',quotationLineId:'',item:'總價承攬',unit:'式',contractAmount:Math.max(0,num(quote.lumpSumTotal??quote.amount)),pricingType:'lump_sum'}];
     return (quote.lines||[]).filter((line)=>pricingTypeFor(quote,line)==='lump_sum').map((line)=>({contractKey:`${quote.id}:${line.id}`,quotationId:quote.id,quotationNo:quote.number||'',quotationLineId:line.id,item:line.item||'總價工程',unit:line.unit||'式',contractAmount:Math.max(0,num(line.lumpSumAmount??line.subtotal)),pricingType:'lump_sum'}));
   }
-  function billedContractAmount(contractKey) {
-    return state.billings.reduce((sum,billing)=>sum+(billing.sourceContractRefs||[]).filter((ref)=>ref.contractKey===contractKey).reduce((part,ref)=>part+num(ref.billingAmount),0),0);
+  function billedContractAmount(contractKey, source = state) {
+    return (source.billings || []).reduce((sum,billing)=>sum+(billing.sourceContractRefs||[]).filter((ref)=>ref.contractKey===contractKey).reduce((part,ref)=>part+num(ref.billingAmount),0),0);
   }
   function contractSourceByKey(contractKey) {
     for(const quote of state.quotations){const found=contractSources(quote).find((source)=>source.contractKey===contractKey);if(found)return {...found,quote};}return null;
   }
-  function unbilledWork(filters = {}) {
+  // K32: accept a read-only snapshot so dashboard and the work list share one source.
+  // The default preserves all existing callers; this reader never normalizes or saves it.
+  function unbilledWork(filters = {}, source = state) {
     const groups = new Map();
-    state.dailyLogs.forEach((log) => {
+    (source.dailyLogs || []).forEach((log) => {
       if (filters.month && monthOf(log.date) !== filters.month) return;
       if (filters.customer && String(log.customer || '') !== String(filters.customer)) return;
       if (filters.project && String(log.project || '') !== String(filters.project)) return;
@@ -2705,23 +2707,23 @@
     groups.forEach((group) => {
       if (!group.items.size) return;
       const first = group.logs[0] || {};
-      const project = state.projects.find((row) => String(row.id) === String(first.project)) || {};
+      const project = (source.projects || []).find((row) => String(row.id) === String(first.project)) || {};
       const customerId = first.customer || project.customer || '';
-      const customer = state.customers.find((row) => String(row.id) === String(customerId)) || {};
+      const customer = (source.customers || []).find((row) => String(row.id) === String(customerId)) || {};
       const key = `${customerId}__${first.project || first.projectName || ''}`;
-      if (!projects.has(key)) projects.set(key, {key,customerId,customerName:customer.name||first.customerName||project.customerName||'未指定客戶',projectId:first.project||'',projectName:project.name||first.projectName||'未指定案場',pricingMode:projectPricingMode(first.project),amount:0,actualAmount:0,contractAmount:0,count:0,dates:[],details:[],contractDetails:[]});
+      if (!projects.has(key)) projects.set(key, {key,customerId,customerName:customer.name||first.customerName||project.customerName||'未指定客戶',projectId:first.project||'',projectName:project.name||first.projectName||'未指定案場',pricingMode:projectPricingMode(first.project,source),amount:0,actualAmount:0,contractAmount:0,count:0,dates:[],details:[],contractDetails:[]});
       const target = projects.get(key);
-      const employees = [...new Set(group.logs.map((log) => state.employees.find((row) => row.id === log.employee)?.name || log.employeeName).filter(Boolean))].join('、') || '—';
+      const employees = [...new Set(group.logs.map((log) => (source.employees || []).find((row) => row.id === log.employee)?.name || log.employeeName).filter(Boolean))].join('、') || '—';
       group.items.forEach(({item,index,groupKey}) => {
         const amount = num(item.untaxedSubtotal) || num(item.qty) * num(item.price);
         target.amount += amount; target.actualAmount += amount; target.count += 1; target.dates.push(first.date || '');
         target.details.push({sourceType:'daily-work',pricingType:'actual',quotationId:item.quotationId||'',quotationLineId:item.quotationLineId||'',date:first.date||'',employees,house:item.house||'',item:item.item||'',unit:item.unit||'式',price:num(item.price),inputPrice:num(item.inputPrice??item.price),qty:num(item.qty),subtotal:amount,grossSubtotal:num(item.subtotal)||amount,taxMode:item.taxMode||'未稅',note:first.note||'',workItemId:item.workItemId||'',sourceGroupKey:groupKey,sourceItemIndex:index,dailyLogIds:group.logs.map((log)=>log.id)});
       });
     });
-    state.quotations.filter((quote)=>quote.status==='已確認'&&['lump_sum','mixed'].includes(pricingMode(quote.pricingMode))).forEach((quote)=>{
+    (source.quotations || []).filter((quote)=>quote.status==='已確認'&&['lump_sum','mixed'].includes(pricingMode(quote.pricingMode))).forEach((quote)=>{
       if(filters.customer&&String(quote.customer)!==String(filters.customer))return;if(filters.project&&String(quote.project)!==String(filters.project))return;
-      const project=state.projects.find((row)=>String(row.id)===String(quote.project))||{},customer=state.customers.find((row)=>String(row.id)===String(quote.customer||project.customer))||{},key=`${quote.customer||project.customer||''}__${quote.project||project.name||''}`;
-      const sources=contractSources(quote).map((source)=>{const billedAmount=billedContractAmount(source.contractKey),remainingAmount=Math.max(0,source.contractAmount-billedAmount);return {...source,billedAmount,remainingAmount,date:quote.date||''};}).filter((source)=>source.remainingAmount>0);
+      const project=(source.projects || []).find((row)=>String(row.id)===String(quote.project))||{},customer=(source.customers || []).find((row)=>String(row.id)===String(quote.customer||project.customer))||{},key=`${quote.customer||project.customer||''}__${quote.project||project.name||''}`;
+      const sources=contractSources(quote).map((contract)=>{const billedAmount=billedContractAmount(contract.contractKey,source),remainingAmount=Math.max(0,contract.contractAmount-billedAmount);return {...contract,billedAmount,remainingAmount,date:quote.date||''};}).filter((source)=>source.remainingAmount>0);
       if(!sources.length)return;
       if(!projects.has(key))projects.set(key,{key,customerId:quote.customer||project.customer||'',customerName:quote.customerName||customer.name||project.customerName||'未指定客戶',projectId:quote.project||'',projectName:quote.projectName||project.name||'未指定案場',pricingMode:pricingMode(quote.pricingMode),amount:0,actualAmount:0,contractAmount:0,count:0,dates:[],details:[],contractDetails:[]});
       const target=projects.get(key);sources.forEach((source)=>{target.contractDetails.push(source);target.contractAmount+=source.remainingAmount;target.amount+=source.remainingAmount;target.count+=1;target.dates.push(source.date)});
@@ -3537,6 +3539,45 @@
     Object.assign(row,{invoiceId:row.invoiceId||row.id,invoiceType:'input',type:'進項',invoiceNumber:number,number,invoiceDate:values.invoiceDate||payable.date||businessDate(new Date(now)),date:values.invoiceDate||payable.date||businessDate(new Date(now)),customerId:'',vendorId:payable.vendor||'',vendor:payable.vendor||'',projectId:payable.project||'',project:payable.project||'',party:payable.vendorName||'',projectName:payable.projectName||'',sourceType:'payable',sourceId:payable.id,payableId:payable.id,sourceNo:payable.payableNo||payable.sourceNo||'',...amounts,amount:amounts.netAmount,tax:amounts.taxAmount,total:amounts.grossAmount,status,note:String(values.note||''),updatedAt:now});
     persist(`${existing?'更新':'新增'}進項發票 ${row.sourceNo}`);return row;
   }
+  // K32: optional collection terms are resolved only for a new draft or an
+  // explicit project save. Loading an existing ledger never fills these fields.
+  function collectionPaymentDays(value) {
+    if(value===undefined||value===null||value==='')return '';
+    if(!['string','number'].includes(typeof value)||!/^\d+$/.test(String(value).trim())||!Number.isSafeInteger(Number(value))||Number(value)<0||Number(value)>3650)throw new Error('預計收款天數請填 0～3650 的整數，或留空');
+    return Number(value);
+  }
+  function collectionPaymentText(value) {
+    if(value===undefined||value===null)return '';
+    if(typeof value!=='string'||value.trim().length>1000)throw new Error('付款條件請填寫 1000 字以內文字');
+    return value.trim();
+  }
+  function collectionDate(value,label) {
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value.startsWith('0000-'))throw new Error(label+'請填寫有效日期');
+    const date=new Date(value+'T00:00:00Z');
+    if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw new Error(label+'請填寫有效日期');
+    return date;
+  }
+  function billingCollectionDefaults(source={}) {
+    return {defaultPaymentDays:collectionPaymentDays(source.defaultPaymentDays),defaultPaymentTerms:collectionPaymentText(source.defaultPaymentTerms)};
+  }
+  function planBillingCollection(source={},date='') {
+    const defaults=billingCollectionDefaults(source);
+    let dueDate='';
+    if(defaults.defaultPaymentDays!==''){
+      const due=collectionDate(date,'請款日期');due.setUTCDate(due.getUTCDate()+defaults.defaultPaymentDays);
+      if(due.getUTCFullYear()>9999)throw new Error('預計收款日超出有效範圍');
+      dueDate=due.toISOString().slice(0,10);
+    }
+    return {dueDate,paymentTerms:defaults.defaultPaymentTerms};
+  }
+  function validateBillingCollection(values,date) {
+    const dueDate=values.dueDate===undefined||values.dueDate===null?'':values.dueDate;
+    if(dueDate!==''){
+      collectionDate(dueDate,'預計收款日');collectionDate(date,'請款日期');
+      if(dueDate<date)throw new Error('預計收款日不可早於請款日期');
+    }
+    return {dueDate,paymentTerms:collectionPaymentText(values.paymentTerms)};
+  }
   async function createBilling(values) {
     requireStoreTransactionDraft();
     const sourceRefs = (values.sourceItemRefs || []).filter(Boolean).map((ref)=>cloneBillingRef(ref));
@@ -3551,12 +3592,14 @@
     });
     const canonicalContracts=sourceContractRefs.map((ref)=>{const source=contractSourceByKey(ref.contractKey);if(!source)throw new Error('找不到總價報價來源，請重新開啟請款草稿');const billed=billedContractAmount(ref.contractKey),available=Math.max(0,source.contractAmount-billed),amount=Math.round(num(ref.billingAmount));if(amount<=0)throw new Error('總價進度請款金額必須大於 0');if(amount>available)throw new Error(`${source.item} 累計請款不可超過合約總價`);return {...ref,quotationId:source.quotationId,quotationLineId:source.quotationLineId,contractKey:source.contractKey,item:source.item,contractAmount:source.contractAmount,priorBilled:billed,billingAmount:amount,pricingType:'lump_sum'};});
     const date = values.date || businessDate();
+    const collection = validateBillingCollection(values,date);
     const number = String(values.number || '').trim() || nextBillingNumber(date);
     if (state.billings.some((row) => String(row.number||'').trim() === number)) throw new Error('請款單號已存在');
     const totals = calculateBilling(values), now = new Date().toISOString(), id = uid();
     const billing = {
       id, date, number, customer:values.customer||'', customerName:values.customerName||'', project:values.project||'', projectName:values.projectName||'',
       billingMonth:values.billingMonth||monthOf(date), periodStart:values.periodStart||'', periodEnd:values.periodEnd||'', taxMode:totals.taxMode,
+      ...(hasOwn(values,'dueDate')||hasOwn(values,'paymentTerms')?collection:{}),
       lines:(values.lines||[]).map((line)=>({...line,qty:num(line.qty),price:num(line.price),subtotal:Math.round(num(line.qty)*num(line.price)),sourceRefs:(line.sourceRefs||[]).map((ref)=>cloneBillingRef(ref)),sourceContractRefs:(line.sourceContractRefs||[]).map((ref)=>cloneBillingRef(ref))})),
       amount:totals.untaxed, tax:totals.tax, grossTotal:totals.grossTotal, preTaxAmount:totals.untaxed, taxAmount:totals.tax, taxIncludedAmount:totals.grossTotal,
       retention:totals.retention, retentionAmount:totals.retention, retentionRate:totals.retentionRate, retentionBase:totals.retentionBase, retentionEnabled:totals.retention>0,
@@ -3565,7 +3608,7 @@
       hasInvoice:values.invoiceStatus!=='no_invoice', invoiceNo:values.invoiceStatus==='no_invoice'?'':String(values.invoiceNo||'').trim(), invoiceDate:values.invoiceStatus==='no_invoice'?'':values.invoiceDate||'', status:'未收款', note:values.note||'',
       sourceType:sourceRefs.length&&canonicalContracts.length?'mixed-pricing':canonicalContracts.length?'quotation-progress':'daily-work', sourceItemRefs:sourceRefs.map((ref)=>cloneBillingRef(ref)),sourceContractRefs:canonicalContracts.map((ref)=>cloneBillingRef(ref)), createdAt:now, updatedAt:now
     };
-    const receivable = {id:uid(),billingId:id,date,customer:billing.customer,customerName:billing.customerName,project:billing.project,projectName:billing.projectName,sourceNo:number,invoiceNo:billing.invoiceNo,taxMode:billing.taxMode,untaxedAmount:billing.amount,tax:billing.tax,grossTotal:billing.grossTotal,preTaxAmount:billing.preTaxAmount,taxAmount:billing.taxAmount,taxIncludedAmount:billing.taxIncludedAmount,retention:billing.retention,retentionAmount:billing.retentionAmount,retentionRate:billing.retentionRate,retentionBase:billing.retentionBase,retentionEnabled:billing.retentionEnabled,retentionReceived:0,remainingRetention:billing.retentionAmount,retentionStatus:billing.retentionStatus,amount:billing.total,received:0,bankId:'',receiptDate:'',dueDate:values.dueDate||'',status:'未收',note:'由新版請款單自動建立',createdAt:now,updatedAt:now};
+    const receivable = {id:uid(),billingId:id,date,customer:billing.customer,customerName:billing.customerName,project:billing.project,projectName:billing.projectName,sourceNo:number,invoiceNo:billing.invoiceNo,taxMode:billing.taxMode,untaxedAmount:billing.amount,tax:billing.tax,grossTotal:billing.grossTotal,preTaxAmount:billing.preTaxAmount,taxAmount:billing.taxAmount,taxIncludedAmount:billing.taxIncludedAmount,retention:billing.retention,retentionAmount:billing.retentionAmount,retentionRate:billing.retentionRate,retentionBase:billing.retentionBase,retentionEnabled:billing.retentionEnabled,retentionReceived:0,remainingRetention:billing.retentionAmount,retentionStatus:billing.retentionStatus,amount:billing.total,received:0,bankId:'',receiptDate:'',dueDate:collection.dueDate,...(hasOwn(values,'paymentTerms')?{paymentTerms:collection.paymentTerms}:{}),status:'未收',note:'由新版請款單自動建立',createdAt:now,updatedAt:now};
     billing.receivableId = receivable.id;
     state.billings.unshift(billing); state.receivables.unshift(receivable);
     if(values.saveProjectRetentionDefault){const project=state.projects.find((row)=>row.id===billing.project);if(project){project.defaultRetentionMode=totals.retention>0?(values.retentionMode||'none'):'none';project.defaultRetentionRate=totals.retention>0?totals.retentionRate:0;project.defaultRetentionAmount=values.retentionMode==='custom'?num(values.retentionCustom):0;project.defaultRetentionBase=totals.retentionBase;project.updatedAt=now}}
@@ -3695,6 +3738,15 @@
     const calculatedValues={lines:normalizedLines,taxMode:values.taxMode==='含稅'?'含稅':'未稅',invoiceStatus:invoiceStatusValue,retentionMode,retentionRate,retentionCustom,retentionBase:values.retentionBase==='preTax'?'preTax':'taxIncluded'},totals=calculateBilling(calculatedValues),now=new Date().toISOString(),date=String(values.date||billing.date||businessDate(new Date(now)));
     const billingChanges={date,number,billingMonth:String(values.billingMonth||monthOf(date)),periodStart:String(values.periodStart??billing.periodStart??''),periodEnd:String(values.periodEnd??billing.periodEnd??''),taxMode:totals.taxMode,lines:normalizedLines,constructionAmount:totals.constructionAmount,amount:totals.untaxed,tax:totals.tax,grossTotal:totals.grossTotal,preTaxAmount:totals.untaxed,taxAmount:totals.tax,taxIncludedAmount:totals.grossTotal,retention:totals.retention,retentionAmount:totals.retention,retentionRate:totals.retentionRate,retentionBase:totals.retentionBase,retentionEnabled:totals.retention>0,retentionMode,remainingRetention:totals.retention,retentionStatus:retentionState(totals.retention,0),total:totals.receivable,invoiceStatus:invoiceStatusValue,hasInvoice:invoiceStatusValue!=='no_invoice',invoiceNo:invoiceStatusValue==='no_invoice'?'':invoiceNo,invoiceDate:invoiceStatusValue==='no_invoice'?'':String(values.invoiceDate||billing.invoiceDate||date),status:'未收款',note:String(values.note??billing.note??''),sourceContractRefs,updatedAt:now};
     const receivableChanges={date,sourceNo:number,invoiceNo:billingChanges.invoiceNo,invoiceStatus:invoiceStatusValue,taxMode:totals.taxMode,untaxedAmount:totals.untaxed,tax:totals.tax,grossTotal:totals.grossTotal,preTaxAmount:totals.untaxed,taxAmount:totals.tax,taxIncludedAmount:totals.grossTotal,retention:totals.retention,retentionAmount:totals.retention,retentionRate:totals.retentionRate,retentionBase:totals.retentionBase,retentionEnabled:totals.retention>0,retentionReceived:0,remainingRetention:totals.retention,retentionStatus:retentionState(totals.retention,0),amount:totals.receivable,received:0,status:'未收',updatedAt:now};
+    // K32 COLLECTION EDIT BEGIN: existing edit locks and all money/source math remain above.
+    const previousCollection={dueDate:receivable.dueDate??billing.dueDate??'',paymentTerms:billing.paymentTerms??receivable.paymentTerms??''};
+    if(hasOwn(values,'dueDate')||hasOwn(values,'paymentTerms')||(date!==String(billing.date||'')&&previousCollection.dueDate)){
+      const requestedCollection={...previousCollection};
+      for(const key of ['dueDate','paymentTerms'])if(hasOwn(values,key))requestedCollection[key]=values[key];
+      const confirmedCollection=validateBillingCollection(requestedCollection,date);
+      for(const key of ['dueDate','paymentTerms'])if(hasOwn(values,key)){billingChanges[key]=confirmedCollection[key];receivableChanges[key]=confirmedCollection[key];}
+    }
+    // K32 COLLECTION EDIT END.
     Object.assign(billing,billingChanges);Object.assign(receivable,receivableChanges);
     syncBillingInvoiceRecord(billing,now);
     billingSourceRefs(billing).forEach((ref)=>availableSourceCopies(ref).forEach(({log,item})=>{if(item.billingId===billing.id){item.billingNo=number;syncLogBillingState(log)}}));
@@ -6941,7 +6993,8 @@
       defaultInvoiceChoice:source.defaultInvoiceChoice==='invoice_required'?'invoice_required':'no_invoice',
       defaultTaxMode:source.defaultTaxMode==='含稅'?'含稅':'未稅',
       defaultPricingMode:pricingMode(source.defaultPricingMode)||'actual',
-      defaultCommissionBasis:normalizeCommissionBasis(source.defaultCommissionBasis)
+      defaultCommissionBasis:normalizeCommissionBasis(source.defaultCommissionBasis),
+      ...billingCollectionDefaults(source)
     };
   }
   async function saveProject(values, id = '') {
@@ -6968,9 +7021,17 @@
     const retentionBase=preference('defaultRetentionBase',['preTax','taxIncluded'],'taxIncluded');
     const invoiceChoice=preference('defaultInvoiceChoice',['no_invoice','invoice_required'],'no_invoice');
     const taxMode=preference('defaultTaxMode',['未稅','含稅'],'未稅');
+    // Existing projects with no collection preference keep those keys absent
+    // unless this form explicitly supplies them. No other project is backfilled.
+    const collectionDefaults={};
+    for(const key of ['defaultPaymentDays','defaultPaymentTerms']){
+      if(supplied(key)||(!id&&hasOwn(defaults,key)))collectionDefaults[key]=key==='defaultPaymentDays'?collectionPaymentDays(supplied(key)?values[key]:defaults[key]):collectionPaymentText(supplied(key)?values[key]:defaults[key]);
+    }
     const defaultCommissionBasis=normalizeCommissionBasis(values.defaultCommissionBasis??(!id?companyDefaults.defaultCommissionBasis:row.defaultCommissionBasis));
     Object.assign(row,{name,customer:customer.id,customerName:customer.name,address:clean(values.address),startDate:values.startDate||'',expectedEndDate:values.expectedEndDate||'',actualEndDate:values.actualEndDate||'',status:['進行中','已完工','暫停'].includes(values.status)?values.status:'進行中',contractAmount:Math.max(0,num(values.contractAmount)),note:clean(values.note),defaultRetentionMode:retentionMode,defaultRetentionRate:retentionRate,defaultRetentionAmount:id&&!supplied('defaultRetentionMode')&&!supplied('defaultRetentionRate')?num(row.defaultRetentionAmount):0,defaultRetentionBase:retentionBase,defaultInvoiceChoice:invoiceChoice,defaultTaxMode:taxMode,defaultPricingMode:pricingMode(values.defaultPricingMode)||row.defaultPricingMode||companyDefaults.defaultPricingMode||'',defaultCommissionBasis,updatedAt:now});
     Object.assign(customer,{projectDefaultsConfigured:true,defaultRetentionMode:row.defaultRetentionMode,defaultRetentionRate:row.defaultRetentionRate,defaultRetentionBase:row.defaultRetentionBase,defaultInvoiceChoice:row.defaultInvoiceChoice,defaultTaxMode:row.defaultTaxMode,defaultPricingMode:row.defaultPricingMode,defaultCommissionBasis:row.defaultCommissionBasis,projectDefaultsUpdatedAt:now,updatedAt:now});
+    Object.assign(row,collectionDefaults);
+    Object.assign(customer,collectionDefaults);
     if(!id)state.projects.unshift(row); persist(`${id?'修改':'新增'}案場 ${row.name}｜同步公司預設`); return row;
   }
   function employeeUsage(id) {
@@ -8466,7 +8527,7 @@
       try{return reader(...args)}finally{state=draft}
     };
   }
-  const rawStore={ commissionCorrectionPreview, commissionCorrectionReviews, createCommissionCorrectionReview, p33Oct07CommissionRepairPreview, p33Oct07CommissionRepair, externalBillingContext, externalBillingDocumentIndex, saveExternalBillingDocument, archiveExternalBillingDocument, historicalQuotationChoices, billingDocumentState, billingDocumentLines, saveHistoricalBillingDetails, dailyDraftSnapshot, dailyDraftReview, receivableChequeRows, receivableChequeCapacity, receivableChequeSnapshot, saveReceivableCheque, cancelReceivableCheque, clearReceivableCheque, dailyBillingLinkRepairPreview, repairDailyBillingLinks, saveSystemSettings, load, masterOptions, materialVendorOptions, CUSTOMER_DEDUCTION_CATEGORIES, receiptCashAmount, receiptDeductionAmount, receiptSettlementAmount, receiptDeductions, projectCustomerDeductions, projectCustomerDeductionCost, payrollHistoryLock, payrollPaymentTruth, financialIntegrityAudit, financialIntegrityPhase2Audit, dailyLogPayrollDeleteLock, commissionBillingLink, saveCommission, deleteCommission, saveDailyBatch, dailyUnbilledEditPreview, saveDailyUnbilledItems, deleteDailyBatch, dailyManualItems, unbilledWork, dailyWorkAmount, taxValues, grossFromUntaxed, projectCommissionBasisAmounts, calculateBilling, nextBillingNumber, createBilling, billingEditable, billingDeletable, updateBilling, deleteBilling, receivableAccountingDeletePreview, deleteReceivableAccounting, billingReceiptState, addReceipt, updateReceipt, deleteReceipt, completeEmployeeCashHandover, cancelEmployeeCashHandover, addRetentionReceipt, updateRetentionReceipt, deleteRetentionReceipt, nextPayableNumber, savePayable, payableDeletePreview, deletePayable, materialPayableTestCleanupPreview, cleanupMaterialPayableTestData, mergedPayableRepairPreview, repairMergedPayableHistory, addPayablePayment, updatePayablePayment, deletePayablePayment, monthlyPayrollGroups, salaryPaymentSummary, salaryPaymentPlan, employeePerformanceSummary, commissionHouseAllocations, commissionReleasePool, projectCommissionSettlementPreview, commissionSettlementLock, dailyLogCommissionSettlementLock, payrollAdjustmentSnapshot, updatePayrollAdjustments, addSalaryPayment, updateSalaryPayment, deleteSalaryPayment, addProjectCommissionSettlement, deleteProjectCommissionSettlement, updateBillingInvoice, invoiceAmounts, invoiceRows, saveInvoice, saveCustomer, customerDeletePreview, deleteCustomer, companyProjectDefaults, saveProject, projectDeletePreview, deleteProject, projectMergePreview, mergeProject, saveEmployee, employeeUsage, deleteEmployee, saveVendor, saveMaterial, deleteMaterial, materialInventorySummary, setMaterialOpeningStock, addInventoryReceipt, inventoryReceiptPayablePreview, recordInventoryReceiptPayable, saveMaterialUsage, assignMaterialUsageEmployee, deleteMaterialUsage, saveProjectCost, deleteProjectCost, quotationTotals, nextQuotationNumber, quotationPriceFor, saveQuotationPrice, saveQuotationBundle, saveQuotationUnitPreset, quotationPublicNotePresets, saveQuotationPublicNotePreset, deleteQuotationPublicNotePreset, saveQuotation, setQuotationStatus, quotationUsage, deleteQuotation, cancelQuotationConfirmation, createQuotationRevision, saveQuotationTemplate, confirmedQuotationItems, projectPricingMode, contractSources, billedContractAmount, num };
+  const rawStore={ commissionCorrectionPreview, commissionCorrectionReviews, createCommissionCorrectionReview, p33Oct07CommissionRepairPreview, p33Oct07CommissionRepair, externalBillingContext, externalBillingDocumentIndex, saveExternalBillingDocument, archiveExternalBillingDocument, historicalQuotationChoices, billingDocumentState, billingDocumentLines, saveHistoricalBillingDetails, dailyDraftSnapshot, dailyDraftReview, receivableChequeRows, receivableChequeCapacity, receivableChequeSnapshot, saveReceivableCheque, cancelReceivableCheque, clearReceivableCheque, dailyBillingLinkRepairPreview, repairDailyBillingLinks, saveSystemSettings, load, masterOptions, materialVendorOptions, CUSTOMER_DEDUCTION_CATEGORIES, receiptCashAmount, receiptDeductionAmount, receiptSettlementAmount, receiptDeductions, projectCustomerDeductions, projectCustomerDeductionCost, payrollHistoryLock, payrollPaymentTruth, financialIntegrityAudit, financialIntegrityPhase2Audit, dailyLogPayrollDeleteLock, commissionBillingLink, saveCommission, deleteCommission, saveDailyBatch, dailyUnbilledEditPreview, saveDailyUnbilledItems, deleteDailyBatch, dailyManualItems, unbilledWork, dailyWorkAmount, taxValues, grossFromUntaxed, projectCommissionBasisAmounts, calculateBilling, billingCollectionDefaults, planBillingCollection, nextBillingNumber, createBilling, billingEditable, billingDeletable, updateBilling, deleteBilling, receivableAccountingDeletePreview, deleteReceivableAccounting, billingReceiptState, addReceipt, updateReceipt, deleteReceipt, completeEmployeeCashHandover, cancelEmployeeCashHandover, addRetentionReceipt, updateRetentionReceipt, deleteRetentionReceipt, nextPayableNumber, savePayable, payableDeletePreview, deletePayable, materialPayableTestCleanupPreview, cleanupMaterialPayableTestData, mergedPayableRepairPreview, repairMergedPayableHistory, addPayablePayment, updatePayablePayment, deletePayablePayment, monthlyPayrollGroups, salaryPaymentSummary, salaryPaymentPlan, employeePerformanceSummary, commissionHouseAllocations, commissionReleasePool, projectCommissionSettlementPreview, commissionSettlementLock, dailyLogCommissionSettlementLock, payrollAdjustmentSnapshot, updatePayrollAdjustments, addSalaryPayment, updateSalaryPayment, deleteSalaryPayment, addProjectCommissionSettlement, deleteProjectCommissionSettlement, updateBillingInvoice, invoiceAmounts, invoiceRows, saveInvoice, saveCustomer, customerDeletePreview, deleteCustomer, companyProjectDefaults, saveProject, projectDeletePreview, deleteProject, projectMergePreview, mergeProject, saveEmployee, employeeUsage, deleteEmployee, saveVendor, saveMaterial, deleteMaterial, materialInventorySummary, setMaterialOpeningStock, addInventoryReceipt, inventoryReceiptPayablePreview, recordInventoryReceiptPayable, saveMaterialUsage, assignMaterialUsageEmployee, deleteMaterialUsage, saveProjectCost, deleteProjectCost, quotationTotals, nextQuotationNumber, quotationPriceFor, saveQuotationPrice, saveQuotationBundle, saveQuotationUnitPreset, quotationPublicNotePresets, saveQuotationPublicNotePreset, deleteQuotationPublicNotePreset, saveQuotation, setQuotationStatus, quotationUsage, deleteQuotation, cancelQuotationConfirmation, createQuotationRevision, saveQuotationTemplate, confirmedQuotationItems, projectPricingMode, contractSources, billedContractAmount, num };
   Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows});
   Object.assign(rawStore,{commissionAgreementScopes,createCommissionAgreement,commissionFinalizationPreview,finalizeCommissionAgreements,cancelCommissionAgreement});
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;
