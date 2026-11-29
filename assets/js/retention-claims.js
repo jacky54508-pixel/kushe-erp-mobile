@@ -121,9 +121,12 @@
         try { next?.setSelectionRange(cursor, cursor); } catch (_) {}
       }, 180);
     };
-    search.oncompositionstart = () => { composing = true; clearTimeout(ctx.timer); };
-    search.oncompositionend = () => { composing = false; update(); };
-    search.oninput = event => { if (!composing && !event.isComposing) update(); };
+    search.addEventListener('compositionstart', () => { composing = true; clearTimeout(ctx.timer); });
+    search.addEventListener('compositionend', () => { composing = false; update(); });
+    search.addEventListener('input', event => {
+      if (event.isComposing) { composing = true; clearTimeout(ctx.timer); return; }
+      if (!composing) update();
+    });
     return ctx;
   }
   function collect(receivableId) {

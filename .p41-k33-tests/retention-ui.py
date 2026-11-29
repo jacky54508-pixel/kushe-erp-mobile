@@ -259,28 +259,94 @@ def save_plan(page, report, name, receivable_id, expected):
     return after
 
 
+def ime_binding_probe(page):
+    """Observe native binding support without changing the production input."""
+    return page.evaluate('''() => {
+      const descriptor=(node,key)=>{
+        for(let owner=node;owner;owner=Object.getPrototypeOf(owner)){
+          const d=Object.getOwnPropertyDescriptor(owner,key);
+          if(d)return {owner:owner.constructor?.name||'',get:typeof d.get,set:typeof d.set,value:typeof d.value};
+        }
+        return null;
+      };
+      const cases=[];
+      for(const eventClass of ['CompositionEvent','Event']){
+        const node=document.createElement('input');node.type='search';
+        const before={startIn:'oncompositionstart' in node,endIn:'oncompositionend' in node,
+          startDescriptor:descriptor(node,'oncompositionstart'),endDescriptor:descriptor(node,'oncompositionend'),
+          inputDescriptor:descriptor(node,'oninput')};
+        const counts={compositionstart:{listener:0,property:0},compositionend:{listener:0,property:0}};
+        const events=[];
+        for(const type of Object.keys(counts)){
+          node.addEventListener(type,event=>{counts[type].listener++;events.push({binding:'listener',type:event.type,eventClass:event.constructor.name})});
+          node['on'+type]=event=>{counts[type].property++;events.push({binding:'property',type:event.type,eventClass:event.constructor.name})};
+        }
+        for(const type of Object.keys(counts))node.dispatchEvent(new window[eventClass](type,{bubbles:true,composed:true,data:'SYN-K33'}));
+        cases.push({eventClass,detached:!node.isConnected,before,after:{startOwn:Object.hasOwn(node,'oncompositionstart'),
+          endOwn:Object.hasOwn(node,'oncompositionend'),startDescriptor:descriptor(node,'oncompositionstart'),
+          endDescriptor:descriptor(node,'oncompositionend')},counts,events});
+      }
+      return {userAgent:navigator.userAgent,platform:navigator.platform,cases};
+    }''')
+
+
+def start_ime_trace(page):
+    page.evaluate('''() => {
+      const original=window.__k33OldSearch,events=[],started=performance.now();
+      const types=['focus','blur','focusin','focusout','compositionstart','compositionupdate','compositionend','beforeinput','input','change'];
+      const snapshot=()=>{const current=document.querySelector('#retentionClaimSearch');return {
+        sameNode:current===original,originalConnected:original.isConnected,
+        activeIsOriginal:document.activeElement===original,activeId:document.activeElement?.id||'',
+        activeTag:document.activeElement?.tagName||'',value:current?.value??null,
+        originalValue:original.value,filter:document.querySelector('#retentionClaimFilter')?.value??null};};
+      const record=(type,event)=>{if(events.length>=100)return;events.push({sequence:events.length,
+        elapsedMs:Math.round((performance.now()-started)*100)/100,type,
+        ...(event?{eventClass:event.constructor.name,isTrusted:event.isTrusted,
+          isComposing:typeof event.isComposing==='boolean'?event.isComposing:null,
+          inputType:event.inputType??null,data:event.data??null,targetIsOriginal:event.target===original}:{}),...snapshot()});};
+      const listener=event=>{if(event.target===original||event.target?.id==='retentionClaimSearch')record(event.type,event)};
+      types.forEach(type=>document.addEventListener(type,listener,true));
+      const observer=new MutationObserver(()=>record('body-child-mutation'));
+      observer.observe(document.body,{childList:true});
+      window.__k33ImeEvidence=()=>({userAgent:navigator.userAgent,snapshot:snapshot(),events:[...events]});
+      window.__k33StopImeTrace=()=>{record('trace-end');types.forEach(type=>document.removeEventListener(type,listener,true));observer.disconnect();return __k33ImeEvidence()};
+      record('trace-start');
+    }''')
+
+
 def search(page, report, name, value, all_rows, filter_value='all', ime=False):
+    if ime:
+        report.save(name + '-binding-probe.json', ime_binding_probe(page))
     field = page.locator('#retentionClaimSearch')
     field.focus()
     page.evaluate('()=>{window.__k33OldSearch=document.querySelector("#retentionClaimSearch")}')
     if ime:
+        start_ime_trace(page)
         field.dispatch_event('compositionstart')
-    field.fill(value)
-    if ime:
-        # Wait beyond the specified debounce to prove an incomplete IME
-        # composition is not destroyed by a redraw.
-        page.wait_for_timeout(250)
-        report.check(name + ': composing text retains its original input node and focus',
-                     page.evaluate('()=>document.querySelector("#retentionClaimSearch")===__k33OldSearch&&document.activeElement===__k33OldSearch'))
-        field.dispatch_event('compositionend')
-    page.wait_for_function('()=>document.querySelector("#retentionClaimSearch")!==__k33OldSearch')
-    page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
-    report.check(name + ': debounced search keeps focus, complete query and chosen filter',
-                 page.evaluate('()=>document.activeElement===document.querySelector("#retentionClaimSearch")')
-                 and page.locator('#retentionClaimSearch').input_value() == value
-                 and page.locator('#retentionClaimFilter').input_value() == filter_value)
-    report.check(name + ': search displays exactly matching real source identities',
-                 sorted(manager_ids(page)) == expected_ids(all_rows, filter_value, value))
+    try:
+        field.fill(value)
+        if ime:
+            # Keep the original operation, interval and assertion unchanged.
+            # Evidence separates a missing event binding from native fill
+            # ending a composition, or an unrelated focus/DOM replacement.
+            page.wait_for_timeout(250)
+            evidence = page.evaluate('()=>__k33ImeEvidence()')
+            report.save(name + '-ime-before-commit.json', evidence)
+            report.check(name + ': composing text retains its original input node and focus',
+                         page.evaluate('()=>document.querySelector("#retentionClaimSearch")===__k33OldSearch&&document.activeElement===__k33OldSearch'),
+                         evidence)
+            field.dispatch_event('compositionend')
+        page.wait_for_function('()=>document.querySelector("#retentionClaimSearch")!==__k33OldSearch')
+        page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+        report.check(name + ': debounced search keeps focus, complete query and chosen filter',
+                     page.evaluate('()=>document.activeElement===document.querySelector("#retentionClaimSearch")')
+                     and page.locator('#retentionClaimSearch').input_value() == value
+                     and page.locator('#retentionClaimFilter').input_value() == filter_value)
+        report.check(name + ': search displays exactly matching real source identities',
+                     sorted(manager_ids(page)) == expected_ids(all_rows, filter_value, value))
+    finally:
+        if ime:
+            report.save(name + '-ime-events.json', page.evaluate('()=>__k33StopImeTrace()'))
 
 
 def read_only_flow(browser, server, report, device):

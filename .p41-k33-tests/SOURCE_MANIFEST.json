@@ -79,8 +79,8 @@
       "sha256": "52110673167ccb0e05560a11fd9eb3450ce3be953115b1e1a47069267dc2a385"
     },
     ".p41-k33-tests/retention-ui.py": {
-      "bytes": 37438,
-      "sha256": "81b3d82bb49f6b6681ee4194fe502a7bf9bc8451784f9c52bbbcb8489e745342"
+      "bytes": 41801,
+      "sha256": "568af06b20c2d9813553589f18f0bbca3e6fb2c81ea7fdaee7862082f47631b9"
     },
     ".p41-k33-tests/retention_ui_fixture.py": {
       "bytes": 5532,
@@ -147,8 +147,8 @@
       "sha256": "37af4b0d02770681de5922eef93d9b7293a3b683ac04bdcf2a3124883fc45bdd"
     },
     "assets/js/retention-claims.js": {
-      "bytes": 21372,
-      "sha256": "a3faa34dd0520ed998f4a1d2c562394191f4e62ea87781e0043311e1fad3073a"
+      "bytes": 21495,
+      "sha256": "e8664725cf51f54ad313753331b3602b8ac38c7541e32f9d5dc320121716d061"
     },
     "billing-bundle-print.html": {
       "bytes": 24048,
