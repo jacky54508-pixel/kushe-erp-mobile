@@ -6103,6 +6103,9 @@
     return {oldRows,newRows};
   }
   function billingAllowanceValidateTransition(before,after,operationType) {
+    // K33 RETENTION TRANSACTION GUARD BEGIN
+    retentionClaimValidateTransition(before,after,operationType);
+    // K33 RETENTION TRANSACTION GUARD END
     commissionPolicyValidateTransition(before,after,operationType);
     if(before?.meta?.billingAllowances===undefined&&after?.meta?.billingAllowances===undefined)return;
     const {oldRows,newRows}=billingAllowancePreserveHistory(before,after);
@@ -8501,6 +8504,182 @@
         oldPayrollTotal:x.oldPayrollTotal,newPayrollTotal:x.expectedPayrollTotal}))};
   }
 
+  // K33 RETENTION CLAIM PLANS BEGIN
+  // An optional planning ledger: readers never migrate records and writers never
+  // touch the original billing, AR, settlement, commission or bank collections.
+  const RETENTION_CLAIM_SCHEMA='kushe.retention.claim-plan.v1';
+  function retentionClaimError(code,message) { const error=new Error(message);error.code=code;return error; }
+  function retentionClaimText(value) { return typeof value==='string'?value.trim():''; }
+  function retentionClaimSpec(input) {
+    if(!input||typeof input!=='object'||Array.isArray(input)||typeof input.claimDate!=='string'||typeof input.conditionNote!=='string'||typeof input.conditionsConfirmed!=='boolean')throw retentionClaimError('RETENTION_CLAIM_INPUT_INVALID','請明確填寫可請領日期、條件及條件確認狀態');
+    const claimDate=input.claimDate,conditionNote=input.conditionNote.trim(),conditionsConfirmed=input.conditionsConfirmed;
+    if(claimDate)collectionDate(claimDate,'保留款可請領日期');
+    if(conditionNote.length>1000)throw retentionClaimError('RETENTION_CLAIM_INPUT_INVALID','保留款請領條件不可超過 1000 字');
+    return {claimDate,conditionNote,conditionsConfirmed};
+  }
+  function retentionClaimLedger(source=state) {
+    const rows=source?.meta?.retentionClaimPlans;
+    if(rows===undefined)return [];
+    const fail=()=>{throw retentionClaimError('RETENTION_CLAIM_LEDGER_INVALID','保留款請領規劃歷程待核對，已停止修改')};
+    if(!Array.isArray(rows)||rows.length>10000)fail();
+    const ids=new Set(),keys=new Set(),latest=new Map();
+    for(const row of rows){
+      if(!row||typeof row!=='object'||Array.isArray(row)||row.schema!==RETENTION_CLAIM_SCHEMA)fail();
+      for(const key of ['id','receivableId','billingId','customerId','projectId','idempotencyKey','intentFingerprint','createdBy','companyId','createdAt'])if(!retentionClaimText(row[key])||row[key]!==retentionClaimText(row[key]))fail();
+      if(ids.has(row.id)||keys.has(row.idempotencyKey)||!Number.isSafeInteger(row.revision)||row.revision<1||typeof row.replacesId!=='string'||!Number.isFinite(Date.parse(row.createdAt)))fail();
+      let spec;try{spec=retentionClaimSpec(row)}catch(error){fail()}
+      if(spec.conditionNote!==row.conditionNote)fail();
+      const previous=latest.get(row.receivableId);
+      if(row.revision!==(previous?.revision||0)+1||row.replacesId!==(previous?.id||''))fail();
+      if(previous&&['billingId','customerId','projectId','companyId'].some(key=>row[key]!==previous[key]))fail();
+      ids.add(row.id);keys.add(row.idempotencyKey);latest.set(row.receivableId,row);
+    }
+    return rows;
+  }
+  function retentionClaimRelation(receivableId,source=state) {
+    const rows=Array.isArray(source?.receivables)?source.receivables:[],id=retentionClaimText(receivableId),matches=rows.filter(row=>String(row?.id||'')===id);
+    if(!id||matches.length!==1)throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款找不到唯一應收帳款');
+    const relation=resolveReceiptProjectRelation(matches[0],null,source),{ar,billing,project}=relation;
+    if(!retentionClaimText(billing.id)||ar.billingId&&String(ar.billingId)!==String(billing.id)||ar.sourceNo&&String(ar.sourceNo)!==String(billing.number||''))throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款應收與原請款單識別不一致');
+    if([ar,billing].some(row=>['void','cancelled','canceled','作廢','取消'].includes(String(row.status||'').toLowerCase())||row.cancelledAt||row.canceledAt||row.voidedAt))throw retentionClaimError('RETENTION_CLAIM_SOURCE_INACTIVE','原請款或應收已取消，請先核對保留款來源');
+    const customers=(source.customers||[]).filter(row=>String(row.id||'')===relation.customerId);
+    if(customers.length!==1)throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款找不到唯一客戶主檔');
+    return {...relation,customer:customers[0],project};
+  }
+  function retentionClaimMoney(value,label) {
+    // Old JSON exports can spell integer dollars as "0.00" or "5000.0".
+    // Accept those exact integer spellings without rounding fractional money.
+    const normalized=typeof value==='string'&&/^\d+(?:\.0+)?$/.test(value.trim())?Number(value.trim()):value;
+    return allowanceMoney(normalized,label);
+  }
+  function retentionClaimMoneyAliases(rows,keys,label,required=false) {
+    const values=[];
+    for(const row of rows)for(const key of keys)if(row&&Object.prototype.hasOwnProperty.call(row,key)&&row[key]!==undefined)values.push(retentionClaimMoney(row[key],label));
+    if(required&&!values.length)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID',label+'缺少可核對金額');
+    if(new Set(values).size>1)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID',label+'欄位不一致');
+    return values.length?values[0]:null;
+  }
+  function retentionClaimFinancial(relation,source=state) {
+    const {ar,billing}=relation,ledger=billingAllowanceLedger(source),history=ledger.filter(event=>event.allocations.some(part=>part.receivableId===String(ar.id)||part.billingId===String(billing.id))),
+      receipts=(source.retentionReceipts||[]).filter(row=>String(row.receivableId||'')===String(ar.id)||row.billingId&&String(row.billingId)===String(billing.id));
+    const receiptIds=new Set();
+    for(const receipt of receipts){
+      const id=retentionClaimText(receipt.id||receipt.retentionReceiptId);
+      if(!id||receiptIds.has(id)||receipt.id&&receipt.retentionReceiptId&&receipt.id!==receipt.retentionReceiptId)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID','保留款收回紀錄識別缺漏或重複');
+      receiptIds.add(id);resolveReceiptProjectRelation(ar,receipt,source);
+      if(receipt.customerId&&String(receipt.customerId)!==relation.customerId||receipt.projectId&&String(receipt.projectId)!==relation.projectId)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID','保留款收回紀錄客戶或案場不一致');
+      if(retentionClaimMoney(receipt.amount,'保留款收回金額')<=0)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID','保留款收回金額必須大於 0');
+    }
+    if(history.length){
+      const financial=receivableFinancialState(String(ar.id),source);
+      if(!financial.valid)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID',financial.issues.join('；')||'保留款折讓及收回金額待核對');
+      return {retentionAmount:financial.effective.retention,retentionReceived:financial.settlement.retentionReceived,outstanding:financial.settlement.retentionOutstanding,receipts,history};
+    }
+    // Legacy summaries are accepted only when all stored aliases agree. An old
+    // summary without a legacy split can be read without writing that split back.
+    const retentionAmount=retentionClaimMoneyAliases([ar,billing],['retentionAmount','retention'],'原保留款',true),
+      summary=retentionClaimMoneyAliases([ar,billing],['retentionReceived'],'保留款已收摘要'),
+      recorded=safeReceiptMoneySum(receipts.map(row=>retentionClaimMoney(row.amount,'保留款收回金額')),'保留款收回合計'),
+      legacy=Object.prototype.hasOwnProperty.call(ar,'legacyRetentionReceived')?retentionClaimMoney(ar.legacyRetentionReceived,'歷史保留款已收'):summary===null?0:summary-recorded;
+    if(legacy<0)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID','保留款收回明細超過已收摘要');
+    const retentionReceived=safeReceiptMoneySum([legacy,recorded],'保留款已收合計'),outstanding=retentionAmount-retentionReceived,
+      remaining=retentionClaimMoneyAliases([ar,billing],['remainingRetention'],'原保留款未收摘要');
+    if(summary!==null&&summary!==retentionReceived||outstanding<0||remaining!==null&&remaining!==outstanding)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID','保留款原額、已收或未收摘要不一致');
+    return {retentionAmount,retentionReceived,outstanding,receipts,history};
+  }
+  function retentionClaimSnapshot(receivableId,source=state) {
+    try{
+      const relation=retentionClaimRelation(receivableId,source),{ar,billing,project}=relation,financial=retentionClaimFinancial(relation,source),
+        plans=retentionClaimLedger(source).filter(row=>row.receivableId===String(ar.id)),owner=commissionCorrectionOwner();
+      if(plans.some(plan=>plan.companyId!==owner.companyId||plan.billingId!==String(billing.id)||plan.customerId!==relation.customerId||plan.projectId!==relation.projectId))return '';
+      return 'retention-claim-v1:'+storeFingerprintDigest(storeStateFingerprint({ar,billing,projectIdentity:{id:project.id,customer:project.customer,customerId:project.customerId},
+        receipts:financial.receipts,allowances:financial.history,plans,principal:{userId:owner.userId,companyId:owner.companyId}}));
+    }catch(error){return ''}
+  }
+  function retentionClaimRelevant(row) {
+    return Boolean(row&&(['retention','retentionAmount','retentionReceived','legacyRetentionReceived','remainingRetention'].some(key=>{
+      if(!Object.prototype.hasOwnProperty.call(row,key)||row[key]===undefined)return false;
+      try{return retentionClaimMoney(row[key],'保留款相關金額')!==0}catch(error){return true}
+    })||row.retentionStatus==='claimable'));
+  }
+  function retentionClaimRows(receivableId='',asOf=businessDate(),source=state) {
+    const result=[],id=retentionClaimText(receivableId),receivables=Array.isArray(source?.receivables)?source.receivables:[],billings=Array.isArray(source?.billings)?source.billings:[],receipts=Array.isArray(source?.retentionReceipts)?source.retentionReceipts:[];
+    let ledger=[],ledgerError=null,dateError=null;
+    try{ledger=retentionClaimLedger(source)}catch(error){ledgerError=error}
+    try{collectionDate(asOf,'保留款提醒基準日')}catch(error){dateError=error}
+    const ids=id?[id]:[...new Set([...receivables.map(row=>String(row?.id||'')),...ledger.map(row=>row.receivableId)])];
+    for(const arId of ids){
+      const matches=receivables.filter(row=>String(row?.id||'')===arId),ar=matches.length===1?matches[0]:null,plans=ledger.filter(row=>row.receivableId===arId),plan=plans.at(-1)||null;
+      const linkedBills=billings.filter(bill=>matches.some(item=>item.billingId&&String(item.billingId)===String(bill.id||'')||item.sourceNo&&String(item.sourceNo)===String(bill.number||'')));
+      if(!id&&!plan&&!matches.some(retentionClaimRelevant)&&!linkedBills.some(retentionClaimRelevant)&&!receipts.some(receipt=>String(receipt.receivableId||'')===arId||linkedBills.some(bill=>receipt.billingId&&String(receipt.billingId)===String(bill.id||''))))continue;
+      const row={receivableId:arId,billingId:String(ar?.billingId||plan?.billingId||''),sourceNo:String(ar?.sourceNo||''),customerName:String(ar?.customerName||''),projectName:String(ar?.projectName||''),
+        retentionAmount:null,retentionReceived:null,outstanding:null,claimDate:plan?.claimDate||'',conditionNote:plan?.conditionNote||'',conditionsConfirmed:plan?.conditionsConfirmed===true,
+        reminderState:'invalid',issues:[],snapshot:'',hasPlan:Boolean(plan),planRevision:plan?.revision||0,legacyStatus:String(ar?.retentionStatus||''),valid:false,canSave:false};
+      try{
+        if(ledgerError)throw ledgerError;if(dateError)throw dateError;
+        const relation=retentionClaimRelation(arId,source),{billing,project,customer}=relation,financial=retentionClaimFinancial(relation,source);
+        if(plan&&['billingId','projectId','customerId'].some(key=>plan[key]!==String(key==='billingId'?billing.id:relation[key])))throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款規劃與現行應收來源歸屬不一致');
+        if(plan&&plan.companyId!==commissionCorrectionOwner().companyId)throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款規劃公司與目前登入公司不一致');
+        Object.assign(row,{billingId:String(billing.id),sourceNo:String(ar.sourceNo||billing.number||''),customerName:String(ar.customerName||billing.customerName||customer.name||''),projectName:String(ar.projectName||billing.projectName||project.name||''),
+          retentionAmount:financial.retentionAmount,retentionReceived:financial.retentionReceived,outstanding:financial.outstanding,valid:true,snapshot:retentionClaimSnapshot(arId,source)});
+        row.reminderState=financial.outstanding===0?'settled':!row.claimDate?'unplanned':row.claimDate<=asOf?(row.conditionsConfirmed?'claimable':'conditions_pending'):
+          (collectionDate(row.claimDate,'保留款可請領日期').getTime()-collectionDate(asOf,'保留款提醒基準日').getTime())/86400000<=7?'upcoming':'scheduled';
+        const owner=commissionCorrectionOwner();row.canSave=owner.allowed&&financial.outstanding>0&&(!plan||plan.companyId===owner.companyId);
+      }catch(error){row.issues=[error.message||'保留款資料待核對']}
+      result.push(row);
+    }
+    if(!id)for(const [index,bill] of billings.entries()){
+      if(!retentionClaimRelevant(bill)||receivables.some(ar=>bill.id&&String(ar.billingId||'')===String(bill.id)||bill.number&&String(ar.sourceNo||'')===String(bill.number)))continue;
+      result.push({receivableId:'orphan-billing:'+String(bill.id||'missing')+':'+index,billingId:String(bill.id||''),sourceNo:String(bill.number||''),customerName:String(bill.customerName||''),projectName:String(bill.projectName||''),
+        retentionAmount:null,retentionReceived:null,outstanding:null,claimDate:'',conditionNote:'',conditionsConfirmed:false,reminderState:'invalid',issues:['原請款保留款找不到唯一應收帳款，請核對來源'],
+        snapshot:'',hasPlan:false,planRevision:0,legacyStatus:String(bill.retentionStatus||''),valid:false,canSave:false,orphanBilling:true});
+    }
+    if(!id&&ledgerError&&!result.length)result.push({receivableId:'invalid-retention-plan-ledger',billingId:'',sourceNo:'保留款規劃歷程',customerName:'',projectName:'',retentionAmount:null,retentionReceived:null,outstanding:null,
+      claimDate:'',conditionNote:'',conditionsConfirmed:false,reminderState:'invalid',issues:[ledgerError.message],snapshot:'',hasPlan:false,planRevision:0,legacyStatus:'',valid:false,canSave:false,diagnostic:true});
+    return result;
+  }
+  function retentionClaimAccess() {
+    const owner=commissionCorrectionOwner();
+    if(!owner.allowed)throw retentionClaimError('RETENTION_CLAIM_PERMISSION_DENIED','只有已驗證的公司擁有者可儲存保留款請領規劃');
+    const epoch=ephemeralSessionEpoch,prior=activeStoreTransaction?.preCommitGuard;
+    if(activeStoreTransaction)activeStoreTransaction.preCommitGuard=()=>{if(prior)prior();const current=commissionCorrectionOwner();if(!current.allowed||epoch!==ephemeralSessionEpoch||current.userId!==owner.userId||current.companyId!==owner.companyId)throw retentionClaimError('RETENTION_CLAIM_PRINCIPAL_CHANGED','登入或公司已變更，請重新核對保留款規劃')};
+    return owner;
+  }
+  function retentionClaimValidateTransition(before,after,operationType) {
+    if(before?.meta?.retentionClaimPlans===undefined&&after?.meta?.retentionClaimPlans===undefined)return;
+    const oldRows=retentionClaimLedger(before),newRows=retentionClaimLedger(after),same=(a,b)=>storeStateFingerprint(a)===storeStateFingerprint(b);
+    if(newRows.length<oldRows.length||oldRows.some((row,index)=>!same(row,newRows[index])))throw retentionClaimError('RETENTION_CLAIM_HISTORY_IMMUTABLE','既有保留款規劃歷程不可刪除或改寫');
+    if(newRows.length===oldRows.length){
+      if(!same(before?.meta?.retentionClaimPlans,after?.meta?.retentionClaimPlans))throw retentionClaimError('RETENTION_CLAIM_WRITER_REQUIRED','保留款規劃只能經正式儲存入口建立');
+      return;
+    }
+    if(operationType!=='saveRetentionClaimPlan'||newRows.length!==oldRows.length+1)throw retentionClaimError('RETENTION_CLAIM_WRITER_REQUIRED','保留款規劃每次只能經正式儲存入口新增一筆修訂');
+    const stripped=value=>{const result=storeStateClone(value);if(result.meta)delete result.meta.retentionClaimPlans;return result};
+    if(!same(stripped(before),stripped(after)))throw retentionClaimError('RETENTION_CLAIM_PROTECTED_DATA_CHANGED','保留款規劃不得修改原請款、應收、收款、銀行、抽成或薪資');
+  }
+  function saveRetentionClaimPlan(receivableId,input={}) {
+    requireStoreTransactionDraft();const owner=retentionClaimAccess(),id=retentionClaimText(receivableId),spec=retentionClaimSpec(input),key=retentionClaimText(input.idempotencyKey);
+    if(!id||!key||key.length>160)throw retentionClaimError('RETENTION_CLAIM_INPUT_INVALID','保留款來源與本次儲存識別不可空白');
+    const ledger=retentionClaimLedger(state),intentFingerprint=storeFingerprintDigest(storeStateFingerprint({receivableId:id,...spec,userId:owner.userId,companyId:owner.companyId})),existing=ledger.find(row=>row.idempotencyKey===key);
+    if(existing){
+      if(existing.intentFingerprint!==intentFingerprint||existing.receivableId!==id||existing.createdBy!==owner.userId||existing.companyId!==owner.companyId)throw retentionClaimError('RETENTION_CLAIM_IDEMPOTENCY_CONFLICT','這個儲存識別已用於其他保留款規劃，請重新核對');
+      return {...retentionClaimRows(id)[0],replayed:true};
+    }
+    const view=retentionClaimRows(id)[0];
+    if(!view?.valid||!view.snapshot)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID',view?.issues?.join('；')||'保留款來源與金額待核對，無法儲存規劃');
+    if(view.outstanding<=0)throw retentionClaimError('RETENTION_CLAIM_SETTLED','保留款已收回或沒有未收餘額，無法新增或修改請領規劃');
+    if(typeof input.expectedSnapshot!=='string'||!input.expectedSnapshot||input.expectedSnapshot!==view.snapshot)throw retentionClaimError('RETENTION_CLAIM_STALE','此筆保留款資料已變動，請重新開啟核對後儲存');
+    const previous=ledger.filter(row=>row.receivableId===id).at(-1);
+    if(previous&&previous.companyId!==owner.companyId)throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款規劃公司與目前登入公司不一致');
+    if(['claimDate','conditionNote','conditionsConfirmed'].every(field=>view[field]===spec[field]))return {...view,noChange:true};
+    if(ledger.length>=10000)throw retentionClaimError('RETENTION_CLAIM_LEDGER_FULL','保留款規劃歷程已達支援上限，請先核對');
+    const relation=retentionClaimRelation(id,state),event={schema:RETENTION_CLAIM_SCHEMA,id:'rcp-'+uid(),receivableId:id,billingId:String(relation.billing.id),customerId:relation.customerId,projectId:relation.projectId,
+      ...spec,revision:(previous?.revision||0)+1,replacesId:previous?.id||'',idempotencyKey:key,intentFingerprint,createdBy:owner.userId,companyId:owner.companyId,createdAt:new Date().toISOString()};
+    state.meta={...state.meta,retentionClaimPlans:[...ledger,event]};
+    persist('儲存保留款可請領日期與條件',{receivableId:id,billingId:event.billingId,retentionClaimPlanId:event.id,retentionClaimPlanRevision:event.revision,financialChange:false,bankEntry:false});
+    return retentionClaimRows(id)[0];
+  }
+  // K33 RETENTION CLAIM PLANS END
   const STORE_WRITER_NAMES=new Set([
     'createCommissionAgreement','finalizeCommissionAgreements','cancelCommissionAgreement',
     'postBillingAllowance','reverseBillingAllowance',
@@ -8519,6 +8698,9 @@
     'saveMaterialUsage','assignMaterialUsageEmployee','deleteMaterialUsage','saveProjectCost','deleteProjectCost','saveQuotationPrice','saveQuotation','saveQuotationBundle','setQuotationStatus','deleteQuotation',
     'cancelQuotationConfirmation','createQuotationRevision','saveQuotationTemplate'
   ]);
+  // K33 RETENTION WRITER REGISTRATION BEGIN
+  STORE_WRITER_NAMES.add('saveRetentionClaimPlan');
+  // K33 RETENTION WRITER REGISTRATION END
   function exposeStoreRead(name,reader) {
     return function(...args){
       if(!activeStoreTransaction)return reader(...args);
@@ -8530,6 +8712,9 @@
   const rawStore={ commissionCorrectionPreview, commissionCorrectionReviews, createCommissionCorrectionReview, p33Oct07CommissionRepairPreview, p33Oct07CommissionRepair, externalBillingContext, externalBillingDocumentIndex, saveExternalBillingDocument, archiveExternalBillingDocument, historicalQuotationChoices, billingDocumentState, billingDocumentLines, saveHistoricalBillingDetails, dailyDraftSnapshot, dailyDraftReview, receivableChequeRows, receivableChequeCapacity, receivableChequeSnapshot, saveReceivableCheque, cancelReceivableCheque, clearReceivableCheque, dailyBillingLinkRepairPreview, repairDailyBillingLinks, saveSystemSettings, load, masterOptions, materialVendorOptions, CUSTOMER_DEDUCTION_CATEGORIES, receiptCashAmount, receiptDeductionAmount, receiptSettlementAmount, receiptDeductions, projectCustomerDeductions, projectCustomerDeductionCost, payrollHistoryLock, payrollPaymentTruth, financialIntegrityAudit, financialIntegrityPhase2Audit, dailyLogPayrollDeleteLock, commissionBillingLink, saveCommission, deleteCommission, saveDailyBatch, dailyUnbilledEditPreview, saveDailyUnbilledItems, deleteDailyBatch, dailyManualItems, unbilledWork, dailyWorkAmount, taxValues, grossFromUntaxed, projectCommissionBasisAmounts, calculateBilling, billingCollectionDefaults, planBillingCollection, nextBillingNumber, createBilling, billingEditable, billingDeletable, updateBilling, deleteBilling, receivableAccountingDeletePreview, deleteReceivableAccounting, billingReceiptState, addReceipt, updateReceipt, deleteReceipt, completeEmployeeCashHandover, cancelEmployeeCashHandover, addRetentionReceipt, updateRetentionReceipt, deleteRetentionReceipt, nextPayableNumber, savePayable, payableDeletePreview, deletePayable, materialPayableTestCleanupPreview, cleanupMaterialPayableTestData, mergedPayableRepairPreview, repairMergedPayableHistory, addPayablePayment, updatePayablePayment, deletePayablePayment, monthlyPayrollGroups, salaryPaymentSummary, salaryPaymentPlan, employeePerformanceSummary, commissionHouseAllocations, commissionReleasePool, projectCommissionSettlementPreview, commissionSettlementLock, dailyLogCommissionSettlementLock, payrollAdjustmentSnapshot, updatePayrollAdjustments, addSalaryPayment, updateSalaryPayment, deleteSalaryPayment, addProjectCommissionSettlement, deleteProjectCommissionSettlement, updateBillingInvoice, invoiceAmounts, invoiceRows, saveInvoice, saveCustomer, customerDeletePreview, deleteCustomer, companyProjectDefaults, saveProject, projectDeletePreview, deleteProject, projectMergePreview, mergeProject, saveEmployee, employeeUsage, deleteEmployee, saveVendor, saveMaterial, deleteMaterial, materialInventorySummary, setMaterialOpeningStock, addInventoryReceipt, inventoryReceiptPayablePreview, recordInventoryReceiptPayable, saveMaterialUsage, assignMaterialUsageEmployee, deleteMaterialUsage, saveProjectCost, deleteProjectCost, quotationTotals, nextQuotationNumber, quotationPriceFor, saveQuotationPrice, saveQuotationBundle, saveQuotationUnitPreset, quotationPublicNotePresets, saveQuotationPublicNotePreset, deleteQuotationPublicNotePreset, saveQuotation, setQuotationStatus, quotationUsage, deleteQuotation, cancelQuotationConfirmation, createQuotationRevision, saveQuotationTemplate, confirmedQuotationItems, projectPricingMode, contractSources, billedContractAmount, num };
   Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows});
   Object.assign(rawStore,{commissionAgreementScopes,createCommissionAgreement,commissionFinalizationPreview,finalizeCommissionAgreements,cancelCommissionAgreement});
+  // K33 RETENTION EXPORTS BEGIN
+  Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
+  // K33 RETENTION EXPORTS END
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;
   const publicStore={
     getState:()=>publishedState,

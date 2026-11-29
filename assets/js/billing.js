@@ -990,6 +990,16 @@
   window.addEventListener('kushe:billing-groups-ready',()=>{if(document.querySelector('.erp-detail-overlay'))return;if(billingActive)renderBillingList();if(receivableActive)renderReceivables()});
   window.KusheBilling={activate:activateBilling,deactivate:deactivateBilling,activateDraft,deactivateDraft,startDraft,render:renderBillingList,openDetail:openBillingDetail};
   window.KusheReceivables={activate:activateReceivables,deactivate:deactivateReceivables,render:renderReceivables};
+  // K33 RETENTION UI BRIDGE BEGIN
+  const renderReceivablesBeforeRetentionClaims=renderReceivables;
+  renderReceivables=function(){
+    const result=renderReceivablesBeforeRetentionClaims();
+    if(receivableActive)window.KusheRetentionClaims?.enhanceReceivables($('#receivablesApp'));
+    return result;
+  };
+  window.KusheReceivables.render=renderReceivables;
+  window.KusheReceivables.openRetentionReceipt=openRetentionReceipt;
+  // K33 RETENTION UI BRIDGE END
 
   // P21: read-only KPI destinations; original calculations and save paths are unchanged.
   function kpiLegacyReceiptRows(state,month){
