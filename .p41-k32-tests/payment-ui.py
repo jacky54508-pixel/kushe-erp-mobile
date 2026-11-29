@@ -147,7 +147,7 @@ def geometry(page, report, name, selector='.billing-collection-settings'):
 def assert_created(page, report, name, before, expected_due, expected_terms):
     old = before['idb']['main']
     page.locator('#confirmBilling').click()
-    page.wait_for_function('(n)=>KuSheERPStore.getState().billings.length===n+1', len(old['billings']))
+    page.wait_for_function('(n)=>KuSheERPStore.getState().billings.length===n+1', arg=len(old['billings']))
     after = public(page)
     new_ids = {row['id'] for row in old['billings']}
     billing = next(row for row in after['billings'] if row['id'] not in new_ids)
@@ -190,7 +190,7 @@ def edit_collection(page, report, name, billing):
         form.locator('[name="paymentTerms"]').fill(expected_terms)
         form.locator('button[type="submit"]').click()
         page.wait_for_function('(x)=>{const row=KuSheERPStore.getState().billings.find(b=>b.id===x.id);return row.dueDate===x.due&&row.paymentTerms===x.terms}',
-            {'id': billing['id'], 'due': expected_due, 'terms': expected_terms})
+            arg={'id': billing['id'], 'due': expected_due, 'terms': expected_terms})
         page.locator('#billingEditForm').wait_for(state='detached')
         after = public(page)
         updated = next(row for row in after['billings'] if row['id'] == billing['id'])
@@ -303,7 +303,7 @@ def run_project_settings(browser, server, report, device):
         geometry(page, report, name, '#projectBillingSettingsForm .project-billing-setting-block:last-child')
         readonly(report, name + '-before-save', page, before)
         form.locator('button[type="submit"]').click()
-        page.wait_for_function('(id)=>KuSheERPStore.getState().projects.find(p=>p.id===id).defaultPaymentDays===0', PROJECT)
+        page.wait_for_function('(id)=>KuSheERPStore.getState().projects.find(p=>p.id===id).defaultPaymentDays===0', arg=PROJECT)
         after = public(page)
         for key in ('billings', 'receivables', 'receipts', 'retentionReceipts', 'dailyLogs', 'commissions', 'payroll', 'salaryPayments', 'bankTransactions'):
             report.check(name + ': explicitly saving defaults leaves old ' + key + ' untouched', after[key] == before['idb']['main'][key])

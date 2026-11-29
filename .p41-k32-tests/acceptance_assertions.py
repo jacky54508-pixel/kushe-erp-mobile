@@ -108,7 +108,9 @@ def check_formal_document(page, report, name, pdf_path=None):
         record['exactPdfSignatureTextVerified'] = exact
         record['pendingIndependentUnicodeReview'] = not exact
         if exact:
-            text = subprocess.check_output(['pdftotext', '-layout', str(pdf_path), '-'], encoding='utf-8')
+            # Windows Xpdf may otherwise emit its default legacy encoding and
+            # silently omit CJK glyphs that are correctly embedded in the PDF.
+            text = subprocess.check_output(['pdftotext', '-enc', 'UTF-8', '-layout', str(pdf_path), '-'], encoding='utf-8')
             pages = text.split('\f')
             if pages and not pages[-1].strip():
                 pages.pop()

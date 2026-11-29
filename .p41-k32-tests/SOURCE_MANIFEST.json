@@ -7,12 +7,12 @@
       "sha256": "cc67ee3eec3cfc494388b09b578bc33ffff06028da5217fbd2aadc7f84d2e1c1"
     },
     ".p41-k32-tests/README.md": {
-      "bytes": 6270,
-      "sha256": "0cd8a93fc27f131d3dfc1b421e52c8617fd1a4862e3ca602e21f004cf86e915c"
+      "bytes": 6666,
+      "sha256": "694e06b5277e9712aa3f620f951cc70feb4738afa076ad84be309672cef9edb7"
     },
     ".p41-k32-tests/acceptance_assertions.py": {
-      "bytes": 7380,
-      "sha256": "3e7ddf59f0a2bcb746d9ac0333e17931912927ec2f5e192258a7096992c305e4"
+      "bytes": 7554,
+      "sha256": "867c431e735c5d0d7d4ed92e5c508175d5248e57f22ca41825ffbf23bbad80e3"
     },
     ".p41-k32-tests/acceptance_successor.py": {
       "bytes": 4436,
@@ -23,8 +23,8 @@
       "sha256": "c042f9dad4573009f407ab5733bc08d9eadd95eb6d97e0722c04543c11e73292"
     },
     ".p41-k32-tests/payment-ui.py": {
-      "bytes": 26832,
-      "sha256": "9a7bca50cc3b60d8cdc7856af647f81783301f978d3bf10ee32bbe3115263046"
+      "bytes": 26844,
+      "sha256": "ca9f481cdefd6704155455f4b754e0585385a592aa0a0bba331f0f18b0fcdcaf"
     },
     ".p41-k32-tests/run_acceptance.py": {
       "bytes": 3641,

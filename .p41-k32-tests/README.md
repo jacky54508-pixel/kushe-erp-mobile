@@ -29,6 +29,8 @@ No inherited monetary, original-line, note completeness, privacy, page-fit, page
 
 When Poppler is present, actual PDF text must contain both complete dates beside the seal on the final physical page and no company label. Windows artifacts without Poppler record a pending independent Unicode-text review rather than claiming that review passed. Both platforms still require exact browser date text, geometry, image aspect and actual final-page PDF paint operations.
 
+The K32 PDF extraction explicitly requests `-enc UTF-8` so Windows Xpdf's default output encoding cannot silently discard embedded Chinese characters. This preserves the exact same complete-date counts, final-page requirements and no-label assertion. The actual UI waits pass their payloads with Playwright's keyword-only `arg=` parameter; their original behavioral assertions remain unchanged.
+
 ## Collection and reminder checks
 
 `unbilled-reminder.cjs` runs the real Store and dashboard against synthetic immutable snapshots. It covers actual, fixed-total and mixed work; partial/exhausted contracts; worker duplication; exact snapshot selection; legacy fallback; historical record preservation; zero persistence and zero network requests.
