@@ -61,7 +61,7 @@
     const label = financial?.valid === false ? '折讓與帳款核對'
       : history.length ? '折讓紀錄 · ' + history.length + ' 筆'
       : financial?.hasAllowance ? '折讓資訊' : '折讓資訊 · 無紀錄';
-    const allowance = section(label, 'ar-k342-allowance-facts');
+    const allowance = section(label, 'ar-k342-allowance-facts', financial?.valid === false);
     for (const child of children.slice(allowanceAt + 1)) allowance.append(child);
     facts.replaceChildren(info, ...(lines ? [lines] : []), allowance);
     facts.dataset.k342Folded = 'true';
