@@ -70,7 +70,9 @@
   function groupSummary(group, money) {
     const gross = group.records.map(r => existingAmount(r, 0));
     const due = group.records.map(r => existingAmount(r, 1));
-    const valid = [...gross, ...due].every(Number.isFinite);
+    // An unresolved accounting source must never produce a deceptively valid group total.
+    const needsReview = group.records.some(r => clean(r.querySelector(':scope > summary .ar-status strong')?.textContent).includes('待核對'));
+    const valid = !needsReview && [...gross, ...due].every(Number.isFinite);
     const amount = valid ? gross.reduce((a, b) => a + b, 0) : null;
     const outstanding = valid ? due.reduce((a, b) => a + b, 0) : null;
     const [status, tone] = groupStatus(group.records, outstanding, valid);
