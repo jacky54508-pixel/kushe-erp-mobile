@@ -115,5 +115,43 @@ def check_project_group(page, report, device, output: Path):
     summary.focus()
     summary.press('Space')
     check('keyboard can re-collapse project group', not group.evaluate('(e)=>e.open'))
+    guard = page.evaluate(r"""() => {
+      const makePair = (status, key) => {
+        const rec = document.createElement('details');
+        rec.className = 'ar-record';
+        rec.dataset.arRecord = 'ar:' + key;
+        rec.innerHTML = '<summary class="ar-record-summary">' +
+          '<span class="ar-identity"><strong>示意案場</strong></span>' +
+          '<span class="ar-money"><strong>$1,000</strong></span>' +
+          '<span class="ar-money"><strong>$600</strong></span>' +
+          '<span class="ar-status"><strong></strong></span>' +
+          '</summary><div class="ar-record-body"></div>';
+        rec.querySelector('.ar-status strong').textContent = status;
+        return rec;
+      };
+      const root=document.createElement('div'), list=document.createElement('div');
+      list.className='ar-list'; root.append(list);
+      list.append(makePair('未收','REVIEW-A'),makePair('待核對','REVIEW-B'));
+      const models=new Map(['REVIEW-A','REVIEW-B'].map(key=>[key,{
+        row:{customer:'REVIEW-CUSTOMER',project:'REVIEW-PROJECT'},
+        customerName:'獨立合成客戶',projectName:'示意案場'
+      }]));
+      const count=KusheReceivableProjectGroups.enhance(root,models,{money:n=>'    page.evaluate('()=>KusheReceivables.render()')
++n});
+      const grouped=root.querySelector('.ar-k343-project-group');
+      const review={count,amounts:[...grouped.querySelectorAll(':scope > summary .ar-k343-project-amount strong')].map(e=>e.textContent),
+        status:grouped.querySelector('.ar-k343-project-status strong')?.textContent};
+      const duplicateRoot=document.createElement('div'), dupList=document.createElement('div');
+      dupList.className='ar-list'; duplicateRoot.append(dupList);
+      dupList.append(makePair('未收','DUPLICATE'),makePair('未收','DUPLICATE'));
+      models.set('DUPLICATE',{row:{customer:'C',project:'P'},customerName:'C',projectName:'P'});
+      return {...review,duplicatesBlocked:KusheReceivableProjectGroups.enhance(duplicateRoot,models,{money:n=>'    page.evaluate('()=>KusheReceivables.render()')
++n})===0 &&
+        dupList.querySelectorAll(':scope > .ar-record').length===2};
+    }""")
+    check('unreconciled source cannot show a misleading financial total',
+          guard['count'] == 1 and guard['status'] == '待核對'
+          and guard['amounts'] == ['待核對', '待核對'])
+    check('duplicate source references cannot be grouped', guard['duplicatesBlocked'])
     # Rerender only existing synthetic shell; never persist, merge or post accounting.
     page.evaluate('()=>KusheReceivables.render()')
