@@ -128,11 +128,16 @@
     const wrappers = new Map();
     for (const key of selected) {
       const group = groups.get(key);
-      const wrapper = element('details', 'ar-k343-project-group');
+      const wrapper = element('details', 'ar-k343-project-group ar-k3442-hierarchy');
       wrapper.dataset.arProjectKey = key;
       wrapper.open = openedGroups.has(key) || group.records.some(r => r.open);
-      wrapper.append(groupSummary(group, ui.money), element('p', 'ar-k343-project-note',
+      // Read-only explanation: available on demand instead of a persistent full-width paragraph.
+      const note = element('details', 'ar-k3442-info');
+      const hint = element('summary', 'ar-k3442-info-trigger', 'ⓘ 帳款說明');
+      hint.setAttribute('aria-label', '展開帳款彙總說明');
+      note.append(hint, element('p', 'ar-k3442-info-body',
         '僅依目前篩選顯示彙總；每張原單與既有合併文件仍獨立保存、收款及核對。'));
+      wrapper.append(groupSummary(group, ui.money), note);
       const children = element('div', 'ar-k343-project-records');
       wrapper.append(children);
       wrapper.addEventListener('toggle', event => {
