@@ -17,7 +17,8 @@ from k30_fixture import ARS, HTML, GROUP_SETUP, PREFIX, allowance_input
 def source_paths():
     index = (ROOT / 'index.html').read_text(encoding='utf-8')
     styles = re.findall(r'href="(assets/css/[^"?]+)', index)
-    required = set(BASE_SCRIPTS) | {'assets/js/receivable-list.js', 'assets/js/receivable-cheques.js',
+    required = set(BASE_SCRIPTS) | {'assets/js/receivable-list.js', 'assets/js/receivable-detail-k342.js',
+                                    'assets/js/receivable-cheques.js',
                                     'assets/js/retention-claims.js'}
     scripts = [p for p in re.findall(r'src="(assets/js/[^"?]+)', index) if p in required]
     assert set(scripts) == required, 'missing required receivables script from index'
@@ -95,15 +96,48 @@ def ui_case(browser, server, report, device, styles, scripts):
         control.press('Enter')
         facts = record.locator(':scope > .ar-record-body > .ar-facts')
         facts.wait_for()
+        hero = record.locator(':scope > .ar-record-body > .ar-k342-hero')
+        check('K34.2 finance hero uses four existing presentation balances',
+              hero.locator('.ar-k342-metric').count() == 4
+              and all(value in hero.inner_text() for value in ('$94,500', '$50,000', '$40,000', '$4,500')))
+        invoice = facts.locator('.ar-k342-invoice-facts')
+        allowance = facts.locator('.ar-k342-allowance-facts')
+        check('K34.2 secondary source and allowance sections start collapsed',
+              invoice.count() == 1 and allowance.count() == 1
+              and not invoice.evaluate('e=>e.open') and not allowance.evaluate('e=>e.open'))
+        invoice.locator('summary').click()
+        allowance.locator('summary').click()
         check('single record shows actual allowance, retention and source', all(value in facts.inner_text()
               for value in ('$4,500', '$10,500', PREFIX + 'NO-A', '已入帳折讓')))
+        ledger = record.locator('.ar-desktop .receivable-detail-panel')
+        check('K34.2 existing receipt panel is folded into compact audit sections',
+              ledger.locator('.ar-k342-ledger').count() >= 2
+              and ledger.locator('.ar-k342-ledger.is-summary').evaluate('e=>e.open')
+              and not ledger.locator('.ar-k342-ledger.is-history').first.evaluate('e=>e.open'))
+        check('K34.2 receipt editing actions remain in the original audit section',
+              ledger.locator('[data-edit-receipt]').count() >= 1)
+        if mobile:
+            mobile_history = record.locator('.ar-mobile .ar-k342-mobile-history')
+            check('K34.2 mobile history is folded instead of overflowing the card',
+                  mobile_history.count() >= 1 and not mobile_history.first.evaluate('e=>e.open'))
+            mobile_history.first.locator('summary').click()
+            check('K34.2 mobile receipt edit controls remain accessible',
+                  mobile_history.first.locator('.mobile-action-row button').count() >= 1)
+        else:
+            desktop_history = ledger.locator('.ar-k342-ledger.is-history').first
+            desktop_history.locator('summary').click()
+            check('K34.2 desktop receipt edit controls remain accessible',
+                  desktop_history.locator('[data-edit-receipt]:visible').count() >= 1)
         check('expanded detail fits viewport', fits(record))
         facts.locator('.ar-lines > summary').click()
         check('original bill items available', PREFIX + 'ORIGINAL-WORK-A' in facts.inner_text())
         check('existing receipt history opens with record', '本期收款紀錄' in record.inner_text() and '$40,000' in record.inner_text())
         control.scroll_into_view_if_needed()
         page.screenshot(path=report.qa / (device + '-expanded.png'))
-        record.locator('.receivable-action-collect:visible').click()
+        collect = record.locator('.receivable-action-collect:visible').first
+        check('K34.2 active collect button is compact, not a full-width block',
+              collect.evaluate('e=>e.getBoundingClientRect().width < 220'))
+        collect.click()
         page.locator('#receiptEditorForm').wait_for()
         check('collection targets effective original balance', '$50,000' in page.locator('.receipt-card').inner_text())
         page.locator('.receipt-card [data-close-detail]').first.click()
@@ -131,7 +165,7 @@ def ui_case(browser, server, report, device, styles, scripts):
 
 def run(args):
     report = finance.Report(args.output.resolve())
-    report.data.update(schema='k34-receivable-list', mode='candidate')
+    report.data.update(schema='k34-2-receivable-detail', mode='candidate')
     styles, scripts = source_paths()
     store = (ROOT / 'assets/js/erp-store.js').read_bytes()
     server = finance.Server(store, ROOT, extra=styles + scripts)

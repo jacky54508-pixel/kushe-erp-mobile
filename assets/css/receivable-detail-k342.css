@@ -1,0 +1,223 @@
+/* K34.2 applies only to the expanded receivable record (not to global accounting views). */
+#receivablesApp .ar-record-body {
+  padding: 14px 18px 18px;
+  background: #fff;
+}
+#receivablesApp .ar-k342-hero {
+  border: 1px solid #dce6ed;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+#receivablesApp .ar-k342-hero-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+#receivablesApp .ar-k342-hero-identity { display: grid; gap: 3px; min-width: 0; }
+#receivablesApp .ar-k342-hero-identity h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+  color: #163a55;
+}
+#receivablesApp .ar-k342-hero-identity span { color: #617789; font-size: 12px; overflow-wrap: anywhere; }
+#receivablesApp .ar-k342-hero-tags { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+#receivablesApp .ar-k342-hero-tags > span {
+  border: 1px solid #dae3ea;
+  border-radius: 6px;
+  background: #fff;
+  color: #37546c;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+#receivablesApp .ar-k342-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+#receivablesApp .ar-k342-metric {
+  min-width: 0;
+  padding: 11px 12px;
+  background: #fff;
+  border: 1px solid #e0e8ef;
+  border-radius: 8px;
+}
+#receivablesApp .ar-k342-metric.is-outstanding { border-color: #b5d0e7; background: #f0f7fd; }
+#receivablesApp .ar-k342-metric dt { font-size: 12px; color: #526a7b; }
+#receivablesApp .ar-k342-metric dd {
+  margin: 5px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: #1b435f;
+}
+#receivablesApp .ar-k342-metric.is-outstanding dd { color: #125789; }
+#receivablesApp .ar-facts { margin: 0 0 12px; }
+#receivablesApp .ar-k342-section,
+#receivablesApp .ar-k342-group-facts {
+  margin: 0 0 8px;
+  background: #fff;
+  border: 1px solid #e1e8ee;
+  border-radius: 8px;
+  min-width: 0;
+}
+#receivablesApp .ar-k342-section > summary,
+#receivablesApp .ar-k342-group-facts > summary {
+  padding: 11px 13px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #244d69;
+  cursor: pointer;
+  min-height: 22px;
+}
+#receivablesApp .ar-k342-section > summary:focus-visible,
+#receivablesApp .ar-k342-group-facts > summary:focus-visible {
+  outline: 2px solid #2670a3;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+#receivablesApp .ar-k342-section[open] > summary,
+#receivablesApp .ar-k342-group-facts[open] > summary {
+  border-bottom: 1px solid #e7edf2;
+  background: #fafcfe;
+}
+#receivablesApp .ar-k342-invoice-facts > .ar-fields,
+#receivablesApp .ar-k342-allowance-facts > .ar-fields,
+#receivablesApp .ar-k342-allowance-facts > .billing-allowance-summary,
+#receivablesApp .ar-k342-group-facts > :not(summary) {
+  margin: 10px 13px;
+}
+#receivablesApp .ar-k342-invoice-facts > .ar-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+}
+#receivablesApp .ar-k342-allowance-facts > p,
+#receivablesApp .ar-k342-allowance-facts > .ar-fields { margin: 10px 13px; }
+#receivablesApp .ar-k342-allowance-facts .ar-fields { gap: 6px 12px; }
+#receivablesApp .ar-facts > .ar-lines {
+  padding: 0;
+  margin: 0 0 8px;
+  border: 1px solid #e1e8ee;
+  border-radius: 8px;
+}
+#receivablesApp .ar-facts > .ar-lines > summary {
+  padding: 12px 13px;
+  font-size: 13px;
+  font-weight: 650;
+}
+#receivablesApp .ar-facts > .ar-lines[open] { padding-bottom: 10px; }
+#receivablesApp .ar-facts > .ar-lines > .ar-fields,
+#receivablesApp .ar-facts > .ar-lines > p { margin: 8px 13px; }
+#receivablesApp .ar-record-body .receivable-actions {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px !important;
+  width: 100%;
+  max-width: 100% !important;
+  padding: 0 !important;
+}
+#receivablesApp .ar-record-body .receivable-action-primary-row,
+#receivablesApp .ar-record-body .receivable-action-secondary-row {
+  display: flex !important;
+  flex: 0 1 auto !important;
+  width: auto !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px !important;
+}
+#receivablesApp .ar-record-body .receivable-actions button {
+  width: auto !important;
+  min-width: 0 !important;
+  min-height: 35px;
+  max-width: 100%;
+  flex: 0 0 auto !important;
+  padding: 7px 12px !important;
+  font-size: 13px !important;
+  line-height: 1.35;
+  border-radius: 7px;
+}
+#receivablesApp .ar-record-body .receivable-actions button:disabled { display: none !important; }
+#receivablesApp .ar-record-body .receivable-actions-cell,
+#receivablesApp .ar-record-body .receivable-actions-cell .ar-detail-notes {
+  max-width: 100%;
+}
+#receivablesApp .ar-record-body .receivable-actions-cell { padding: 8px 0 !important; border: 0 !important; }
+#receivablesApp .ar-record-body .ar-desktop.ar-single > table { border: 0; }
+#receivablesApp .ar-record-body .ar-desktop.ar-single > table > tbody > tr:first-child { background: transparent; }
+#receivablesApp .ar-record-body .receipt-history-row > td { padding: 8px 0 !important; }
+#receivablesApp .ar-record-body .receivable-detail-panel { background: transparent; padding: 0; border: 0; }
+#receivablesApp .ar-k342-ledger > .receipt-history-scroll,
+#receivablesApp .ar-k342-ledger > .receipt-empty-state,
+#receivablesApp .ar-k342-ledger > p { margin: 10px 12px; }
+#receivablesApp .ar-k342-ledger .receivable-detail-summary {
+  width: 100% !important;
+  min-width: 0 !important;
+  border-collapse: separate;
+}
+#receivablesApp .ar-k342-ledger .receivable-detail-summary tbody {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#receivablesApp .ar-k342-ledger .receivable-detail-summary tr {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid #e5ebf0;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 10px;
+}
+#receivablesApp .ar-k342-ledger .receivable-detail-summary tr > :is(th,td) {
+  display: block;
+  width: auto !important;
+  min-width: 0;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  font-size: 12px;
+  line-height: 1.5;
+}
+#receivablesApp .ar-k342-ledger .receivable-detail-summary tr > th { color: #587083; font-weight: 500; }
+#receivablesApp .ar-k342-ledger .receivable-detail-summary tr > td {
+  color: #173c5a;
+  font-weight: 650;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#receivablesApp .ar-k342-ledger.is-history .receipt-history-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+#receivablesApp .ar-k342-group-facts .bg-finance-values { padding: 8px 12px; }
+#receivablesApp .ar-mobile .ar-k342-mobile-history { margin-top: 8px; }
+#receivablesApp .ar-mobile .ar-k342-mobile-history > .mobile-detail-stack { padding: 10px 12px; }
+#receivablesApp .ar-mobile .ar-k342-mobile-history .mobile-detail-stack > h4 { display: none; }
+@media (max-width: 900px) {
+  #receivablesApp .ar-k342-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #receivablesApp .ar-k342-ledger .receivable-detail-summary tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  #receivablesApp .ar-record-body { padding: 10px; }
+  #receivablesApp .ar-k342-hero { padding: 11px; }
+  #receivablesApp .ar-k342-hero-top { flex-direction: column; gap: 7px; }
+  #receivablesApp .ar-k342-hero-tags { justify-content: flex-start; }
+  #receivablesApp .ar-k342-metric { padding: 10px; }
+  #receivablesApp .ar-k342-metric dd { font-size: 15px; }
+  #receivablesApp .ar-record-body .receivable-action-primary-row,
+  #receivablesApp .ar-record-body .receivable-action-secondary-row { width: 100% !important; }
+  #receivablesApp .ar-record-body .receivable-actions button { min-height: 40px; }
+  #receivablesApp .ar-k342-ledger .receivable-detail-summary tbody { grid-template-columns: 1fr; }
+  #receivablesApp .ar-k342-group-facts { margin-bottom: 10px; }
+}
