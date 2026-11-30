@@ -37,8 +37,10 @@ def check_view_modes(page, report, device, output: Path):
           flat.locator('[data-ar-view-mode="single"]').get_attribute('aria-pressed') == 'true'
           and flat.locator('[data-ar-view-mode="project"]').get_attribute('aria-pressed') == 'false')
     record = flat.locator('[data-ar-record="ar:' + ARS[0] + '"]')
-    record.locator(':scope > summary').click()
-    record.locator(':scope > .ar-record-body > .ar-k342-hero').wait_for()
+    # K34 remembers expanded source cards; a second click can close an already-open original.
+    if not record.evaluate('(e)=>e.open'):
+        record.locator(':scope > summary').click()
+    record.locator(':scope > .ar-record-body > .ar-k342-hero').wait_for(state='visible')
     check('individual mode preserves original bound detail',
           record.locator('.ar-k342-hero').is_visible()
           and record.locator('.receivable-action-collect:visible').count() == 1)
