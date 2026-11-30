@@ -1,0 +1,206 @@
+/* K34.4.2 — visually distinguish project > month > ORIGINAL receivable.
+ * Presentation only. Existing IDs, amounts, events and accounting logic remain untouched.
+ */
+#receivablesApp .ar-list > .ar-k3442-hierarchy {
+  margin: 9px 11px;
+  border: 1px solid #cbddea;
+  border-radius: 10px;
+  background: #edf6fc;
+  box-shadow: 0 1px 3px rgba(24, 63, 93, .05);
+  min-width: 0;
+}
+#receivablesApp .ar-list > .ar-k3442-hierarchy > .ar-k343-project-summary {
+  background: #e9f4fb;
+  border-radius: 9px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 12px 17px;
+}
+#receivablesApp .ar-list > .ar-k3442-hierarchy > .ar-k343-project-summary:hover,
+#receivablesApp .ar-list > .ar-k3442-hierarchy[open] > .ar-k343-project-summary {
+  background: #deedf9;
+}
+#receivablesApp .ar-k3442-hierarchy > .ar-k343-project-summary .ar-k343-project-identity > strong {
+  color: #153b5b;
+  font-size: 15px;
+}
+#receivablesApp .ar-k3442-hierarchy > .ar-k343-project-summary .ar-k343-project-amount.is-open > strong {
+  color: #114b78;
+  font-size: 18px;
+}
+#receivablesApp .ar-k3442-hierarchy > .ar-k343-project-summary .ar-k343-project-chevron {
+  border-color: #315e82;
+}
+/* Compact accessible explanation; full text is only shown when requested. */
+#receivablesApp .ar-k3442-hierarchy > .ar-k3442-info {
+  margin: 0;
+  background: #f5f9fc;
+  border-top: 1px solid #d6e5ef;
+  color: #516c80;
+  font-size: 12px;
+}
+#receivablesApp .ar-k3442-hierarchy > .ar-k3442-info > .ar-k3442-info-trigger {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  padding: 7px 16px;
+  min-height: 30px;
+  color: #426987;
+  font-weight: 600;
+}
+#receivablesApp .ar-k3442-hierarchy > .ar-k3442-info > .ar-k3442-info-trigger::-webkit-details-marker {
+  display: none;
+}
+#receivablesApp .ar-k3442-hierarchy > .ar-k3442-info > .ar-k3442-info-trigger:focus-visible {
+  outline: 2px solid #256fa7;
+  outline-offset: -2px;
+  border-radius: 5px;
+}
+#receivablesApp .ar-k3442-hierarchy > .ar-k3442-info > .ar-k3442-info-trigger:hover {
+  color: #175887;
+  text-decoration: underline;
+}
+#receivablesApp .ar-k3442-hierarchy > .ar-k3442-info > .ar-k3442-info-body {
+  margin: 0;
+  padding: 0 16px 10px;
+  line-height: 1.55;
+  color: #556d80;
+  max-width: 780px;
+  overflow-wrap: anywhere;
+}
+/* Middle tier: inset grey month panels with continuous blue visual guidance. */
+#receivablesApp .ar-k3442-hierarchy > .ar-k343-project-records {
+  margin: 4px 10px 12px 12px;
+  padding: 7px 9px 10px 11px;
+  border-left: 3px solid #7da9c9;
+  border-radius: 0 0 8px 8px;
+  background: #f3f6f9;
+  min-width: 0;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-block {
+  margin: 7px 0 9px;
+  padding: 0 0 6px;
+  border: 1px solid #e0e8ef;
+  border-left: 3px solid #98b9d1;
+  border-radius: 7px;
+  background: #f2f5f8;
+  min-width: 0;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-block + .ar-k344-month-block {
+  border-top: 1px solid #e0e8ef;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-heading {
+  background: transparent;
+  border-bottom: 1px solid #e2eaf0;
+  padding: 10px 13px;
+  color: #416179;
+  font-size: 12px;
+  letter-spacing: .01em;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-heading .ar-k344-month-title {
+  font-weight: 750;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-heading small {
+  color: #76899a;
+}
+/* Third tier: individual white invoice/receivable cards, never a second project header. */
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records {
+  padding: 2px 9px 4px;
+  background: transparent;
+  min-width: 0;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record {
+  margin: 7px 0;
+  background: #fff;
+  border: 1px solid #dae4ed;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(26, 60, 88, .04);
+  min-width: 0;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record > .ar-record-summary {
+  background: #fff;
+  border-radius: 8px;
+  min-height: 60px;
+  padding: 10px 13px;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record > .ar-record-summary:hover {
+  background: #f8fbfe;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record[open] > .ar-record-summary {
+  background: #f7fbfe;
+  border-radius: 8px 8px 0 0;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-identity > .ar-reference {
+  order: -1;
+  color: #184d75;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.4;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-identity > strong {
+  color: #6b7f90;
+  font-size: 12px;
+  font-weight: 500;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-open-amount > strong {
+  color: #144f7e;
+  font-size: 17px;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record > .ar-record-body {
+  border-top: 1px solid #e0eaf0;
+  border-radius: 0 0 8px 8px;
+  background: #fff;
+}
+@media (max-width: 620px) {
+  #receivablesApp .ar-list > .ar-k3442-hierarchy {
+    margin: 7px 3px;
+    border-radius: 9px;
+  }
+  #receivablesApp .ar-list > .ar-k3442-hierarchy > .ar-k343-project-summary {
+    padding: 12px 10px;
+    min-height: 72px;
+  }
+  #receivablesApp .ar-k3442-hierarchy > .ar-k343-project-summary .ar-k343-project-amount.is-open > strong {
+    font-size: 16px;
+  }
+  #receivablesApp .ar-k3442-hierarchy > .ar-k3442-info > .ar-k3442-info-trigger {
+    min-height: 36px;
+    padding: 8px 10px;
+  }
+  #receivablesApp .ar-k3442-hierarchy > .ar-k3442-info > .ar-k3442-info-body {
+    padding: 0 10px 10px;
+  }
+  #receivablesApp .ar-k3442-hierarchy > .ar-k343-project-records {
+    margin: 4px 5px 8px 6px;
+    padding: 4px 4px 6px 5px;
+    border-left-width: 3px;
+  }
+  #receivablesApp .ar-k3442-hierarchy .ar-k344-month-block {
+    margin: 5px 0 7px;
+    border-left-width: 2px;
+  }
+  #receivablesApp .ar-k3442-hierarchy .ar-k344-month-heading {
+    padding: 9px 8px;
+  }
+  #receivablesApp .ar-k3442-hierarchy .ar-k344-month-records {
+    padding: 2px 4px 3px;
+  }
+  #receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record > .ar-record-summary {
+    min-height: 76px;
+    padding: 10px 8px;
+  }
+  #receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-identity > .ar-reference {
+    font-size: 13px;
+  }
+  #receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-open-amount > strong {
+    font-size: 15px;
+  }
+}
