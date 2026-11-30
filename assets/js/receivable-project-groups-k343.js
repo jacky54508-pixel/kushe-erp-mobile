@@ -6,6 +6,7 @@
   if (!previous || typeof previous.mount !== 'function') return;
 
   const openedGroups = new Set();
+  let groupingEnabled = true; // K34.4 view mode only; defaults to previous K34.3A behavior.
   const element = (tag, className, value) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -162,11 +163,15 @@
     return selected.size;
   }
 
-  window.KusheReceivableProjectGroups = Object.freeze({ enhance });
+  window.KusheReceivableProjectGroups = Object.freeze({
+    enhance,
+    setGroupingEnabled(value) { groupingEnabled = value !== false; },
+    isGroupingEnabled() { return groupingEnabled; }
+  });
   window.KusheReceivableList = Object.freeze({
     mount(root, models, ui) {
       const result = previous.mount(root, models, ui);
-      enhance(root, models, ui);
+      if (groupingEnabled) enhance(root, models, ui);
       return result;
     }
   });
