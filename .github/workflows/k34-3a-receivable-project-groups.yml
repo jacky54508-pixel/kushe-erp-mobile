@@ -1,0 +1,72 @@
+name: K34.3A same-project receivables candidate acceptance
+
+on:
+  push:
+    branches: [codex/k34-3a-project-receivables]
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify formal base and UI-only scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=dd5d985adafea10b6e125d0a6e414802cddc570e
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --check "$base" HEAD
+          python - <<'PY'
+          import ast
+          import subprocess
+          from pathlib import Path
+          base = 'dd5d985adafea10b6e125d0a6e414802cddc570e'
+          expected = {
+              'index.html',
+              'assets/js/receivable-project-groups-k343.js',
+              'assets/css/receivable-project-groups-k343.css',
+              '.p41-k34-tests/acceptance.py',
+              '.p41-k34-tests/k343_grouping.py',
+              '.github/workflows/k34-3a-receivable-project-groups.yml',
+          }
+          changed = set(subprocess.check_output(
+              ['git', 'diff', '--name-only', base, 'HEAD'], text=True).splitlines())
+          assert changed == expected, f'Unexpected K34.3A file changes: {changed ^ expected}'
+          for name in ('.p41-k34-tests/acceptance.py', '.p41-k34-tests/k343_grouping.py'):
+              ast.parse(Path(name).read_text(encoding='utf-8'), filename=name)
+          index = Path('index.html').read_text(encoding='utf-8')
+          assert index.index('assets/js/receivable-detail-k342.js') < index.index('assets/js/receivable-project-groups-k343.js') < index.index('assets/js/billing.js')
+          assert 'assets/css/receivable-project-groups-k343.css' in index
+          PY
+          node --check assets/js/receivable-project-groups-k343.js
+          node --check assets/js/receivable-detail-k342.js
+          node --check assets/js/receivable-list.js
+          node --check assets/js/billing.js
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install isolated Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Desktop, mobile, grouping and financial regression using synthetic records
+        run: python .p41-k34-tests/acceptance.py --output "$RUNNER_TEMP/k34-3a"
+      - name: Upload acceptance results and sample screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k34-3a-receivables-acceptance
+          path: |
+            ${{ runner.temp }}/k34-3a/RESULT.json
+            ${{ runner.temp }}/k34-3a/screenshots/*.png
+          retention-days: 14
