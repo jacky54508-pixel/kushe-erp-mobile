@@ -136,8 +136,7 @@ def check_project_group(page, report, device, output: Path):
         row:{customer:'REVIEW-CUSTOMER',project:'REVIEW-PROJECT'},
         customerName:'獨立合成客戶',projectName:'示意案場'
       }]));
-      const count=KusheReceivableProjectGroups.enhance(root,models,{money:n=>'    page.evaluate('()=>KusheReceivables.render()')
-+n});
+      const count=KusheReceivableProjectGroups.enhance(root,models,{money:n=>'$'+n});
       const grouped=root.querySelector('.ar-k343-project-group');
       const review={count,amounts:[...grouped.querySelectorAll(':scope > summary .ar-k343-project-amount strong')].map(e=>e.textContent),
         status:grouped.querySelector('.ar-k343-project-status strong')?.textContent};
@@ -145,8 +144,7 @@ def check_project_group(page, report, device, output: Path):
       dupList.className='ar-list'; duplicateRoot.append(dupList);
       dupList.append(makePair('未收','DUPLICATE'),makePair('未收','DUPLICATE'));
       models.set('DUPLICATE',{row:{customer:'C',project:'P'},customerName:'C',projectName:'P'});
-      return {...review,duplicatesBlocked:KusheReceivableProjectGroups.enhance(duplicateRoot,models,{money:n=>'    page.evaluate('()=>KusheReceivables.render()')
-+n})===0 &&
+      return {...review,duplicatesBlocked:KusheReceivableProjectGroups.enhance(duplicateRoot,models,{money:n=>'$'+n})===0 &&
         dupList.querySelectorAll(':scope > .ar-record').length===2};
     }""")
     check('unreconciled source cannot show a misleading financial total',
