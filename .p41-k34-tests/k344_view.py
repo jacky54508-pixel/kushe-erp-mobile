@@ -13,8 +13,8 @@ def check_view_modes(page, report, device, output: Path):
     # K34.4.1 removes the redundant two-mode switch; grouping stays on permanently.
     check('no project/invoice mode buttons are rendered',
           page.locator('#receivablesApp .ar-k344-mode-control, '
-                       '#receivablesApp [data-ar-view-mode="project"], '
-                       '#receivablesApp [data-ar-view-mode="single"]').count() == 0)
+                       '#receivablesApp button[data-ar-view-mode="project"], '
+                       '#receivablesApp button[data-ar-view-mode="single"]').count() == 0)
     check('default view is permanently the existing same-project grouping',
           list_panel.get_attribute('data-ar-view-mode') == 'project'
           and page.evaluate("()=>KusheReceivableProjectGroups.isGroupingEnabled()")
@@ -35,8 +35,8 @@ def check_view_modes(page, report, device, output: Path):
           after == originals, {'before': originals, 'after': after})
     check('no redundant controls reappear after rerender',
           page.locator('#receivablesApp .ar-k344-mode-control, '
-                       '#receivablesApp [data-ar-view-mode="project"], '
-                       '#receivablesApp [data-ar-view-mode="single"]').count() == 0)
+                       '#receivablesApp button[data-ar-view-mode="project"], '
+                       '#receivablesApp button[data-ar-view-mode="single"]').count() == 0)
 
     record = page.locator('[data-ar-record="ar:' + ARS[0] + '"]')
     if not record.evaluate('(e)=>e.open'):
