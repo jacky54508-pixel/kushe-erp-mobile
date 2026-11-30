@@ -5,7 +5,7 @@
   const projectGroups = window.KusheReceivableProjectGroups;
   if (typeof previous?.mount !== 'function' || typeof projectGroups?.setGroupingEnabled !== 'function') return;
 
-  let mode = 'project';
+  // K34.4.1: fixed same-project view; original invoice cards remain expandable.
   const make = (tag, cls, value) => {
     const element = document.createElement(tag);
     if (cls) element.className = cls;
@@ -79,53 +79,21 @@
     return count;
   }
 
-  function modeControl() {
-    const group = make('div', 'ar-k344-mode-control');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', '應收帳款檢視方式');
-    for (const option of [
-      {id:'project',label:'依案場'},
-      {id:'single',label:'依請款單'}
-    ]) {
-      const button = make('button', 'ar-k344-mode-button', option.label);
-      button.type = 'button';
-      button.dataset.arViewMode = option.id;
-      button.setAttribute('aria-pressed', String(mode === option.id));
-      button.addEventListener('click', () => {
-        if (mode === option.id) return;
-        mode = option.id;
-        // Existing renderer will remount the same documents. It does not post or save receipts.
-        window.KusheReceivables?.render?.();
-      });
-      group.append(button);
-    }
-    return group;
-  }
-
   function enhance(root, models) {
     if (!root || !(models instanceof Map)) return false;
     const list = root.querySelector('.ar-list');
-    if (!list || list.querySelector('.ar-k344-mode-control')) return false;
-    list.dataset.arViewMode = mode;
-    const header = list.querySelector(':scope > .ar-list-heading');
-    if (header) header.append(modeControl());
-    if (mode === 'project') monthBlocks(root, models);
+    if (!list) return false;
+    list.dataset.arViewMode = 'project';
+    // Keep K34.4 month separators; never present a redundant display-mode switch.
+    monthBlocks(root, models);
     return true;
   }
 
-  window.KusheReceivableListK344 = Object.freeze({
-    enhance,
-    getMode() { return mode; },
-    setMode(next) {
-      if (next !== 'project' && next !== 'single') return false;
-      mode = next;
-      return true;
-    }
-  });
+  window.KusheReceivableListK344 = Object.freeze({ enhance });
 
   window.KusheReceivableList = Object.freeze({
     mount(root, models, ui) {
-      projectGroups.setGroupingEnabled(mode === 'project');
+      projectGroups.setGroupingEnabled(true);
       const result = previous.mount(root, models, ui);
       enhance(root, models);
       return result;
