@@ -1,67 +1,58 @@
-"""K34.4 isolated visual-mode and month-separator acceptance; never posts business data."""
+"""K34.4.1 fixed project grouping and month-separator acceptance; never posts business data."""
 from pathlib import Path
 
 from k30_fixture import ARS, PREFIX
 
 
 def check_view_modes(page, report, device, output: Path):
-    prefix = device + ' K34.4 '
+    prefix = device + ' K34.4.1 '
     def check(label, condition, details=None):
         report.check(prefix + label, condition, details if not condition else None)
 
-    toolbar = page.locator('#receivablesApp .ar-k344-mode-control')
-    buttons = toolbar.locator('button')
-    check('two accessible view mode buttons exist', buttons.count() == 2
-          and buttons.first.get_attribute('aria-pressed') == 'true'
-          and buttons.nth(1).get_attribute('aria-pressed') == 'false')
     list_panel = page.locator('#receivablesApp .ar-list')
-    check('original project grouping remains the default',
-          list_panel.get_attribute('data-ar-view-mode') == 'project')
+    # K34.4.1 removes the redundant two-mode switch; grouping stays on permanently.
+    check('no project/invoice mode buttons are rendered',
+          page.locator('#receivablesApp .ar-k344-mode-control, '
+                       '#receivablesApp [data-ar-view-mode="project"], '
+                       '#receivablesApp [data-ar-view-mode="single"]').count() == 0)
+    check('default view is permanently the existing same-project grouping',
+          list_panel.get_attribute('data-ar-view-mode') == 'project'
+          and page.evaluate("()=>KusheReceivableProjectGroups.isGroupingEnabled()")
+          and page.evaluate("()=>typeof KusheReceivableListK344.setMode === 'undefined'"))
 
-    # Toggle in the real K34.3A/K34.2 synthetic ERP renderer.
     originals = page.evaluate("""() => {
-      const list = document.querySelector('#receivablesApp .ar-list');
-      return [...list.querySelectorAll('.ar-record[data-ar-record]')].map(x=>x.dataset.arRecord).sort();
+      const list=document.querySelector('#receivablesApp .ar-list');
+      return [...list.querySelectorAll('.ar-record[data-ar-record]')]
+        .map(x=>x.dataset.arRecord).sort();
     }""")
-    toolbar.locator('[data-ar-view-mode="single"]').click()
-    flat = page.locator('#receivablesApp .ar-list')
-    check('individual mode does not rebuild accounting records', flat.get_attribute('data-ar-view-mode') == 'single'
-          and flat.locator(':scope > .ar-k343-project-group').count() == 0)
-    individual = page.evaluate("""() => {
-      const list = document.querySelector('#receivablesApp .ar-list');
-      return [...list.querySelectorAll(':scope > .ar-record[data-ar-record]')].map(x=>x.dataset.arRecord).sort();
+    page.evaluate('()=>KusheReceivables.render()')
+    after = page.evaluate("""() => {
+      const list=document.querySelector('#receivablesApp .ar-list');
+      return [...list.querySelectorAll('.ar-record[data-ar-record]')]
+        .map(x=>x.dataset.arRecord).sort();
     }""")
-    check('individual view preserves all original and external document IDs',
-          individual == originals, {'flat': individual, 'originals': originals})
-    check('toggle aria states update together',
-          flat.locator('[data-ar-view-mode="single"]').get_attribute('aria-pressed') == 'true'
-          and flat.locator('[data-ar-view-mode="project"]').get_attribute('aria-pressed') == 'false')
-    record = flat.locator('[data-ar-record="ar:' + ARS[0] + '"]')
-    # K34 remembers expanded source cards; a second click can close an already-open original.
+    check('a rerender preserves all individual and merged document identities',
+          after == originals, {'before': originals, 'after': after})
+    check('no redundant controls reappear after rerender',
+          page.locator('#receivablesApp .ar-k344-mode-control, '
+                       '#receivablesApp [data-ar-view-mode="project"], '
+                       '#receivablesApp [data-ar-view-mode="single"]').count() == 0)
+
+    record = page.locator('[data-ar-record="ar:' + ARS[0] + '"]')
     if not record.evaluate('(e)=>e.open'):
         record.locator(':scope > summary').click()
     record.locator(':scope > .ar-record-body > .ar-k342-hero').wait_for(state='visible')
-    check('individual mode preserves original bound detail',
+    check('original K34.2 expanded invoice and collection buttons remain available',
           record.locator('.ar-k342-hero').is_visible()
           and record.locator('.receivable-action-collect:visible').count() == 1)
-    header = flat.locator(':scope > .ar-list-heading')
-    check('mode controls fit the viewport',
-          header.evaluate('(e)=>{const x=e.getBoundingClientRect();return x.left>=-1 && x.right<=innerWidth+1 && e.scrollWidth<=e.clientWidth+1}'))
-    page.screenshot(path=output / (device + '-k344-individual.png'))
+    heading = page.locator('#receivablesApp .ar-list > .ar-list-heading')
+    check('compact title without the switch fits device viewport',
+          heading.evaluate('(e)=>{const r=e.getBoundingClientRect();'
+                           'return r.left >= -1 && r.right <= innerWidth+1 && '
+                           'e.scrollWidth <= e.clientWidth+1}'))
+    page.screenshot(path=output / (device + '-k3441-fixed-project.png'))
     record.locator(':scope > summary').click()
 
-    flat.locator('[data-ar-view-mode="project"]').click()
-    project = page.locator('#receivablesApp .ar-list')
-    after = page.evaluate("""() => {
-      const list=document.querySelector('#receivablesApp .ar-list');
-      return [...list.querySelectorAll('.ar-record[data-ar-record]')].map(x=>x.dataset.arRecord).sort();
-    }""")
-    check('switch back to project mode keeps source identity and buttons',
-          project.get_attribute('data-ar-view-mode') == 'project'
-          and after == originals)
-    check('project mode is selected and keyboard-focusable',
-          project.locator('[data-ar-view-mode="project"]').get_attribute('aria-pressed') == 'true'
-          and project.locator('[data-ar-view-mode="project"]').get_attribute('type') == 'button')
     # Check a small synthetic DOM with the same real production UI enhancer.
     sample = page.evaluate(r"""(opts) => {
       const root=document.createElement('section'),list=document.createElement('div');
@@ -114,7 +105,7 @@ def check_view_modes(page, report, device, output: Path):
         changed, keys, ordered, calls,
         unique:new Set([...holder.querySelectorAll('.ar-record')]).size===5,
         sameNodes:originals.every(x=>x.parentElement?.classList.contains('ar-k344-month-records')),
-        singleToolbar:list.querySelectorAll('.ar-k344-mode-control').length===1,
+        noModeControls:list.querySelectorAll('.ar-k344-mode-control').length===0,
         visibleDates:blocks.map(b=>b.querySelector('.ar-k344-month-title')?.textContent),
         sections:blocks.map(b=>b.querySelectorAll('.ar-record').length)
       };
@@ -127,5 +118,5 @@ def check_view_modes(page, report, device, output: Path):
     check('saved document month kept separate from source billing months',
           sample['visibleDates'][:3] == ['2026 年 11 月','2026 年 10 月','2026 年 9 月'],sample)
     check('no guessed dates for incomplete source',
-          sample['visibleDates'][-1]=='日期待核對' and sample['singleToolbar'],sample)
+          sample['visibleDates'][-1]=='日期待核對' and sample['noModeControls'],sample)
     page.screenshot(path=output / (device + '-k344-project.png'))
