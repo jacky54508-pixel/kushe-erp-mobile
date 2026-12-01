@@ -18,14 +18,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
+    # No Pages deployment is possible from a preview/candidate ref.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      artifact_id: ${{ steps.pages_artifact.outputs.artifact_id }}
     env:
       PAGES_ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout formal site from main
@@ -89,6 +90,53 @@ jobs:
         with:
           path: site
           name: ${{ env.PAGES_ARTIFACT_NAME }}
+
+  deploy:
+    # The deployment can only start once the build/upload job completes.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Verify exact Pages artifact is visible before deployment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          # GitHub deploy-pages looks up the artifact by name via the Actions
+          # artifact service. Never deploy a previous attempt's artifact.
+          if [[ ! "${EXPECTED_ARTIFACT_ID:-}" =~ ^[0-9]+$ ]]; then
+            echo "::error::Build did not provide a numeric Pages artifact ID"
+            exit 1
+          fi
+          for check in $(seq 1 12); do
+            response="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100")"
+            matches="$(jq -r \
+              --arg artifact_name "$PAGES_ARTIFACT_NAME" \
+              --argjson expected_id "$EXPECTED_ARTIFACT_ID" \
+              --arg commit "$GITHUB_SHA" \
+              '[.artifacts[]? | select(.name == $artifact_name and .id == $expected_id and .expired == false and (.size_in_bytes | tonumber) > 0 and .workflow_run.head_sha == $commit)] | length' \
+              <<<"$response")"
+            if [[ "$matches" == "1" ]]; then
+              echo "Verified current-run artifact name and ID: $PAGES_ARTIFACT_NAME / $EXPECTED_ARTIFACT_ID"
+              # Allow the artifact service metadata to settle before deploy-pages.
+              sleep 10
+              exit 0
+            fi
+            if [[ "$check" == "12" ]]; then
+              echo "::error::Current-run Pages artifact never became visible; deployment blocked"
+              exit 1
+            fi
+            sleep 5
+          done
 
       - name: Deploy to GitHub Pages
         id: deployment
