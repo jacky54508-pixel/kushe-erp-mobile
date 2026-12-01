@@ -1,0 +1,220 @@
+/* K34.4.4: restrained enterprise-finance hierarchy (presentation only).
+   No accounting controls, amounts, invoice data or events are replaced. */
+
+/* A settled current-period payment does not imply retained money is received. */
+#receivablesApp .ar-record-summary .ar-status.ar-k3444-dual-status,
+#receivablesApp .ar-k343-project-summary .ar-k343-project-status.ar-k3444-dual-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  text-align: center;
+  min-width: 0;
+}
+#receivablesApp .ar-status .ar-k3444-retention-chip,
+#receivablesApp .ar-k343-project-status .ar-k3444-retention-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid #ead9a9;
+  border-radius: 5px;
+  background: #fbf6e9;
+  color: #845c19;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#receivablesApp .ar-status.ar-k3444-dual-status > strong {
+  font-size: 11px;
+}
+#receivablesApp .ar-k343-project-status.ar-k3444-dual-status > strong {
+  font-size: 11px;
+}
+#receivablesApp .ar-k3444-finance-hero {
+  background: #f8fafc;
+  border: 1px solid #dae4ec;
+  border-radius: 10px;
+  padding: 17px;
+  margin-bottom: 12px;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-top {
+  align-items: flex-start;
+  gap: 10px 20px;
+  margin-bottom: 8px;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-identity h3 {
+  color: #193d58;
+  font-size: 17px;
+  letter-spacing: .01em;
+  line-height: 1.35;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-identity span {
+  color: #637c90;
+  font-size: 12px;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags > span {
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags .ar-k3444-period-tag {
+  background: #e8f3ed;
+  border: 1px solid #cee3d6;
+  color: #28604c;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags .ar-k3444-period-tag[data-tone="open"] {
+  background: #eff5fc;
+  color: #1f5c87;
+  border-color: #d4e4f2;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags .ar-k3444-period-tag[data-tone="review"] {
+  color: #944d34;
+  background: #fff0e8;
+  border-color: #edd1c3;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags .ar-k3444-retention-tag[data-tone="pending"] {
+  color: #845919;
+  background: #fcf4e2;
+  border-color: #ead9a9;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags .ar-k3444-retention-tag[data-tone="done"] {
+  color: #586c7a;
+  background: #f1f4f7;
+  border-color: #dce5ec;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags .ar-k3444-retention-tag[data-tone="review"] {
+  color: #944d34;
+  background: #fff0e8;
+  border-color: #edd1c3;
+}
+/* One plain-language financial conclusion before the numbers. */
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-conclusion {
+  margin: 3px 0 15px;
+  padding: 10px 0 12px;
+  border-bottom: 1px solid #e0e8ef;
+  color: #294d67;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.65;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k342-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value {
+  background: #fff;
+  border: 1px solid #dee6ec;
+  border-radius: 8px;
+  box-shadow: none;
+  padding: 12px 13px;
+  min-width: 0;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value dt {
+  color: #607484;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.45;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value dd {
+  color: #1c4867;
+  font-size: 19px;
+  margin: 5px 0 0;
+  font-weight: 730;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value-due {
+  border-left: 3px solid #3d78a4;
+  background: #f5faff;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value-retention {
+  border-left: 3px solid #cda455;
+  background: #fffdf8;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value-retention dd { color: #825d24; }
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value-received dd {
+  color: #3f6574;
+  font-size: 17px;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value-gross {
+  background: #f9fafb;
+  border-color: #e6eaee;
+}
+#receivablesApp .ar-k3444-finance-hero .ar-k3444-value-gross dd {
+  color: #5b7082;
+  font-size: 16px;
+  font-weight: 650;
+}
+/* Buttons: the financial action is primary; source/history links are quieter. */
+#receivablesApp .ar-record-body .receivable-actions .receivable-action-collect:not(:disabled),
+#receivablesApp .ar-record-body .receivable-actions .receivable-action-retention:not(:disabled) {
+  background: #205e8d;
+  color: #fff;
+  border: 1px solid #205e8d;
+  font-weight: 700;
+  border-radius: 7px;
+}
+#receivablesApp .ar-record-body .receivable-actions .receivable-history-link,
+#receivablesApp .ar-record-body .receivable-actions .receivable-detail-link {
+  background: #fff;
+  color: #285573;
+  border: 1px solid #d1dfea;
+  border-radius: 7px;
+  font-weight: 600;
+}
+#receivablesApp .ar-record-body .receivable-actions button:focus-visible {
+  outline: 2px solid #2e74aa;
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  #receivablesApp .ar-k3444-finance-hero .ar-k342-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  #receivablesApp .ar-record-summary .ar-status.ar-k3444-dual-status,
+  #receivablesApp .ar-k343-project-summary .ar-k343-project-status.ar-k3444-dual-status {
+    align-items: flex-end;
+    gap: 4px;
+  }
+  #receivablesApp .ar-status .ar-k3444-retention-chip,
+  #receivablesApp .ar-k343-project-status .ar-k3444-retention-chip {
+    padding: 3px 5px;
+    font-size: 10px;
+  }
+  #receivablesApp .ar-k3444-finance-hero { padding: 11px; }
+  #receivablesApp .ar-k3444-finance-hero .ar-k342-hero-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags {
+    justify-content: flex-start;
+  }
+  #receivablesApp .ar-k3444-finance-hero .ar-k3444-conclusion {
+    font-size: 12px;
+    margin-bottom: 11px;
+    padding: 9px 0;
+  }
+  #receivablesApp .ar-k3444-finance-hero .ar-k342-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  #receivablesApp .ar-k3444-finance-hero .ar-k3444-value { padding: 10px 9px; }
+  #receivablesApp .ar-k3444-finance-hero .ar-k3444-value dt { font-size: 11px; }
+  #receivablesApp .ar-k3444-finance-hero .ar-k3444-value dd { font-size: 15px; }
+  #receivablesApp .ar-k3444-finance-hero .ar-k3444-value-gross dd,
+  #receivablesApp .ar-k3444-finance-hero .ar-k3444-value-received dd { font-size: 14px; }
+}
