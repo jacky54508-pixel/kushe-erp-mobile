@@ -61,6 +61,8 @@ jobs:
           assert candidate['concurrency'] == original['concurrency']
           assert set(candidate['jobs']) == {'build', 'deploy'}
 
+          def expression(body):
+              return '$' + '{{ ' + body + ' }}'
           build, deploy = candidate['jobs']['build'], candidate['jobs']['deploy']
           old_job = original['jobs']['deploy']
           assert build['if'] == deploy['if']
@@ -73,17 +75,17 @@ jobs:
           assert deploy['steps'][-1] == old_job['steps'][-1], (
               'Original official deploy-pages@v4 invocation must stay')
           assert build['outputs']['artifact_id'] == (
-              '${{ steps.pages_artifact.outputs.artifact_id }}')
+              expression('steps.pages_artifact.outputs.artifact_id'))
           assert build['env']['PAGES_ARTIFACT_NAME'] == deploy['env']['PAGES_ARTIFACT_NAME']
           assert build['env']['PAGES_ARTIFACT_NAME'] == (
-              'github-pages-${{ github.run_id }}-${{ github.run_attempt }}')
+              'github-pages-' + expression('github.run_id') + '-' + expression('github.run_attempt'))
           assert deploy['environment'] == old_job['environment']
           assert build['steps'][-1]['uses'] == 'actions/upload-pages-artifact@v4'
           assert deploy['steps'][-1]['uses'] == 'actions/deploy-pages@v4'
           guard = deploy['steps'][0]
           assert guard['env']['EXPECTED_ARTIFACT_ID'] == (
-              '${{ needs.build.outputs.artifact_id }}')
-          assert guard['env']['GH_TOKEN'] == '${{ github.token }}'
+              expression('needs.build.outputs.artifact_id'))
+          assert guard['env']['GH_TOKEN'] == expression('github.token')
           assert 'gh api ' in guard['run'] and 'jq -r' in guard['run']
           assert 'expected_id' in guard['run'] and '.workflow_run.head_sha' in guard['run']
           assert 'exit 1' in guard['run'] and 'sleep 10' in guard['run']
