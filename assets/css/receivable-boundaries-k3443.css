@@ -1,0 +1,107 @@
+/* K34.4.3: visual boundaries ONLY for already-expanded project groups.
+ * No mutation of amounts, dates, invoice cards, store data or event handlers.
+ */
+#receivablesApp .ar-list > .ar-k3442-hierarchy[open] {
+  margin-top: 11px;
+  margin-bottom: 22px;
+  border-left: 4px solid #528db7;
+  border-bottom: 3px solid #a9c9dc;
+  border-right: 1px solid #cbddea;
+  border-top: 1px solid #cbddea;
+  border-radius: 10px;
+  background: #eaf5fc;
+  box-shadow: 0 4px 11px rgba(31, 78, 111, .10);
+}
+/* Keep the group visibly closed before the next independent receivable. */
+#receivablesApp .ar-list > .ar-k3442-hierarchy[open] + :is(.ar-record, .ar-k3442-hierarchy) {
+  margin-top: 18px;
+  border-top-color: #d1e0eb;
+}
+#receivablesApp .ar-list > .ar-k3442-hierarchy[open] > .ar-k343-project-summary {
+  background: #e0f0fa;
+  border-radius: 6px 9px 0 0;
+}
+#receivablesApp .ar-k3442-hierarchy[open] > .ar-k343-project-records {
+  border-left: 3px solid #6d9fc3;
+  background: #f3f6f9;
+  margin-bottom: 13px;
+  padding-bottom: 8px;
+}
+#receivablesApp .ar-k3442-hierarchy[open] .ar-k344-month-block {
+  background: #f0f4f8;
+  border-left: 3px solid #8bb0cc;
+  margin-top: 7px;
+  margin-bottom: 9px;
+}
+#receivablesApp .ar-k3442-hierarchy[open] .ar-k344-month-heading {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  color: #3d6380;
+}
+/* Original source cards are inset white compact documents, never a peer project row. */
+#receivablesApp .ar-k3442-hierarchy[open] .ar-k344-month-records > .ar-record {
+  position: relative;
+  background: #fff;
+  border: 1px solid #d6e2ec;
+  border-left: 3px solid #b2cddd;
+  border-radius: 7px;
+  margin: 6px 0;
+  box-shadow: 0 1px 2px rgba(35, 73, 104, .04);
+}
+#receivablesApp .ar-k3442-hierarchy[open] .ar-k344-month-records > .ar-record > .ar-record-summary {
+  min-height: 54px;
+  padding: 8px 11px;
+  border-radius: 6px;
+  background: #fff;
+}
+#receivablesApp .ar-k3442-hierarchy[open] .ar-k344-month-records > .ar-record[open] > .ar-record-summary {
+  border-radius: 6px 6px 0 0;
+  background: #f7fbff;
+}
+/* Put source number before the repeated project label, with stronger typographic hierarchy. */
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-identity > .ar-reference {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: .01em;
+  color: #0b4d80;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-identity > strong {
+  font-size: 11px;
+  font-weight: 500;
+  color: #718497;
+}
+#receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-open-amount > strong {
+  font-size: 17px;
+  font-weight: 750;
+}
+/* Touch targets stay easy to use at phone width despite tighter visual cards. */
+@media (max-width: 620px) {
+  #receivablesApp .ar-list > .ar-k3442-hierarchy[open] {
+    margin: 9px 3px 17px;
+    border-left-width: 3px;
+    border-bottom-width: 3px;
+    box-shadow: 0 3px 8px rgba(31, 78, 111, .09);
+  }
+  #receivablesApp .ar-list > .ar-k3442-hierarchy[open] + :is(.ar-record, .ar-k3442-hierarchy) {
+    margin-top: 13px;
+  }
+  #receivablesApp .ar-k3442-hierarchy[open] > .ar-k343-project-records {
+    padding-left: 5px;
+    padding-right: 4px;
+    border-left-width: 3px;
+  }
+  #receivablesApp .ar-k3442-hierarchy[open] .ar-k344-month-records > .ar-record {
+    border-left-width: 2px;
+    margin: 5px 0;
+  }
+  #receivablesApp .ar-k3442-hierarchy[open] .ar-k344-month-records > .ar-record > .ar-record-summary {
+    min-height: 72px;
+    padding: 9px 7px;
+  }
+  #receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-identity > .ar-reference {
+    font-size: 13px;
+  }
+  #receivablesApp .ar-k3442-hierarchy .ar-k344-month-records > .ar-record .ar-open-amount > strong {
+    font-size: 15px;
+  }
+}

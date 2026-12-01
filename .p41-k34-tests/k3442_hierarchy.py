@@ -69,6 +69,16 @@ def check_hierarchy(page, report, device, output: Path):
       const count = KusheReceivableProjectGroups.enhance(fixture, models, {
         money: v => '$' + v.toLocaleString('en-US')
       });
+      // A distinct, independent next project must remain outside the expanded group.
+      const nextRecord = one('NEXT-UNRELATED', '2026-11-30', 14700, 14700);
+      nextRecord.querySelector('.ar-identity strong').textContent = '另一案場';
+      models.set(opts.prefix + 'NEXT-UNRELATED', {
+        billingDate: '2026-11-30',
+        customerName: '另一客戶',
+        projectName: '另一案場',
+        row: {customer: opts.prefix + 'OTHER-CUSTOMER', project: opts.prefix + 'OTHER-PROJECT',
+              date: '2026-11-30'}
+      });
       const grouped = KusheReceivableListK344.enhance(fixture, models);
       const wrapper = list.querySelector(':scope > .ar-k343-project-group');
       const info = wrapper?.querySelector(':scope > .ar-k3442-info');
@@ -89,7 +99,10 @@ def check_hierarchy(page, report, device, output: Path):
         groupMoney: [...(wrapper?.querySelectorAll(':scope > summary .ar-k343-project-amount strong') || [])]
           .map(x => x.textContent),
         preservedButtons: actual.every(x => x.querySelector('.k3442-original-button')),
-        strayControls: list.querySelectorAll('.ar-k344-mode-control').length
+        strayControls: list.querySelectorAll('.ar-k344-mode-control').length,
+        nextIsUnrelatedSibling: wrapper?.nextElementSibling === nextRecord &&
+          !wrapper.contains(nextRecord),
+        nextOriginalButton: !!nextRecord.querySelector('.k3442-original-button')
       };
       wrapper.open = true;
       return data;
@@ -107,6 +120,8 @@ def check_hierarchy(page, report, device, output: Path):
           and '獨立保存' in seeded['originalStoredText'], seeded)
     check('original document buttons remain bound, single instances',
           seeded['preservedButtons'] and seeded['strayControls'] == 0, seeded)
+    check('next separate project still follows outside the expanded project',
+          seeded['nextIsUnrelatedSibling'] and seeded['nextOriginalButton'], seeded)
 
     fixture = page.locator('#k3442-hierarchy-fixture')
     wrapper = fixture.locator('.ar-k3442-hierarchy')
@@ -130,6 +145,35 @@ def check_hierarchy(page, report, device, output: Path):
               color(g) !== color(c) && monthRect.left > groupRect.left &&
               cardRect.left > monthRect.left;
           }"""))
+    check('K34.4.3 expanded project has a clear left guide, bottom border and depth',
+          wrapper.evaluate(r"""(g) => {
+            const style=getComputedStyle(g);
+            return parseFloat(style.borderLeftWidth)>=3 &&
+              parseFloat(style.borderBottomWidth)>=3 &&
+              parseFloat(style.marginBottom)>=15 && style.boxShadow!=='none';
+          }"""))
+    check('K34.4.3 next unrelated project has visible spacing outside the group',
+          wrapper.evaluate(r"""(g) => {
+            const next=g.nextElementSibling;
+            if(!next || !next.matches('.ar-record')) return false;
+            const margin=parseFloat(getComputedStyle(next).marginTop);
+            const gap=next.getBoundingClientRect().top-g.getBoundingClientRect().bottom;
+            return margin>=13 && gap>=12 && !g.contains(next);
+          }"""))
+    check('K34.4.3 invoice source number is bold and compact within inset month card',
+          record.evaluate(r"""(r) => {
+            const ref=r.querySelector('.ar-identity > .ar-reference');
+            const control=r.querySelector(':scope > .ar-record-summary');
+            if (!ref || !control) return false;
+            const style=getComputedStyle(ref);
+            const box=getComputedStyle(r);
+            const summary=getComputedStyle(control);
+            const maxHeight=innerWidth<=620?76:60;
+            return parseInt(style.fontWeight,10)>=700 &&
+              parseFloat(box.borderLeftWidth)>=2 &&
+              parseFloat(summary.minHeight)<=maxHeight &&
+              r.closest('.ar-k344-month-block')!==null;
+          }"""))
     check('compact note hides full text until intentionally expanded',
           note_summary.is_visible() and not note_body.is_visible())
     note_summary.click()
@@ -143,6 +187,12 @@ def check_hierarchy(page, report, device, output: Path):
     button.click()
     check('original operation event is still attached to the same invoice',
           fixture.get_attribute('data-clicks') == '1')
+    next_card = fixture.locator('.ar-list > .ar-record').last
+    next_card.locator(':scope > summary').click()
+    next_card.locator('.k3442-original-button').click()
+    check('next project keeps its independent original action handler',
+          fixture.get_attribute('data-clicks') == '2')
+    next_card.locator(':scope > summary').click()
     check('responsive nested project and invoice stay inside the viewport',
           fixture.evaluate(r"""(root) => {
             const elements = [root.querySelector('.ar-k343-project-summary'),
@@ -158,4 +208,5 @@ def check_hierarchy(page, report, device, output: Path):
     record.locator(':scope > summary').click()
     header.scroll_into_view_if_needed()
     fixture.screenshot(path=output / (device + '-k3442-three-levels.png'))
+    fixture.screenshot(path=output / (device + '-k3443-group-boundary.png'))
     fixture.evaluate('(root)=>root.remove()')
