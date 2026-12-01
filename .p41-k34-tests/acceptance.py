@@ -15,6 +15,7 @@ from k30_fixture import ARS, HTML, GROUP_SETUP, PREFIX, allowance_input
 from k343_grouping import check_project_group
 from k344_view import check_view_modes
 from k3442_hierarchy import check_hierarchy
+from k3444_finance_ui import check_enterprise_finance
 
 
 def source_paths():
@@ -22,7 +23,8 @@ def source_paths():
     styles = re.findall(r'href="(assets/css/[^"?]+)', index)
     required = set(BASE_SCRIPTS) | {'assets/js/receivable-list.js', 'assets/js/receivable-detail-k342.js',
                                     'assets/js/receivable-project-groups-k343.js',
-                                    'assets/js/receivable-list-k344.js', 'assets/js/receivable-cheques.js',
+                                    'assets/js/receivable-list-k344.js', 'assets/js/receivable-finance-ui-k3444.js',
+                                    'assets/js/receivable-cheques.js',
                                     'assets/js/retention-claims.js'}
     scripts = [p for p in re.findall(r'src="(assets/js/[^"?]+)', index) if p in required]
     assert set(scripts) == required, 'missing required receivables script from index'
@@ -30,6 +32,7 @@ def source_paths():
     assert 'assets/css/receivable-project-groups-k343.css' in styles
     assert 'assets/css/receivable-list-k344.css' in styles
     assert 'assets/css/receivable-hierarchy-k3442.css' in styles
+    assert 'assets/css/receivable-finance-ui-k3444.css' in styles
     return styles, scripts
 
 
@@ -168,6 +171,7 @@ def ui_case(browser, server, report, device, styles, scripts):
         check_project_group(page, report, device, report.qa)
         check_view_modes(page, report, device, report.qa)
         check_hierarchy(page, report, device, report.qa)
+        check_enterprise_finance(page, report, device, report.qa)
         check('all reads and actions preserve business storage', finance.raw(page) == snapshot)
         check('isolated page has no errors or external requests', not report.data['pageErrors'] and not report.data['externalRequests'])
         report.case(device)
@@ -175,7 +179,7 @@ def ui_case(browser, server, report, device, styles, scripts):
 
 def run(args):
     report = finance.Report(args.output.resolve())
-    report.data.update(schema='k34-4-2-three-level-hierarchy', mode='candidate')
+    report.data.update(schema='k34-4-4-enterprise-receivables', mode='candidate')
     styles, scripts = source_paths()
     store = (ROOT / 'assets/js/erp-store.js').read_bytes()
     server = finance.Server(store, ROOT, extra=styles + scripts)
