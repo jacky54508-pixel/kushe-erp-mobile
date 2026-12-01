@@ -1,0 +1,144 @@
+name: K34.4.4 Pages Fix isolated workflow and artifact tests
+
+on:
+  push:
+    branches:
+      - codex/k34-4-4-pages-fix
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate workflow scope, preserve packaging and simulate artifact checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=1a83880c14d2c8fe8b60a05b7e2a63d53ab74aea
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --check "$base" HEAD
+          python -m pip install --quiet PyYAML==6.0.2
+          python - <<'PY'
+          import json, os, subprocess, tempfile
+          from pathlib import Path
+          import yaml
+
+          base = '1a83880c14d2c8fe8b60a05b7e2a63d53ab74aea'
+          approved = {
+              '.github/workflows/pages.yml',
+              '.github/workflows/k34-4-4-pages-fix-candidate.yml'
+          }
+          changed = set(subprocess.check_output(
+              ['git', 'diff', '--name-only', base, 'HEAD'], text=True
+          ).splitlines())
+          assert changed == approved, f'Unapproved changes: {changed ^ approved}'
+
+          original = yaml.load(subprocess.check_output(
+              ['git', 'show', base + ':.github/workflows/pages.yml'], text=True
+          ), Loader=yaml.BaseLoader)
+          candidate = yaml.load(Path('.github/workflows/pages.yml').read_text('utf-8'),
+                                Loader=yaml.BaseLoader)
+          validator = yaml.load(Path('.github/workflows/k34-4-4-pages-fix-candidate.yml')
+                                .read_text('utf-8'), Loader=yaml.BaseLoader)
+
+          # The candidate CI has no deployment powers or Pages environment.
+          assert validator['on']['push']['branches'] == ['codex/k34-4-4-pages-fix']
+          assert validator['permissions'] == {'contents': 'read'}
+          assert 'environment' not in validator['jobs']['validate']
+          assert all('deploy-pages' not in step.get('uses','') and
+                     'upload-pages-artifact' not in step.get('uses','')
+                     for step in validator['jobs']['validate']['steps'])
+          assert candidate['name'] == original['name']
+          assert candidate['on'] == original['on']
+          assert candidate['permissions'] == original['permissions']
+          assert candidate['concurrency'] == original['concurrency']
+          assert set(candidate['jobs']) == {'build', 'deploy'}
+
+          build, deploy = candidate['jobs']['build'], candidate['jobs']['deploy']
+          old_job = original['jobs']['deploy']
+          assert build['if'] == deploy['if']
+          assert "refs/heads/main" in build['if'] and "refs/heads/beta" in build['if']
+          assert 'codex/' not in build['if']
+          assert deploy['needs'] == 'build'
+          assert build['steps'] == old_job['steps'][:-1], (
+              'Original main+beta checkouts, exact site hash verification, '
+              'and official Pages packaging must remain unchanged')
+          assert deploy['steps'][-1] == old_job['steps'][-1], (
+              'Original official deploy-pages@v4 invocation must stay')
+          assert build['outputs']['artifact_id'] == (
+              '\${{ steps.pages_artifact.outputs.artifact_id }}')
+          assert build['env']['PAGES_ARTIFACT_NAME'] == deploy['env']['PAGES_ARTIFACT_NAME']
+          assert build['env']['PAGES_ARTIFACT_NAME'] == (
+              'github-pages-\${{ github.run_id }}-\${{ github.run_attempt }}')
+          assert deploy['environment'] == old_job['environment']
+          assert build['steps'][-1]['uses'] == 'actions/upload-pages-artifact@v4'
+          assert deploy['steps'][-1]['uses'] == 'actions/deploy-pages@v4'
+          guard = deploy['steps'][0]
+          assert guard['env']['EXPECTED_ARTIFACT_ID'] == (
+              '\${{ needs.build.outputs.artifact_id }}')
+          assert guard['env']['GH_TOKEN'] == '\${{ github.token }}'
+          assert 'gh api ' in guard['run'] and 'jq -r' in guard['run']
+          assert 'expected_id' in guard['run'] and '.workflow_run.head_sha' in guard['run']
+          assert 'exit 1' in guard['run'] and 'sleep 10' in guard['run']
+
+          for step in build['steps'] + deploy['steps']:
+              if 'run' in step:
+                  subprocess.run(['bash', '-n'], input=step['run'], text=True,
+                                 check=True)
+
+          # Execute the exact candidate guard with fake gh + sleep, not GitHub API.
+          with tempfile.TemporaryDirectory() as work:
+              root = Path(work)
+              gh = root / 'gh'
+              gh.write_text('#!/usr/bin/env bash\ncat "$FAKE_ARTIFACT_LIST"\n')
+              gh.chmod(0o755)
+              sleep = root / 'sleep'
+              sleep.write_text('#!/usr/bin/env bash\nexit 0\n')
+              sleep.chmod(0o755)
+              fixture = root / 'artifacts.json'
+              env = dict(os.environ,
+                  PATH=str(root) + os.pathsep + os.environ['PATH'],
+                  FAKE_ARTIFACT_LIST=str(fixture),
+                  PAGES_ARTIFACT_NAME='github-pages-101-1',
+                  EXPECTED_ARTIFACT_ID='2345',
+                  GITHUB_SHA=base, GITHUB_RUN_ID='101',
+                  GITHUB_REPOSITORY='jacky54508-pixel/kushe-erp-mobile',
+                  GH_TOKEN='mock-only'
+              )
+              valid = {
+                  'id':2345,'name':'github-pages-101-1',
+                  'expired':False,'size_in_bytes':1200,
+                  'workflow_run':{'id':101,'head_sha':base}
+              }
+              cases = {
+                  'correct':([valid],True),
+                  'missing':([],False),
+                  'wrong_artifact_id':([dict(valid,id=2344)],False),
+                  'previous_attempt':([dict(valid,name='github-pages-101-0')],False),
+                  'wrong_commit':([dict(valid,workflow_run={'id':101,'head_sha':'wrong'})],False),
+                  'expired':([dict(valid,expired=True)],False),
+                  'empty_artifact':([dict(valid,size_in_bytes=0)],False)
+              }
+              for name,(artifacts,should_pass) in cases.items():
+                  fixture.write_text(json.dumps({'artifacts':artifacts}),encoding='utf-8')
+                  result = subprocess.run(['bash','-c',guard['run']],
+                      env=env,text=True,capture_output=True,timeout=15)
+                  assert (result.returncode==0)==should_pass, (
+                      f'Unexpected guard behavior {name}: {result.returncode} '
+                      f'{result.stdout[-250:]} {result.stderr[-250:]}')
+              env['EXPECTED_ARTIFACT_ID']='invalid'
+              fixture.write_text(json.dumps({'artifacts':[valid]}),encoding='utf-8')
+              result = subprocess.run(['bash','-c',guard['run']],
+                      env=env,text=True,capture_output=True,timeout=15)
+              assert result.returncode != 0, 'Non-numeric artifact IDs must fail closed'
+          print('PASS: exact workflow scope, preserved main+beta packaging, '
+                'official deploy action, candidate deploy prevention, '
+                'and 8 mocked artifact-readiness scenarios.')
+          PY
