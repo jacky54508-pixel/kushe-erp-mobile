@@ -95,7 +95,10 @@ def check_width(browser, server, report, width, styles, scripts, body, baseline_
         page = ui.seed_and_install(context, server, report, name, styles, scripts, body)
         nav_device = 'mobile' if page.locator('#mobileMenuButton').is_visible() else 'desktop'
         ui.navigate(page, nav_device, 'receivables')
-        page.locator('[data-receivable-view="all"]:visible').first.click()
+        if mobile:
+            page.locator('.mobile-filter-views:visible').get_by_role('button', name='全部', exact=True).click()
+        else:
+            page.locator('[data-receivable-view="all"]:visible').first.click()
         records = {label: open_record(page, arid) for label, arid in RECORDS.items()}
         if not mobile:
             for record in records.values():
