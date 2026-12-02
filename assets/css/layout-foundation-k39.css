@@ -48,6 +48,23 @@
     vertical-align: middle;
   }
 
+  /* A financial amount is a single value, including its currency and commas.
+   * Let the available card width choose the column count before text can split.
+   * This also covers the original two-column billing override on small phones.
+   */
+  #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
+    .unbilled-summary, .material-usage-kpis, .bank-month-summary,
+    .bank-reconciliation-summary) {
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  }
+  #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
+    .unbilled-summary, .material-usage-kpis, .bank-month-summary,
+    .bank-reconciliation-summary) strong {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
   /* Shared filter rhythm: the existing grids continue to decide column count.
    * Align controls at the bottom even when a field label wraps onto two lines.
    */
@@ -67,10 +84,25 @@
   #appShell .app-view.commissions-view :is(.commission-filter-grid, .project-filter-grid,
     .quotation-filter-grid, .billing-filter-grid, .receivable-filter-grid,
     .payable-filter-grid, .employee-filter-grid, .invoice-filter-grid,
-    .unbilled-filter-grid, .material-usage-filters, .bank-reconciliation-filters) label > span {
+    .unbilled-filter-grid, .material-usage-filters, .bank-reconciliation-filters) label > span,
+  #appShell .app-view.commissions-view .commission-filters > label > span {
     font-size: var(--k39-font-size-body);
     line-height: 1.5;
     letter-spacing: normal;
+  }
+
+  /* Supporting notes must not distribute extra height above a neighboring
+   * input: label, control and note retain the same top-to-bottom rhythm.
+   */
+  #appShell .app-view.commissions-view :is(.project-form-grid, .project-setting-grid,
+    .quotation-form-grid, .quotation-note-grid, .employee-form-grid,
+    .receipt-form-grid, .settings-form-grid) > label,
+  body :is(.erp-detail-card, .commission-drawer, .receipt-card)
+    :is(.project-form-grid, .project-setting-grid, .quotation-form-grid,
+    .quotation-note-grid, .employee-form-grid, .receipt-form-grid) > label {
+    min-width: 0;
+    align-content: start;
+    gap: var(--k39-field-gap);
   }
 
   /* One-line fields and their neighboring actions have a common height.
@@ -85,7 +117,8 @@
   body :is(.erp-detail-card, .commission-drawer, .receipt-card)
     :is(.project-form-grid, .project-setting-grid, .quotation-form-grid,
     .quotation-note-grid, .employee-form-grid, .receipt-form-grid)
-    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]), select) {
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]), select),
+  #appShell #materialsApp #materialQuery {
     height: var(--k39-control-size);
     min-height: var(--k39-control-size);
     max-width: 100%;
@@ -127,7 +160,8 @@
   body :is(.erp-detail-card, .commission-drawer, .receipt-card)
     :is(.project-form-grid, .project-setting-grid, .quotation-form-grid,
     .quotation-note-grid, .employee-form-grid, .receipt-form-grid)
-    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]), select, textarea) {
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]), select, textarea),
+  #appShell #materialsApp #materialQuery {
     font-size: var(--k39-font-size-primary);
   }
 }

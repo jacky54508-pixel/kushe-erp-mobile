@@ -18,6 +18,8 @@ production release. Main and Beta require their existing publication workflow.
   horizontal scroll containers for tables that genuinely need them.
 - A normal single-line input/control is 40px, increasing to 44px at narrow
   widths. Multi-line content grows naturally; no clipping or text replacement.
+- Financial summary cards choose their column count from available space so
+  amounts remain on one line. Labels and explanatory text can still wrap.
 - Existing PDF/print rules and every application JavaScript file remain exact.
 
 ## Files
@@ -35,6 +37,10 @@ the exact index delta and the additions allowlist. `audit_layout.py` runs the
 actual ERP modules against the existing synthetic Store fixture in new browser
 contexts; all requests outside its owned loopback fixture are blocked. It saves
 baseline/candidate screenshots, geometry, typography and raw storage evidence.
+The `--edges` cases use synthetic long names and ten-digit amounts in real
+source records, and exercise the material filters at intermediate widths.
+Money text ranges must remain on one line; viewport and genuine clipping
+ancestors are checked with fixed-position containing blocks respected.
 The original K35/K36 interface and K34 accounting regressions remain unchanged.
 
 No production login, Supabase access, cloud upload/restore, real backup, customer

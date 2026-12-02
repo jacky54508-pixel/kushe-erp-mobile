@@ -77,4 +77,11 @@ def extend_fixture(state, boundary=False):
     state['materials'][-1]['name']='合成超長材料名稱－大型公共工程表面保護與修繕專用材料ABCDEFGHIJKLMNOPQRSTUVWXYZ'
     state['materials'][-1]['model']='合成規格 48mm × 999m／特殊長規格代碼ABCDEFGHIJKLMN0123456789'
     state['employees'][-1]['name']='合成王師傅（中央公共工程機動支援施工組）'
+    state['materialUsages'].append({'id':'SYN-K39-MATERIAL-USAGE','date':'2026-10-17',
+        'employee':state['employees'][-1]['id'],'employeeName':state['employees'][-1]['name'],
+        'project':'SYN-K39-LONG-PROJECT','projectName':LONG_PROJECT,
+        'material':state['materials'][-1]['id'],'materialName':state['materials'][-1]['name'],
+        'vendor':'SYN-K35-VENDOR','vendorName':'合成建材供應商','unit':'箱',
+        'quantity':2,'unitPrice':600,'amount':1200,
+        'note':'合成補料長備註：公共設施修繕與保護工程，用於窄螢幕版面驗收。'})
     return state

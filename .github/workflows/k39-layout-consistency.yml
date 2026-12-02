@@ -61,7 +61,7 @@ jobs:
           git archive 9507478842b2ca94887212c4b694812072c7b64c | tar -x -C "$RUNNER_TEMP/k39-baseline-source"
       - name: Record original desktop and mobile layout problems
         continue-on-error: true
-        run: python .k39-layout-check/audit_layout.py --source "$RUNNER_TEMP/k39-baseline-source" --mode baseline --widths 1440,390 --details --output "$RUNNER_TEMP/k39-baseline"
+        run: python .k39-layout-check/audit_layout.py --source "$RUNNER_TEMP/k39-baseline-source" --mode baseline --widths 1440,390 --details --edges --output "$RUNNER_TEMP/k39-baseline"
       - name: Require a completed baseline record without hiding baseline findings
         run: |
           python - <<'PY'
@@ -103,7 +103,7 @@ jobs:
           python -m playwright install --with-deps chromium
           sudo apt-get install -y fonts-noto-cjk
       - name: Inspect all real modules and cancel-only dialogs at this width
-        run: python .k39-layout-check/audit_layout.py --widths "${{ matrix.width }}" --details --output "$RUNNER_TEMP/k39-layout-${{ matrix.width }}"
+        run: python .k39-layout-check/audit_layout.py --widths "${{ matrix.width }}" --details --edges --output "$RUNNER_TEMP/k39-layout-${{ matrix.width }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

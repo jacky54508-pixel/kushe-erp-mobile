@@ -95,8 +95,10 @@
      badge therefore starts in the same place when retention is also pending. */
   #appShell #receivablesApp .ar-list :is(.ar-status, .ar-k343-project-status) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(26px, max-content) minmax(24px, max-content);
     align-content: center;
+    justify-content: start;
     align-items: start;
     justify-items: start;
     justify-self: stretch;
@@ -122,6 +124,44 @@
     height: auto !important;
     min-height: var(--k39-control-size, 40px) !important;
     font-size: var(--k39-font-size-body, .875rem) !important;
+    line-height: 1.5;
+  }
+  /* Use the actual nested panel width, not the viewport, for monetary cards.
+     Narrow records become one column before a formatted amount needs wrapping. */
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k342-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-value dd {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  #appShell #receivablesApp .ar-k342-ledger .receipt-detail-table:not(.receivable-detail-summary) :is(th, td) {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp :is(.retention-status-badge, .receipt-empty-state,
+    .ar-k342-ledger > p),
+  #appShell #quotationsApp .quotation-pricing-badge,
+  #appShell #invoicesApp .payable-fee-hint {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell :is(#billingsApp, #invoicesApp) .commission-link,
+  #appShell #receivablesApp .ar-k342-ledger .commission-link {
+    height: auto;
+    min-height: var(--k39-control-size, 40px);
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  body .erp-detail-card .billing-desktop-detail .commission-table :is(th, td),
+  body .erp-detail-card:has(.billing-desktop-detail) .billing-detail-summary b {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  body .erp-detail-card:has(.billing-desktop-detail) :is(.invoice-status-badge,
+    .billing-detail-summary > span) {
+    font-size: var(--k39-font-size-meta, .8125rem);
     line-height: 1.5;
   }
 
@@ -275,6 +315,19 @@
     font-size: var(--k39-font-size-meta, .8125rem);
     line-height: 1.5;
   }
+  #appShell #banksApp :is(.bank-month-picker > span, .bank-month-caption,
+    .bank-current-balance-context > span, .bank-reconciliation-heading p,
+    .bank-reconciliation-empty-success > span, .bank-reconciliation-normal-section > summary small) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell #banksApp :is(.bank-month-button, .bank-month-today,
+    .bank-reconciliation-quick button, .bank-reconciliation-breakdown-details > summary) {
+    height: auto;
+    min-height: var(--k39-control-size, 40px);
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
 }
 
 @media screen and (max-width: 820px) {
@@ -286,6 +339,30 @@
   #appShell :is(#quotationsApp, #billingsApp, #invoicesApp) :is(.mobile-record-card__amount,
     .mobile-billing-amount) > :is(small, span) {
     font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell :is(#quotationsApp, #invoicesApp) :is(.mobile-record-card__title > span,
+    .mobile-meta-row > span, .mobile-status-badge),
+  #appShell #receivablesApp .ar-mobile :is(.mobile-meta-row > span,
+    .mobile-detail-item__top, .mobile-detail-item__meta),
+  #appShell #billingsApp .mobile-meta-row small,
+  body .erp-detail-card .mobile-billing-detail :is(.mobile-meta-row small, .mobile-detail-card > span) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell :is(#quotationsApp, #invoicesApp) .mobile-meta-row > strong,
+  #appShell #receivablesApp .ar-mobile .mobile-meta-row > strong,
+  #appShell #billingsApp .mobile-meta-row b,
+  body .erp-detail-card .mobile-billing-detail .mobile-meta-row b {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell :is(#quotationsApp, #invoicesApp) :is(.mobile-action-primary > button,
+    .mobile-action-more > summary),
+  #appShell #receivablesApp .ar-mobile :is(.mobile-secondary-action, .mobile-danger-action) {
+    height: auto;
+    min-height: var(--k39-control-size, 44px);
+    font-size: var(--k39-font-size-body, .875rem);
     line-height: 1.5;
   }
   #appShell #payablesApp :is(.payable-account-quantity, .payable-account-unit-price,

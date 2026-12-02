@@ -35,14 +35,33 @@ MEASURE = r'''view => {
   const style=e=>{const s=getComputedStyle(e);return {fontSize:s.fontSize,lineHeight:s.lineHeight,fontWeight:s.fontWeight,letterSpacing:s.letterSpacing,fontVariantNumeric:s.fontVariantNumeric,textAlign:s.textAlign,overflowX:s.overflowX,whiteSpace:s.whiteSpace};};
   const scrolls=[...view.querySelectorAll('*')].filter(e=>visible(e)&&/^(auto|scroll)$/.test(getComputedStyle(e).overflowX));
   const withinScroller=e=>scrolls.some(w=>w!==e&&w.contains(e)&&w.scrollWidth>w.clientWidth+1);
+  const fixedContainingBlock=e=>{
+    for(let p=e.parentElement;p;p=p.parentElement){
+      const s=getComputedStyle(p);
+      if(s.transform!=='none'||s.perspective!=='none'||s.filter!=='none'||
+         (s.backdropFilter&&s.backdropFilter!=='none')||/(layout|paint|strict|content)/.test(s.contain)||
+         /(?:^|,|\s)(transform|perspective|filter)(?:,|\s|$)/.test(s.willChange)||s.contentVisibility==='auto')return p;
+    }
+    return null;
+  };
   const clipping=e=>{
     let left=0,right=innerWidth,scrollAncestor=false;
-    for(let p=e.parentElement;p;p=p.parentElement){
+    // Fixed descendants escape ordinary overflow ancestors up to their actual
+    // fixed-position containing block (or the viewport). Internal drawer/form
+    // scroll/clip ancestors below that boundary must still be measured.
+    let p=getComputedStyle(e).position==='fixed'?fixedContainingBlock(e):e.parentElement;
+    const fixedEscapes=[];
+    while(p){
       const s=getComputedStyle(p),r=p.getBoundingClientRect();
       if(/^(auto|scroll)$/.test(s.overflowX)&&p.scrollWidth>p.clientWidth+1)scrollAncestor=true;
       if(/^(hidden|clip|auto|scroll)$/.test(s.overflowX)){left=Math.max(left,r.left+p.clientLeft);right=Math.min(right,r.left+p.clientLeft+p.clientWidth);}
+      if(s.position==='fixed'){
+        const containingBlock=fixedContainingBlock(p);
+        fixedEscapes.push({id:p.id,classes:p.className,containingBlock:containingBlock?{id:containingBlock.id,classes:containingBlock.className}:null});
+        p=containingBlock;
+      }else p=p.parentElement;
     }
-    const r=e.getBoundingClientRect();return {left,right,scrollAncestor,outside:r.left<left-1||r.right>right+1};
+    const r=e.getBoundingClientRect();return {left,right,scrollAncestor,fixedEscapes,outside:r.left<left-1||r.right>right+1};
   };
   const elements=[...view.querySelectorAll('button,input:not([type=hidden]),select,textarea,summary,h1,h2,h3,.commission-panel,.panel,.kpi-card,.ar-k342-metric,.receipt-history-scroll,.receivable-detail-summary tr')].filter(visible);
   const clipped=elements.filter(e=>{const c=clipping(e);return c.outside&&!c.scrollAncestor;}).map(e=>({...describe(e),clip:clipping(e)}));
@@ -53,7 +72,36 @@ MEASURE = r'''view => {
   const internalScrollers=scrolls.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>({tag:e.tagName,classes:e.className,rect:box(e),clientWidth:e.clientWidth,scrollWidth:e.scrollWidth}));
   const leaves=[...view.querySelectorAll('th,td,p,label,span,small,button,a,dt,dd')].filter(visible).filter(e=>e.children.length===0&&e.textContent.trim());
   const smallText=leaves.filter(e=>parseFloat(getComputedStyle(e).fontSize)<12).map(e=>({...describe(e),style:style(e)}));
-  return {viewport:innerWidth,documentWidth:document.documentElement.scrollWidth,view:box(view),clipped,controls,headers,labels,numbers,internalScrollers,smallText,
+  const reallyExposed=e=>{
+    if(!visible(e))return false;
+    for(let p=e.parentElement;p;p=p.parentElement){
+      if(p.tagName==='DETAILS'&&!p.open&&!p.querySelector(':scope > summary')?.contains(e))return false;
+    }
+    return true;
+  };
+  // These are existing semantic financial-value hooks, never positional table
+  // columns. A currency value must remain one readable number; its caption may
+  // wrap freely. Range rects distinguish wrapping from a correctly tall box.
+  const moneySelector='.kpi-value,[data-kpi] > strong,.commission-kpis > article > strong,'+
+    '.material-usage-kpis > article > strong,.ar-k342-metric > dd,.ar-money > strong,'+
+    '.ar-k343-project-amount > strong,.payable-vendor-due > strong,.bank-current-balance-amount';
+  const moneyValues=[...view.querySelectorAll(moneySelector)].filter(reallyExposed)
+    .filter(e=>/^\s*[-+−]?\$\s*[\d,]+(?:\.\d+)?\s*$/.test(e.textContent)).map(e=>{
+      const range=document.createRange();range.selectNodeContents(e);
+      const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0),lines=[];
+      for(const r of rects){if(!lines.some(top=>Math.abs(top-r.top)<1))lines.push(r.top);}
+      const r=e.getBoundingClientRect();
+      return {...describe(e),style:style(e),lineCount:lines.length,textRects:rects.map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom})),
+        clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,
+        fits:lines.length===1&&(e.clientWidth===0||e.scrollWidth<=e.clientWidth+1)&&
+          rects.every(x=>x.left>=r.left-1&&x.right<=r.right+1)};
+    });
+  const fixedBoundaryWitnesses=elements.filter(e=>clipping(e).fixedEscapes.length).slice(0,12).map(e=>{
+    const r=e.getBoundingClientRect(),x=Math.max(0,Math.min(innerWidth-1,r.left+Math.min(5,r.width/2))),y=r.top+Math.min(5,r.height/2);
+    const hit=y>=0&&y<innerHeight?document.elementFromPoint(x,y):null;
+    return {...describe(e),clip:clipping(e),hitTest:{x,y,visibleAtSample:!!hit&&(hit===e||e.contains(hit)),hitTag:hit?.tagName,hitClasses:hit?.className}};
+  });
+  return {viewport:innerWidth,documentWidth:document.documentElement.scrollWidth,view:box(view),clipped,controls,headers,labels,numbers,internalScrollers,smallText,fixedBoundaryWitnesses,moneyValues,
     syntheticTextCount:(view.innerText.match(/合成|SYN-/g)||[]).length,visibleTextLength:view.innerText.trim().length,
     visibleRows:[...view.querySelectorAll('tbody tr')].filter(visible).length,
     visibleCards:[...view.querySelectorAll('.kpi-card,[data-ar-record],.unbilled-card,.material-card,.payroll-row,.payable-vendor-group')].filter(visible).length};
@@ -113,6 +161,10 @@ def inspect_node(page, report, label, node, width, candidate):
     report.check(label+' fits horizontal viewport and clipping ancestors',
                  measured['view']['left']>=-1 and measured['view']['right']<=width+1 and not measured['clipped'],
                  {'view':measured['view'],'clipped':measured['clipped'],'internalHorizontalScrollers':measured['internalScrollers']})
+    if measured['moneyValues']:
+        report.check(label+' semantic currency values remain single-line and uncut',
+                     all(value['fits'] for value in measured['moneyValues']),
+                     [value for value in measured['moneyValues'] if not value['fits']])
     # These are the shared form grids changed by K39. Small metadata/icons and
     # dense spreadsheet fields have separate inventory, not a false blanket gate.
     fields=node.evaluate(r'''root=>[...root.querySelectorAll(':is(.project-form-grid,.project-setting-grid,.quotation-form-grid,.employee-form-grid,.receipt-form-grid) :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]),select)')].filter(e=>e.getClientRects().length>0).map(e=>({id:e.id,name:e.name,fontSize:parseFloat(getComputedStyle(e).fontSize),height:e.getBoundingClientRect().height}))''')
@@ -257,11 +309,11 @@ def ar_details(page,report,width,label,candidate,boundary=False):
             inspect_dialog(page,report,width,label+'-receipt-editor','#receiptEditorForm',candidate)
 
 
-def daily_details(page,report,width,label,candidate):
+def daily_details(page,report,width,label,candidate,boundary=False):
     page.locator('#addCommission:visible').click()
     form=page.locator('#dailyWorkForm')
     form.wait_for(state='visible')
-    employee=form.locator('input[name="dailyEmployees"]').first
+    employee=form.locator('input[name="dailyEmployees"]'+('[value="SYN-K30-EMPLOYEE"]' if boundary else '')).first
     if not employee.is_checked():
         employee.check()
     details=form.locator('.daily-pay-details')
@@ -317,6 +369,102 @@ def module_details(page,report,width,name,module,view,candidate):
         dialog.wait_for(state='hidden')
 
 
+def material_filter_check(page,report,width,label,candidate):
+    filters=page.locator('#materialsApp .material-usage-filters')
+    filters.scroll_into_view_if_needed()
+    data=inspect_node(page,report,label,filters,width,candidate)
+    expected=['materialUsageMonth','materialUsageEmployee','materialUsageProject',
+              'materialUsageMaterial','materialUsageQuery','materialUsageClear']
+    controls=[next((item for item in data['controls'] if item['id']==id),None) for id in expected]
+    report.check(label+' all six original material filters are present',all(controls),controls)
+    for id in expected:
+        control=page.locator('#'+id+':visible')
+        control.click(trial=True)
+    report.check(label+' all original material filters are reachable',True)
+    if candidate and width in (1200,1101):
+        positions=[item['rect']['bottom'] for item in controls if item]
+        rows=[]
+        for bottom in sorted(positions):
+            if not rows or abs(bottom-rows[-1][0])>2:
+                rows.append([bottom])
+            else:
+                rows[-1].append(bottom)
+        report.check(label+' filter controls form two aligned rows',
+                     len(rows)==2 and all(len(row)==3 for row in rows),positions)
+
+
+def boundary_text_check(page,report,label,record):
+    result=record.evaluate(r'''root=>{
+      const selectors=[':scope > summary .ar-identity > strong',':scope > summary .ar-reference',
+        '.ar-k342-hero-identity h3','.ar-k342-metric dd'];
+      const entries=selectors.flatMap(selector=>[...root.querySelectorAll(selector)]).filter(e=>e.getClientRects().length>0).map(e=>{
+        const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {tag:e.tagName,classes:e.className,text:e.textContent,
+          clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,left:r.left,right:r.right,fontSize:s.fontSize,
+          overflowWrap:s.overflowWrap,whiteSpace:s.whiteSpace,
+          fits:(e.clientWidth===0||e.scrollWidth<=e.clientWidth+1)&&r.left>=-1&&r.right<=innerWidth+1};
+      });return {entries};
+    }''')
+    report.check(label+' long identity and large money remain within their text boxes',
+                 len(result['entries'])>=5 and all(r['fits'] for r in result['entries']),result)
+
+
+def run_boundaries(ui,browser,server,report,width,styles,scripts,body,args,original_fixture):
+    """Small additional scenes; they do not inflate the 15-module coverage count."""
+    ui.build_fixture=lambda base:extend_fixture(original_fixture(base),boundary=True)
+    name='boundary-'+str(width)
+    try:
+        with browser.new_context(viewport={'width':width,'height':900 if width>768 else 844},
+                                 is_mobile=width<=768,has_touch=width<=768,
+                                 timezone_id='Asia/Taipei',locale='zh-TW',service_workers='block') as context:
+            page=ui.seed_and_install(context,server,report,name,styles,scripts,body)
+            before=snapshot(ui,page)
+            dump(report.output/(name+'-storage-before.json'),before)
+            cases=[]
+            modules=('materials',) if width in (1200,1101) else ('projects','materials','receivables','commissions')
+            for module in modules:
+                case={'name':name+'-'+module,'width':width,'module':module,'complete':False}
+                print('RUN',case['name'],flush=True)
+                try:
+                    ui.navigate(page,'mobile' if page.locator('#mobileMenuButton').is_visible() else 'desktop',module)
+                    if module=='projects':
+                        button=page.locator('[data-project-detail="SYN-K39-LONG-PROJECT"]:visible').first
+                        button.click()
+                        heading=page.locator('#projectsApp .project-detail-head')
+                        heading.wait_for(state='visible')
+                        report.check(name+' actual project detail contains the synthetic long name',LONG_PROJECT in heading.inner_text())
+                        inspect_node(page,report,case['name'],page.locator('#projectsView'),width,args.mode=='candidate')
+                    elif module=='materials':
+                        material_filter_check(page,report,width,case['name']+'-filters',args.mode=='candidate')
+                        ledger=page.locator('#materialsApp .material-usage-ledger')
+                        report.check(name+' material ledger contains real synthetic usage',
+                                     '合成補料長備註' in ledger.inner_text(),ledger.inner_text()[:300])
+                        inspect_node(page,report,case['name']+'-usage',ledger,width,args.mode=='candidate')
+                    elif module=='receivables':
+                        ar_details(page,report,width,case['name'],args.mode=='candidate',boundary=True)
+                        record=page.locator('[data-ar-record="ar:'+LARGE_AR+'"]')
+                        boundary_text_check(page,report,case['name'],record)
+                    elif module=='commissions':
+                        daily_details(page,report,width,case['name'],args.mode=='candidate',boundary=True)
+                    report.check(case['name']+' preserves all storage and public data',snapshot(ui,page)==before)
+                    case['complete']=True
+                except Exception as error:
+                    report.check(case['name']+' completes',False,str(error))
+                    case['error']=str(error)
+                    page.screenshot(path=report.qa/(case['name']+'-failure.png'))
+                    close=page.locator('[data-close-detail]:visible,[data-close-employee]:visible,.quotation-close:visible,[data-cancel]:visible').first
+                    if close.count():
+                        close.click()
+                cases.append(case)
+                report.flush()
+            after=snapshot(ui,page)
+            dump(report.output/(name+'-storage-after.json'),after)
+            report.data.setdefault('storageEvidence',{})[name]={'before':digest(before),'after':digest(after),'equal':before==after}
+            report.check(name+' all boundary interactions preserve storage',before==after)
+            report.data.setdefault('supplementalCases',[]).extend(cases)
+    finally:
+        ui.build_fixture=lambda base:extend_fixture(original_fixture(base))
+
+
 def run_width(ui, browser, server, report, width, styles, scripts, body, args):
     name=('mobile-' if width<=768 else 'desktop-')+str(width)
     with browser.new_context(viewport={'width':width,'height':900 if width>768 else 844},
@@ -351,6 +499,10 @@ def run_width(ui, browser, server, report, width, styles, scripts, body, args):
                 dump(report.output/case['measurementFile'],measured)
                 report.check(label+' viewport and ancestor clipping',measured['documentWidth']<=width+1 and not measured['clipped'],
                              {'documentWidth':measured['documentWidth'],'clipped':measured['clipped'],'internalHorizontalScrollerCount':len(measured['internalScrollers'])})
+                if measured['moneyValues']:
+                    report.check(label+' semantic currency values remain single-line and uncut',
+                                 all(value['fits'] for value in measured['moneyValues']),
+                                 [value for value in measured['moneyValues'] if not value['fits']])
                 image=name+'-'+module+'.png'
                 page.screenshot(path=report.qa/image,full_page=False)
                 case['screenshot']='screenshots/'+image
@@ -383,6 +535,7 @@ def main():
     parser.add_argument('--widths',default='1440,1024,768,390,320')
     parser.add_argument('--browser-executable',default=None)
     parser.add_argument('--details',action='store_true')
+    parser.add_argument('--edges',action='store_true',help='Add long-name/large-amount scenes and material 1200/1101px breakpoint probes.')
     args=parser.parse_args()
     args.source=args.source.resolve()
     sys.dont_write_bytecode=True
@@ -409,11 +562,20 @@ def main():
             report.data['browserVersion']=browser.version
             for width in report.data['widths']:
                 run_width(ui,browser,server,report,width,styles,scripts,body,args)
+                if args.edges:
+                    run_boundaries(ui,browser,server,report,width,styles,scripts,body,args,original_fixture)
+            if args.edges and 1440 in report.data['widths']:
+                for width in (1200,1101):
+                    run_boundaries(ui,browser,server,report,width,styles,scripts,body,args,original_fixture)
             browser.close()
         report.check('No non-loopback requests attempted',not report.data['externalRequests'],report.data['externalRequests'])
         report.check('No browser page errors',not report.data['pageErrors'],report.data['pageErrors'])
         report.check('Every declared real-module case completed',
                      len(report.data['cases'])==15*len(report.data['widths']) and all(c['complete'] for c in report.data['cases']))
+        if args.edges:
+            expected=4*len(report.data['widths'])+(2 if 1440 in report.data['widths'] else 0)
+            report.check('Every declared supplemental boundary case completed',
+                         len(report.data.get('supplementalCases',[]))==expected and all(c['complete'] for c in report.data['supplementalCases']))
     except Exception as error:
         report.check('Audit runtime completes',False,str(error))
         report.data['exception']=traceback.format_exc()
