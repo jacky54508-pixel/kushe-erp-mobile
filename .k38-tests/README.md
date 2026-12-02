@@ -20,6 +20,8 @@
 - `finance_safety.py`：真 Store、IndexedDB、備份、交易紀錄與重載下的來源保護及發票辨識。
 - `device_mode.py`：真設定介面、Store 與 CloudSync；合成傳輸驗證模式成功／拒絕、未完成儲存、跨工作階段與後續寫入。
 - `security_modules.js`：真模組的 CSV 匯出、解析及延遲員工回應情境。
+- `recovery_acceptance.py`：保留 K24 全部原斷言；只在一般 writer rollback 的合成 fixture 明確設定信任裝置，其餘 27 案例及原缺陷基準不變。沒有信任紀錄的拒絕保護另由新 device 驗收確認。
+- `legacy_permission_acceptance.py`：保留 P35／P36 原斷言；只為 P35 正常提交的合成 fixture 補上明確裝置信任，九個拒絕情境及 P36 權限測試不調整。額外透過原 P35 介面確認未信任裝置拒絕提交，記憶體及持久資料均不變。
 - `run_acceptance.py`：既有應收、折讓、同步、施工抽成、已結薪資月份、15 模組、案場歷程、受控復原與現行 K32 PDF 驗收；原始測試不修改。
 
 所有資料為合成資料。瀏覽器只允許自有 loopback 資源；雲端請求使用受控測試傳輸。完整結果與失敗證據均由 CI 保存。

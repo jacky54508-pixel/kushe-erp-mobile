@@ -42,7 +42,7 @@ def main():
             test('cloud-contract', '.p41-k30-tests/cloud_allowance_contract.cjs', node=True, outfile=True),
             test('editor-contract', '.p41-k30-tests/sync_editor_contract.cjs', '--mode', 'candidate', node=True, outfile=True),
             test('editor-browser', '.p41-k29-tests/sync_browser.py', '--mode', 'candidate'),
-            ('permission-recovery', [py, '.p41-k35-tests/legacy_regression.py']),
+            test('permission-recovery', '.k38-tests/legacy_permission_acceptance.py'),
         ],
         'commission': [
             test('k37-agreed-rates', '.p41-k37-tests/browser_store.py', '--baseline-store', str(out / 'baseline-k36-store.js')),
@@ -57,7 +57,7 @@ def main():
         ],
         'documents': [test(name, '.p41-k32-tests/acceptance_successor.py', '--suite', name)
                       for name in ('adjusted', 'dense', 'quotations', 'assets')],
-        'recovery': [test('recovery-retry', '.p41-k24-tests/k24_browser_recovery.py',
+        'recovery': [test('recovery-retry', '.k38-tests/recovery_acceptance.py',
                          '--baseline-store', str(out / 'baseline-k23-store.js'),
                          '--candidate-store', 'assets/js/erp-store.js',
                          '--candidate-sha256', hashlib.sha256((ROOT / 'assets/js/erp-store.js').read_bytes()).hexdigest(),

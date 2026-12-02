@@ -268,14 +268,18 @@ def fresh_controls(browser, server, report, temporary=False):
         context.close()
 
 
-def stale_trust_control(browser, server, report):
-    name = 'stale-page-cannot-write-after-other-tab-revokes-trust'
+def stale_trust_control(browser, server, report, missing=False):
+    name = 'page-without-device-trust-cannot-write-durably' if missing else 'stale-page-cannot-write-after-other-tab-revokes-trust'
     context, page, before = prepare(browser, server, report, name)
     try:
-        page.evaluate('()=>{const k="kushe_erp_device_trust_v1",v=JSON.parse(localStorage.getItem(k));v.mode="temporary";localStorage.setItem(k,JSON.stringify(v))}')
+        memory_before = base.public(page)
+        if missing:
+            page.evaluate('()=>localStorage.removeItem("kushe_erp_device_trust_v1")')
+        else:
+            page.evaluate('()=>{const k="kushe_erp_device_trust_v1",v=JSON.parse(localStorage.getItem(k));v.mode="temporary";localStorage.setItem(k,JSON.stringify(v))}')
         result = base.call(page, 'saveSystemSettings', {**base.public(page)['settings'], 'phone':'SYN-K38-STALE-TAB'})
         report.check(name + ': stale non-ephemeral session refuses durable fallback', not result['ok'] and result['error']['code'] == 'EPHEMERAL_SESSION_NOT_READY', result)
-        report.check(name + ': stale write changes no durable business layer', base.raw(page) == before)
+        report.check(name + ': rejected write changes no memory or durable business layer', base.raw(page) == before and base.public(page) == memory_before)
         report.case(name)
     finally:
         context.close()
@@ -376,6 +380,7 @@ def main():
                 fresh_controls(browser,server,report)
                 fresh_controls(browser,server,report,temporary=True)
                 stale_trust_control(browser,server,report)
+                stale_trust_control(browser,server,report,missing=True)
                 failed_temporary_promotion(browser,server,report)
                 for kind in ('trust-revoked','principal-changed','queued-trust-revoked'):
                     late_mode_guard(browser,server,report,kind)
