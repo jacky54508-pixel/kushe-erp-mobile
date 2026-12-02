@@ -5,16 +5,40 @@
   const ALLOWED_TOP_LEVEL=new Set(['schema','companyId','employeeId','role','employee','projects','attendance','dailyLogs','materialUsages','cashCollections']);
   let projection=null;
   let activeTab='projects';
+  let requestGeneration=0;
+  let activeRequest=null;
 
   const $=(selector,root=document)=>root.querySelector(selector);
   const esc=(value)=>String(value??'').replace(/[&<>"']/g,(char)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
   function host(){return $('#employeeShellView')}
-  function auth(){
-    const session=window.KusheAuthGate?.session?.();
+  function requestIdentity(context){
+    const gate=window.KusheAuthGate,session=gate?.session?.(),company=gate?.companyContext?.();
     const token=String(session?.access_token||'');
-    if(!token)throw new Error('AUTH_REQUIRED');
-    return token;
+    const userId=String(session?.user?.id||'');
+    if(!token||!userId)throw new Error('AUTH_REQUIRED');
+    if(!company||!String(company.companyId||'')||String(company.userId||'')!==userId||company.role!=='employee'||company.status!=='active')throw new Error('EMPLOYEE_CONTEXT_INVALID');
+    const identity={token,userId,companyId:String(company.companyId),employeeId:String(company.employeeId||''),role:company.role,status:company.status};
+    if(context&&['userId','companyId','employeeId','role','status'].some(key=>String(context[key]??'')!==identity[key]))throw new Error('EMPLOYEE_CONTEXT_CHANGED');
+    return identity;
+  }
+  function identityCurrent(identity){
+    try{
+      const now=requestIdentity();
+      return Object.keys(identity).every(key=>identity[key]===now[key]);
+    }catch(_){return false}
+  }
+  function requestCurrent(request){
+    return activeRequest===request&&request.generation===requestGeneration;
+  }
+  function staleResult(request){
+    // A changed identity without a replacement start must leave no old work
+    // data or empty loading surface. A newer request owns its own UI entirely.
+    if(requestCurrent(request)){
+      projection=null;
+      renderError();
+    }
+    return {status:'STALE',code:'EMPLOYEE_CONTEXT_CHANGED'};
   }
   function endpoint(){
     const url=String(config.supabaseUrl||'').trim().replace(/\/+$/,'');
@@ -22,12 +46,13 @@
     if(!/^https:\/\//i.test(url)||!key)throw new Error('CONFIG_INVALID');
     return {url,key};
   }
-  async function fetchProjection(){
-    const {url,key}=endpoint(),token=auth();
+  async function fetchProjection(request){
+    const {url,key}=endpoint(),token=request.identity.token;
     const response=await fetch(url+'/rest/v1/rpc/employee_erp_read_projection',{
       method:'POST',
       headers:{apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      body:'{}'
+      body:'{}',
+      ...(request.controller?{signal:request.controller.signal}:{})
     });
     let payload=null;
     try{payload=await response.json()}catch(_){}
@@ -37,11 +62,12 @@
     }
     return payload;
   }
-  function validateProjection(value){
+  function validateProjection(value,identity){
     if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('EMPLOYEE_PROJECTION_INVALID');
     const keys=Object.keys(value);
     if(keys.some((key)=>!ALLOWED_TOP_LEVEL.has(key)))throw new Error('EMPLOYEE_PROJECTION_UNEXPECTED_FIELD');
     if(value.schema!=='kushe-employee-read-projection-v1'||value.role!=='employee'||!String(value.employeeId||''))throw new Error('EMPLOYEE_PROJECTION_INVALID');
+    if(String(value.companyId||'')!==identity.companyId||String(value.employeeId)!==identity.employeeId)throw new Error('EMPLOYEE_PROJECTION_IDENTITY_MISMATCH');
     ['projects','attendance','dailyLogs','materialUsages','cashCollections'].forEach((key)=>{if(!Array.isArray(value[key]))throw new Error('EMPLOYEE_PROJECTION_INVALID')});
     return value;
   }
@@ -89,19 +115,30 @@
   }
   async function start(context){
     clear();
+    const request={generation:requestGeneration,identity:null,controller:typeof AbortController==='function'?new AbortController():null};
+    activeRequest=request;
     const root=host();if(root)root.hidden=false;
     try{
-      projection=validateProjection(await fetchProjection());
+      request.identity=requestIdentity(context);
+      const value=await fetchProjection(request);
+      if(!requestCurrent(request)||!identityCurrent(request.identity))return staleResult(request);
+      projection=validateProjection(value,request.identity);
       render();
       return {status:'READY',employeeId:projection.employeeId};
     }catch(error){
+      if(!requestCurrent(request)||(request.identity&&!identityCurrent(request.identity)))return staleResult(request);
       projection=null;
       if(String(error?.code||error?.message||'').includes('EMPLOYEE_BINDING_REQUIRED'))renderBindingRequired(context);
       else renderError(context);
       return {status:'BLOCKED',code:String(error?.code||error?.message||'')};
+    }finally{
+      if(requestCurrent(request))activeRequest=null;
     }
   }
   function clear(){
+    requestGeneration++;
+    const previous=activeRequest;activeRequest=null;
+    previous?.controller?.abort();
     projection=null;activeTab='projects';
     const root=host();if(root){root.innerHTML='';root.hidden=true}
   }

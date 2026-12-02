@@ -9,6 +9,18 @@ const equal=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<0.011;
 const esc=x=>tx(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>Number.isFinite(v)?'NT$ '+Math.round(v).toLocaleString('zh-TW'):'待查核';
 const statusText={candidate:'待核准更正',correct:'已符合規則',blocked:'待人工核對'};
+function csvCell(value){
+ // Keep calculated amounts numeric. Only exported text receives this guard;
+ // the report and its source snapshot remain unchanged. The apostrophe marks
+ // text for spreadsheet import; the following tab also protects Excel when it
+ // consumes that marker. CSV consumers may retain these literal characters.
+ if(typeof value==='number'&&Number.isFinite(value))return String(value);
+ let text=tx(value);
+ const formula=/^[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f']*[=+\-@＝＋－＠]/u;
+ const leadingControl=/^[\s']*[\u0000-\u001f\u007f-\u009f]/u;
+ if(formula.test(text)||leadingControl.test(text))text="'\t"+text;
+ return '"'+text.replace(/"/g,'""')+'"';
+}
 function inspect(state,store){
  if(!state||!store)return {readOnly:true,rows:[],counts:{candidate:0,correct:0,blocked:0},candidateDelta:0,excludedRateRuleGroups:0};
  const groups=new Map(),months=new Map(),byCommission=new Map(),byBilling=new Map();
@@ -129,10 +141,9 @@ function open(store){
  document.addEventListener('keydown',escapeHandler);
  layer.querySelector('[data-audit-close]').onclick=close;
  controls.querySelector('[data-audit-csv]').onclick=()=>{
-  const quote=x=>'"'+tx(x).replace(/"/g,'""')+'"';
   const cols=[['日期','案場','請款單號','員工','個人比例','未稅施工額','原抽成','正確試算','差額','狀態','人工查核原因']];
   report.rows.forEach(row=>row.staff.forEach(p=>cols.push([row.date,row.project,row.billingNo,p.name,p.rate,row.amount,p.old,p.newAmount,p.delta,statusText[row.status],row.issues.join('；')])));
-  const blob=new Blob(['\uFEFF'+cols.map(row=>row.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const blob=new Blob(['\uFEFF'+cols.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='酷舍_歷史抽成唯讀查核.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  layer.querySelector('[data-audit-close]').focus();
