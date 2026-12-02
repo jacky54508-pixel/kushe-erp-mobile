@@ -100,6 +100,53 @@ def history_to_top(page):
     }''')
 
 
+def capture_card(page, card, path):
+    """Capture a complete card without changing app styles, markup or data.
+
+    Interaction/layout acceptance stays at the declared viewport. Only this
+    screenshot temporarily gets more vertical room so the fixed-height frame
+    cannot clip the card or place its sticky header over the captured content.
+    """
+    viewport = page.viewport_size
+    if not viewport:
+        raise RuntimeError('Card capture requires the declared test viewport')
+    saved = page.evaluate('''()=>{
+      const frame=document.querySelector('.page-frame'),header=document.querySelector('.topbar');
+      if(!frame||!header)throw Error('K36_CARD_CAPTURE_SHELL_MISSING');
+      return {top:frame.scrollTop,left:frame.scrollLeft,scrollHeight:frame.scrollHeight,
+        headerHeight:header.getBoundingClientRect().height,windowX:scrollX,windowY:scrollY};
+    }''')
+    height = int(max(viewport['height'], saved['scrollHeight'] + saved['headerHeight'] + 96))
+    settle = '()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'
+    try:
+        page.set_viewport_size({'width':viewport['width'], 'height':height})
+        reset_page_top(page)
+        page.evaluate(settle)
+        bounds = card.evaluate('''el=>{
+          const r=el.getBoundingClientRect(),f=document.querySelector('.page-frame').getBoundingClientRect(),
+            h=document.querySelector('.topbar').getBoundingClientRect();
+          return {card:{left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height},
+            frame:{left:f.left,right:f.right,top:f.top,bottom:f.bottom},headerBottom:h.bottom,
+            viewport:{width:innerWidth,height:innerHeight}};
+        }''')
+        rect, frame, actual = bounds['card'], bounds['frame'], bounds['viewport']
+        if not (rect['width'] > 0 and rect['height'] > 0
+                and rect['left'] >= max(0, frame['left']) - 1
+                and rect['right'] <= min(actual['width'], frame['right']) + 1
+                and rect['top'] >= max(0, frame['top'], bounds['headerBottom']) - 1
+                and rect['bottom'] <= min(actual['height'], frame['bottom']) + 1):
+            raise RuntimeError('Card capture would be clipped or obscured: ' + json.dumps(bounds))
+        card.screenshot(path=path)
+    finally:
+        page.set_viewport_size(viewport)
+        page.evaluate('''saved=>{
+          const frame=document.querySelector('.page-frame');
+          if(frame)frame.scrollTo({top:saved.top,left:saved.left,behavior:'instant'});
+          window.scrollTo({top:saved.windowY,left:saved.windowX,behavior:'instant'});
+        }''', saved)
+        page.evaluate(settle)
+
+
 def visible_entries(page):
     return page.locator(HISTORY + ' ' + ENTRY).evaluate_all('rows=>rows.map(e=>({id:e.dataset.k36Entry,type:e.dataset.k36Type}))')
 
@@ -183,7 +230,7 @@ def exercise_history(page, report, device, baseline, sources):
             allowance = page.locator(HISTORY + ' ' + ENTRY).filter(has=page.locator('[data-k36-source-id="' + sources['post'] + '"]'))
             allowance_details = allowance.locator('details[data-k36-details]')
             allowance_details.locator(':scope > summary').click()
-            allowance.screenshot(path=report.qa/(device + '-project-history-allowance-card.png'))
+            capture_card(page, allowance, report.qa/(device + '-project-history-allowance-card.png'))
             allowance_details.locator(':scope > summary').click()
         storage_checkpoint(page, baseline, report, device + ' category ' + category)
 
@@ -225,7 +272,7 @@ def exercise_history(page, report, device, baseline, sources):
     history_to_top(page)
     layout(page, report, device + ' expanded condition')
     page.screenshot(path=report.qa/(device + '-project-history-condition.png'), full_page=False)
-    entry.screenshot(path=report.qa/(device + '-project-history-condition-card.png'))
+    capture_card(page, entry, report.qa/(device + '-project-history-condition-card.png'))
     details.locator(':scope > summary').click()
     report.require(device + ' actual details control collapses again', details.get_attribute('open') is None)
     storage_checkpoint(page, baseline, report, device + ' expand and collapse')
@@ -241,6 +288,8 @@ def exercise_history(page, report, device, baseline, sources):
     exact_entries(page, report, device + ' other project retention receipt', [e for e in other['events'] if e['type'] == 'retention_receipt'])
     history_to_top(page)
     page.screenshot(path=report.qa/(device + '-project-history-retention.png'), full_page=False)
+    capture_card(page, page.locator(HISTORY + ' ' + ENTRY).first,
+                 report.qa/(device + '-project-history-retention-card.png'))
     storage_checkpoint(page, baseline, report, device + ' project ID separation')
     page.locator('#backProjects').click()
     page.locator('#newProject').wait_for(state='visible')
