@@ -188,15 +188,16 @@ def pending_writer(browser, server, report, queued=False):
             page.evaluate('lock=>{window.__k38Blocker=navigator.locks.request(lock,async()=>{window.__k38LockHeld=true;await new Promise(resolve=>{window.__k38ReleaseLock=resolve})})}', LOCK)
             page.wait_for_function('()=>window.__k38LockHeld')
             page.evaluate('''()=>{window.__k38PendingWrites=Promise.all([
-              __k28Call({name:'saveSystemSettings',args:[{phone:'SYN-K38-QUEUED-ONE'}]}),
-              __k28Call({name:'saveSystemSettings',args:[{phone:'SYN-K38-QUEUED-TWO'}]})]);}''')
+              __k28Call({name:'saveSystemSettings',args:[{...KuSheERPStore.getState().settings,phone:'SYN-K38-QUEUED-ONE'}]}),
+              __k28Call({name:'saveSystemSettings',args:[{...KuSheERPStore.getState().settings,phone:'SYN-K38-QUEUED-TWO'}]})]);}''')
         else:
             page.evaluate('''()=>{
               const original=navigator.storage.estimate.bind(navigator.storage);
               navigator.storage.estimate=()=>{window.__k38EstimateHeld=true;return new Promise(resolve=>{window.__k38ReleaseEstimate=()=>{navigator.storage.estimate=original;original().then(resolve)}})};
-              window.__k38PendingWrites=Promise.all([__k28Call({name:'saveSystemSettings',args:[{phone:'SYN-K38-IN-FLIGHT'}]})]);
+              window.__k38PendingWrites=Promise.all([__k28Call({name:'saveSystemSettings',args:[{...KuSheERPStore.getState().settings,phone:'SYN-K38-IN-FLIGHT'}]})]).then(results=>{window.__k38EarlyResults=results;return results});
             }''')
-            page.wait_for_function('()=>window.__k38EstimateHeld')
+            page.wait_for_function('()=>window.__k38EstimateHeld || window.__k38EarlyResults')
+            report.check(name + ': valid writer reaches the intended precommit capacity hold', page.evaluate('()=>Boolean(window.__k38EstimateHeld)'), page.evaluate('()=>window.__k38EarlyResults||null'))
         click_mode(page);wait_mode(page)
         report.check(name + ': cancellation refuses pending commits and retains trust', page.evaluate('()=>localStorage.getItem("kushe_erp_device_trust_v1")') == trust_before)
         report.check(name + ': no business layers changed while original write is held', base.raw(page) == before)
@@ -222,7 +223,7 @@ def transition_fence(browser, server, report, auth_change=False):
         page.evaluate('()=>{__k38Behavior="hold-read"}')
         click_mode(page)
         page.wait_for_function('()=>window.__k38ReadHeld')
-        result = base.call(page, 'saveSystemSettings', {'phone': 'SYN-K38-MUST-NOT-COMMIT'})
+        result = base.call(page, 'saveSystemSettings', {**base.public(page)['settings'], 'phone': 'SYN-K38-MUST-NOT-COMMIT'})
         report.check(name + ': fence rejects writer while cloud verification awaits', not result['ok'] and result['error']['code'] == 'DEVICE_MODE_BUSY', result)
         report.check(name + ': pending transition does not alter mode or business layers', base.raw(page) == before and page.evaluate('()=>localStorage.getItem("kushe_erp_device_trust_v1")') == trust_before)
         if auth_change:
@@ -272,7 +273,7 @@ def stale_trust_control(browser, server, report):
     context, page, before = prepare(browser, server, report, name)
     try:
         page.evaluate('()=>{const k="kushe_erp_device_trust_v1",v=JSON.parse(localStorage.getItem(k));v.mode="temporary";localStorage.setItem(k,JSON.stringify(v))}')
-        result = base.call(page, 'saveSystemSettings', {'phone':'SYN-K38-STALE-TAB'})
+        result = base.call(page, 'saveSystemSettings', {**base.public(page)['settings'], 'phone':'SYN-K38-STALE-TAB'})
         report.check(name + ': stale non-ephemeral session refuses durable fallback', not result['ok'] and result['error']['code'] == 'EPHEMERAL_SESSION_NOT_READY', result)
         report.check(name + ': stale write changes no durable business layer', base.raw(page) == before)
         report.case(name)
@@ -327,15 +328,16 @@ def late_mode_guard(browser, server, report, kind):
             page.evaluate('lock=>{window.__k38Blocker=navigator.locks.request(lock,async()=>{window.__k38LockHeld=true;await new Promise(resolve=>{window.__k38ReleaseLock=resolve})})}', LOCK)
             page.wait_for_function('()=>window.__k38LockHeld')
             page.evaluate('''()=>{window.__k38PendingWrites=Promise.all([
-              __k28Call({name:'saveSystemSettings',args:[{phone:'SYN-K38-LATE-QUEUED-ONE'}]}),
-              __k28Call({name:'saveSystemSettings',args:[{phone:'SYN-K38-LATE-QUEUED-TWO'}]})]);}''')
+              __k28Call({name:'saveSystemSettings',args:[{...KuSheERPStore.getState().settings,phone:'SYN-K38-LATE-QUEUED-ONE'}]}),
+              __k28Call({name:'saveSystemSettings',args:[{...KuSheERPStore.getState().settings,phone:'SYN-K38-LATE-QUEUED-TWO'}]})]);}''')
         else:
             page.evaluate('''()=>{
               const original=navigator.storage.estimate.bind(navigator.storage);
               navigator.storage.estimate=()=>{window.__k38EstimateHeld=true;return new Promise(resolve=>{window.__k38ReleaseEstimate=()=>{navigator.storage.estimate=original;original().then(resolve)}})};
-              window.__k38PendingWrites=Promise.all([__k28Call({name:'saveSystemSettings',args:[{phone:'SYN-K38-LATE-MUST-NOT-COMMIT'}]})]);
+              window.__k38PendingWrites=Promise.all([__k28Call({name:'saveSystemSettings',args:[{...KuSheERPStore.getState().settings,phone:'SYN-K38-LATE-MUST-NOT-COMMIT'}]})]).then(results=>{window.__k38EarlyResults=results;return results});
             }''')
-            page.wait_for_function('()=>window.__k38EstimateHeld')
+            page.wait_for_function('()=>window.__k38EstimateHeld || window.__k38EarlyResults')
+            report.check(name + ': valid writer reaches the intended precommit capacity hold', page.evaluate('()=>Boolean(window.__k38EstimateHeld)'), page.evaluate('()=>window.__k38EarlyResults||null'))
         if kind == 'principal-changed':
             page.evaluate('()=>{__k28Auth.principal="SYN-K38-OTHER-PRINCIPAL"}')
             expected_code = 'DEVICE_MODE_CHANGED'
