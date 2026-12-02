@@ -158,6 +158,9 @@
 #receivablesApp .ar-k342-ledger > .receipt-history-scroll,
 #receivablesApp .ar-k342-ledger > .receipt-empty-state,
 #receivablesApp .ar-k342-ledger > p { margin: 10px 12px; }
+#receivablesApp .ar-k342-ledger > .receipt-history-scroll {
+  width: auto;
+}
 #receivablesApp .ar-k342-ledger .receivable-detail-summary {
   width: 100% !important;
   min-width: 0 !important;
