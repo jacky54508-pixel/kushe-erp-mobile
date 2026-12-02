@@ -17,6 +17,8 @@
   const DEVICE_TRUST_SCHEMA = 'kushe-device-trust-v1';
   let ephemeralSession = null;
   let ephemeralSessionEpoch = 0;
+  let deviceModeTransition = null;
+  const preWriteModeRejections = new WeakSet();
   let state = null;
   let publishedState = null;
   let db = null;
@@ -311,7 +313,7 @@
   }
   function dbReplaceStateCas(expectedFingerprint,nextState,journal,options={}) {
     return new Promise((resolve,reject)=>{
-      let transaction,store,stateRequest,journalRequest,requestError,currentFingerprint='',currentJournalFingerprint='',stateReady=false,journalReady=false,written=false;
+      let transaction,store,stateRequest,journalRequest,requestError,modeGuardRejection=null,currentFingerprint='',currentJournalFingerprint='',stateReady=false,journalReady=false,written=false;
       try{
         transaction=db.transaction(DB_STORE,'readwrite');store=transaction.objectStore(DB_STORE);stateRequest=store.get(STATE_KEY);journalRequest=store.get(STORE_JOURNAL_KEY);
       }catch(error){reject(error);return}
@@ -322,7 +324,10 @@
           currentFingerprint=storeStateFingerprint(stateRequest.result);currentJournalFingerprint=storeStateFingerprint(journalRequest.result);
           if(currentFingerprint!==expectedFingerprint){requestError=storeError('IndexedDB 基準已變更，拒絕覆蓋較新資料','STORE_CAS_MISMATCH');transaction.abort();return}
           if(Object.prototype.hasOwnProperty.call(options,'expectedJournalFingerprint')&&currentJournalFingerprint!==options.expectedJournalFingerprint){requestError=storeError('交易 journal 基準已變更，拒絕覆蓋其他操作','STORE_JOURNAL_CAS_MISMATCH');transaction.abort();return}
-          options.preCommitGuard?.();
+          try{options.preCommitGuard?.()}catch(error){
+            if(['DEVICE_MODE_CHANGED','EPHEMERAL_SESSION_NOT_READY'].includes(error?.code))modeGuardRejection=error;
+            throw error;
+          }
           if(options.deleteState)store.delete(STATE_KEY);else store.put(nextState,STATE_KEY);
           if(journal===undefined)store.delete(STORE_JOURNAL_KEY);else store.put(journal,STORE_JOURNAL_KEY);
         }catch(error){requestError=error;try{transaction.abort()}catch(_){}}
@@ -330,7 +335,12 @@
       stateRequest.onsuccess=()=>{stateReady=true;write()};journalRequest.onsuccess=()=>{journalReady=true;write()};
       stateRequest.onerror=()=>{requestError=stateRequest.error};journalRequest.onerror=()=>{requestError=journalRequest.error};
       transaction.oncomplete=()=>resolve({previousFingerprint:currentFingerprint,previousJournalFingerprint:currentJournalFingerprint});
-      transaction.onabort=()=>reject(requestError||transaction.error||storeError('IndexedDB 交易已中止','STORE_IDB_ABORTED'));
+      transaction.onabort=()=>{
+        // Only an observed abort of the guard-before-put transaction proves
+        // that this mode rejection needs no compensating storage writes.
+        if(modeGuardRejection&&requestError===modeGuardRejection)preWriteModeRejections.add(modeGuardRejection);
+        reject(requestError||transaction.error||storeError('IndexedDB 交易已中止','STORE_IDB_ABORTED'));
+      };
       transaction.onerror=()=>{};
     });
   }
@@ -2464,6 +2474,7 @@
       recordStoreTransaction(notificationWarnings.length?'COMMITTED_WITH_NOTIFICATION_WARNING':'COMMITTED',{operationId:checkpoint.operationId,operationType:checkpoint.operationType,revisionId:revision.id,notificationWarnings:notificationWarnings.map((error)=>String(error?.message||error))});
       return {notificationWarnings,revision};
     }catch(primaryError){
+      if(preWriteModeRejections.has(primaryError))throw primaryError;
       if(['STORE_CAS_MISMATCH','STORE_JOURNAL_CAS_MISMATCH','REMOTE_APPLY_GUARD_REJECTED'].includes(primaryError?.code))throw primaryError;
       try{await restoreStoreCheckpoint(checkpoint,afterFingerprint,primaryError,journal,expectedMirrors)}catch(recoveryError){throw recoveryError}
       throw primaryError;
@@ -2523,9 +2534,10 @@
     }
   }
 
-  async function executeStoreTransaction(operationType,writer,args,operationId=`store-${uid()}`) {
-    const startedAt=new Date().toISOString();let checkpoint=null,draft=null,writerResult,writerPending,transaction={operationId,operationType,startedAt,action:'',auditDetails:null,persistenceRequested:false};
+  async function executeStoreTransaction(operationType,writer,args,operationId=`store-${uid()}`,modeGuard=()=>{}) {
+    const startedAt=new Date().toISOString();let checkpoint=null,draft=null,writerResult,writerPending,transaction={operationId,operationType,startedAt,action:'',auditDetails:null,persistenceRequested:false,preCommitGuard:modeGuard};
     try{
+      modeGuard();
       checkpoint=await captureStoreCheckpoint(operationId,operationType);
       draft=storeStateClone(publishedState);activeStoreTransaction=transaction;state=draft;
       try{writerPending=writer(...args)}finally{state=publishedState;activeStoreTransaction=null}
@@ -2535,6 +2547,8 @@
       if(changed&&!transaction.persistenceRequested)throw storeError(`${operationType} 修改資料但未宣告提交，已停止操作`,'STORE_UNDECLARED_MUTATION');
       if(!changed&&!transaction.persistenceRequested){recordStoreTransaction('COMMITTED',{operationId,operationType,code:'STORE_NO_CHANGE',message:'資料未變更，無需寫入',noChange:true,revisionId:checkpoint.revision.id});return writerResult}
       if(!changed&&transaction.persistenceRequested&&transaction.action===''){recordStoreTransaction('COMMITTED',{operationId,operationType,code:'STORE_NO_CHANGE',message:'資料未變更，無需寫入',noChange:true,revisionId:checkpoint.revision.id});return writerResult}
+      const writerGuard=transaction.preCommitGuard;
+      transaction.preCommitGuard=()=>{modeGuard();writerGuard?.()};
       await commitStoreDraft(checkpoint,draft,transaction);return writerResult;
     }catch(error){
       state=publishedState;activeStoreTransaction=null;
@@ -2543,6 +2557,7 @@
     }
   }
   function runStoreWriter(operationType,writer,args) {
+    if(deviceModeTransition)return Promise.reject(storeError('裝置資料模式正在切換，請稍後再儲存；目前輸入尚未提交。','DEVICE_MODE_BUSY'));
     if(isEphemeralMode()){
       const requestedEpoch=ephemeralSessionEpoch,requestedUserId=ephemeralSession.userId;
       return enqueueStoreWriter(()=>{
@@ -2550,16 +2565,22 @@
         return executeEphemeralStoreTransaction(operationType,writer,args);
       });
     }
+    const requestedEpoch=ephemeralSessionEpoch,requestedUserId=storeCurrentUserId();
+    const assertDurableMode=()=>{
+      if(deviceModeTransition||requestedEpoch!==ephemeralSessionEpoch||requestedUserId!==storeCurrentUserId())throw storeError('登入或裝置資料模式已變更，未提交本次修改；請重新核對。','DEVICE_MODE_CHANGED');
+      if(requestedUserId&&!storeTrustedForCurrentUser())throw storeError('此裝置已取消公司信任，請重新登入載入臨時工作階段；未寫入本機資料。','EPHEMERAL_SESSION_NOT_READY');
+    };
+    try{assertDurableMode()}catch(error){return Promise.reject(error)}
     const execute=async()=>{
       const operationId=`store-${uid()}`;
-      try{await load()}catch(error){
+      try{assertDurableMode();await load();assertDurableMode()}catch(error){
         throwStoreTransaction(error,storeTransactionStatusForError(error,true),operationId);
       }
       if(!navigator.locks?.request)throwStoreTransaction(storeError('目前瀏覽器不支援安全資料交易鎖，已停止寫入','STORE_LOCK_UNAVAILABLE'),'REJECTED',operationId);
       if(typeof AbortController!=='function')throwStoreTransaction(storeError('目前瀏覽器無法限制資料交易鎖等待時間，已停止寫入','STORE_LOCK_ABORT_UNAVAILABLE'),'REJECTED',operationId);
       const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);let acquired=false;
       try{
-        return await navigator.locks.request(STORE_LOCK_NAME,{mode:'exclusive',signal:controller.signal},()=>{acquired=true;clearTimeout(timeout);return executeStoreTransaction(operationType,writer,args,operationId)});
+        return await navigator.locks.request(STORE_LOCK_NAME,{mode:'exclusive',signal:controller.signal},()=>{acquired=true;clearTimeout(timeout);return executeStoreTransaction(operationType,writer,args,operationId,assertDurableMode)});
       }catch(error){
         if(error?.transactionStatus)throw error;
         const timedOut=!acquired&&controller.signal.aborted,wrapped=storeError(timedOut?'取得安全資料交易鎖逾時，未寫入資料':'無法取得安全資料交易鎖，未寫入資料',timedOut?'STORE_LOCK_TIMEOUT':'STORE_LOCK_FAILED',{cause:error});
@@ -3550,16 +3571,32 @@
     Object.assign(row,{invoiceId:row.invoiceId||row.id,invoiceType:'output',type:'銷項',invoiceNumber:number,number,invoiceDate:overrides.invoiceDate??billing.invoiceDate??billing.date,date:overrides.invoiceDate??billing.invoiceDate??billing.date,customerId:billing.customer||'',customer:billing.customer||'',vendorId:'',projectId:billing.project||'',project:billing.project||'',party:billing.customerName||'',projectName:billing.projectName||'',sourceType:'billing',sourceId:billing.id,billingId:billing.id,sourceNo:billing.number||'',taxMode:billing.taxMode||'未稅',netAmount:num(billing.preTaxAmount??billing.amount),taxAmount:num(billing.taxAmount??billing.tax),grossAmount:num(billing.taxIncludedAmount??billing.grossTotal)||num(billing.amount)+num(billing.tax),amount:num(billing.preTaxAmount??billing.amount),tax:num(billing.taxAmount??billing.tax),total:num(billing.taxIncludedAmount??billing.grossTotal)||num(billing.amount)+num(billing.tax),status,note:overrides.note===undefined?(row.note&&!/由新版請款單自動串聯/.test(row.note)?row.note:(billing.note||'由新版請款單自動串聯')):String(overrides.note||''),updatedAt:now});
     return row;
   }
+  // K38: retain every formerly valid net-based link. A fully explicit modern
+  // invoice may also match its coherent saved gross when entered as 含稅.
+  // Legacy fuzzy matching stays net-based; this projection never repairs data.
+  function inputInvoiceMatchesPayableAmount(row, payable) {
+    const net=num(row.netAmount??row.amount),amount=num(payable.amount);
+    if(!(net>0&&amount>0)||net===amount)return true;
+    const gross=num(row.grossAmount??row.total),tax=num(row.taxAmount??row.tax),id=String(payable.id),vendorIds=[row.vendorId,row.vendor].map((value)=>String(value||'').trim()).filter(Boolean),sourceNo=String(row.sourceNo||'').trim(),sourceNos=[payable.payableNo,payable.sourceNo].map((value)=>String(value||'').trim()).filter(Boolean);
+    return row.sourceType==='payable'&&String(row.sourceId||'')===id&&String(row.payableId||'')===id
+      &&row.taxMode==='含稅'&&tax>=0&&net+tax===gross&&gross===amount
+      &&vendorIds.length>0&&vendorIds.every((value)=>value===String(payable.vendor||''))
+      &&Boolean(sourceNo)&&sourceNos.includes(sourceNo);
+  }
   function legacyInvoicePayable(row) {
     const directId=String(row.sourceId||row.payableId||'').trim();
     if(directId){
-      const direct=state.payables.find((item)=>String(item.id)===directId)||null;
+      const referenceIds=[row.sourceId,row.payableId].map((value)=>String(value||'').trim()).filter(Boolean);
+      if(new Set(referenceIds).size>1)return null;
+      const directMatches=state.payables.filter((item)=>String(item.id)===directId),direct=directMatches.length===1?directMatches[0]:null;
       if(direct){
         const invoiceVendor=normalizedMasterLabel(row.party||row.vendorName||state.vendors.find((vendor)=>String(vendor.id)===String(row.vendorId||row.vendor))?.name),payableVendor=normalizedMasterLabel(direct.vendorName||state.vendors.find((vendor)=>vendor.id===direct.vendor)?.name);
-        const invoiceAmount=num(row.netAmount??row.amount),payableAmount=num(direct.amount),invoiceSourceNo=String(row.sourceNo||'').trim(),payableSourceNos=[direct.payableNo,direct.sourceNo].map((value)=>String(value||'').trim()).filter(Boolean);
-        const vendorConflict=Boolean(invoiceVendor&&payableVendor&&invoiceVendor!==payableVendor),amountConflict=Boolean(invoiceAmount>0&&payableAmount>0&&invoiceAmount!==payableAmount),sourceConflict=Boolean(/^AP-/i.test(invoiceSourceNo)&&payableSourceNos.some((value)=>/^AP-/i.test(value))&&!payableSourceNos.includes(invoiceSourceNo));
+        const invoiceSourceNo=String(row.sourceNo||'').trim(),payableSourceNos=[direct.payableNo,direct.sourceNo].map((value)=>String(value||'').trim()).filter(Boolean);
+        const vendorConflict=Boolean(invoiceVendor&&payableVendor&&invoiceVendor!==payableVendor),amountConflict=!inputInvoiceMatchesPayableAmount(row,direct),sourceConflict=Boolean(/^AP-/i.test(invoiceSourceNo)&&payableSourceNos.some((value)=>/^AP-/i.test(value))&&!payableSourceNos.includes(invoiceSourceNo));
         if(!vendorConflict&&!amountConflict&&!sourceConflict)return direct;
       }
+      // An explicit modern relationship must not silently attach to a different AP.
+      if(row.sourceType==='payable'||directMatches.length>1)return null;
     }
     if(!/進項/.test(String(row.type||''))&&row.invoiceType!=='input')return null;
     const party=normalizedMasterLabel(row.party||row.vendorName),sourceNo=String(row.sourceNo||'').trim(),amount=num(row.netAmount??row.amount);
@@ -4623,7 +4660,7 @@
     if(!payable)return {...empty,blockers:[{key:'notFound',label:'應付帳款',count:1,message:'找不到應付帳款資料。'}]};
     const payments=(state.payments||[]).filter((row)=>String(row.payableId||'')===id),paymentIds=new Set(payments.map((row)=>String(row.id||'')).filter(Boolean)),paymentTransactionIds=new Set(payments.map((row)=>String(row.bankTransactionId||'')).filter(Boolean));
     const bankTransactions=(state.bankTransactions||[]).filter((row)=>String(row.payableId||'')===id||paymentTransactionIds.has(String(row.id||''))||paymentIds.has(String(row.sourceId||''))||(String(row.sourceId||'')===id&&/payable|應付/i.test(`${row.sourceType||''} ${row.type||''} ${row.category||''}`))||(String(payable.paymentTransactionId||'')&&String(row.id||'')===String(payable.paymentTransactionId)));
-    const invoiceRecords=(state.invoices||[]).filter((row)=>String(row.payableId||'')===id||String(row.sourceId||'')===id);
+    const invoiceRecords=(state.invoices||[]).filter((row)=>String(row.payableId||'')===id||String(row.sourceId||'')===id||((row.invoiceType==='input'||/進項/.test(String(row.type||'')))&&legacyInvoicePayable(row)===payable));
     const materialUsageIds=new Set();
     (state.materialUsages||[]).forEach((row,index)=>{if(String(row.payableId||'')===id)materialUsageIds.add(String(row.id||`direct-${index}`))});
     (Array.isArray(payable.usageIds)?payable.usageIds:[]).forEach((usageId,index)=>materialUsageIds.add(String(usageId||`source-${index}`)));
@@ -6605,13 +6642,49 @@
   const clean = (value) => String(value ?? '').trim();
   const sameName = (left, right) => clean(left).replace(/\s+/g,' ').toLocaleLowerCase('zh-Hant') === clean(right).replace(/\s+/g,' ').toLocaleLowerCase('zh-Hant');
   function payableForUsage(usage) {
-    return state.payables.find((row) => row.id === usage?.payableId || (row.usageIds || []).some((id) => String(id) === String(usage?.id)));
+    const matches=state.payables.filter((row) => row.id === usage?.payableId || (row.usageIds || []).some((id) => String(id) === String(usage?.id)));
+    if(matches.length>1)throw new Error('此材料的應付關聯不唯一，已停止修改');
+    if(usage?.payableId&&(!matches.length||String(matches[0].id)!==String(usage.payableId)))throw new Error('此歷史材料的應付關聯不完整，已停止修改');
+    if(!matches.length&&state.payables.some((row)=>['material-project','material-merged'].includes(String(row.sourceType||''))&&String(row.sourceId||'')===String(usage?.id||'')))throw new Error('此歷史材料只保留單向應付來源，關聯不完整，已停止修改');
+    return matches[0];
+  }
+  function payableForProjectCost(cost) {
+    const matches=state.payables.filter((row)=>String(row.id)===String(cost.payableId||'')||(row.sourceType==='project-cost'&&String(row.sourceId||'')===String(cost.id)));
+    if(matches.length>1)throw new Error('此成本的應付關聯不唯一，已停止修改');
+    if(cost.payableId&&(!matches.length||String(matches[0].id)!==String(cost.payableId)))throw new Error('此成本的應付關聯不完整，已停止修改');
+    if(matches.length&&matches[0].sourceType==='project-cost'&&String(matches[0].sourceId||'')!==String(cost.id))throw new Error('此成本的應付來源不一致，已停止修改');
+    return matches[0];
+  }
+  // All source writers use the same downstream protection as direct AP deletion.
+  // Own material/cost relations are expected; invoices, money movement and unknown
+  // relations must never be bypassed by editing or removing the source record.
+  function payableSourceBlockers(payable) {
+    if(!payable)return [];
+    const keys=new Set(['notFound','paid','payments','bankTransactions','invoiceNo','invoiceStatus','invoices','unknownRelations']);
+    const preview=payableDeletePreview(payable.id),blockers=preview.blockers.filter((row)=>keys.has(row.key)),sourceType=String(payable.sourceType||'');
+    const costOwner=sourceType==='project-cost'&&preview.projectCostCount===1&&!preview.materialUsageCount&&!preview.inventoryReceiptCount;
+    const materialOwner=['material-project','material-merged'].includes(sourceType)&&!preview.projectCostCount&&!preview.inventoryReceiptCount;
+    if(!costOwner&&!materialOwner)blockers.push({key:'sourceOwnership',label:'來源關聯',count:1,message:'應付存在共用、跨來源或未識別的來源關聯。'});
+    if(materialOwner){
+      const ids=new Set((payable.usageIds||[]).map(String)),usages=state.materialUsages.filter((row)=>ids.has(String(row.id))||String(row.payableId||'')===String(payable.id));
+      if([...ids].some((id)=>usages.filter((row)=>String(row.id)===id).length!==1)||usages.some((row)=>(String(row.payableId||'')&&String(row.payableId)!==String(payable.id))||(String(row.payableId||'')===String(payable.id)&&!ids.has(String(row.id)))))blockers.push({key:'sourceOwnership',label:'材料來源關聯',count:1,message:'材料來源關聯不完整或同時連到其他應付。'});
+    }
+    return blockers;
+  }
+  function invoiceOnlySourceLock(blockers) {
+    return blockers.length>0&&blockers.every((row)=>['invoiceNo','invoiceStatus','invoices'].includes(row.key));
+  }
+  function requirePayableSourceChange(payable, label, action, blockers=payableSourceBlockers(payable)) {
+    if(!blockers.length)return;
+    const financial=blockers.some((row)=>['paid','payments','bankTransactions'].includes(row.key)),invoice=blockers.some((row)=>['invoiceNo','invoiceStatus','invoices'].includes(row.key));
+    throw new Error(`${label}的應付${financial?'已有付款或銀行紀錄':invoice?'已有進項發票紀錄或發票狀態':'存在未識別或不完整的帳務關聯'}，不能直接${action}；請先核對來源帳務${invoiceOnlySourceLock(blockers)?'，僅修改備註可保留既有帳務':''}`);
   }
   function payableLocked(payable) {
-    return Boolean(payable && (num(payable.paid) > 0 || state.payments.some((payment) => payment.payableId === payable.id)));
+    return payableSourceBlockers(payable).length>0;
   }
   function syncMaterialPayable(payable) {
     if (!payable) return;
+    requirePayableSourceChange(payable,'此材料來源','調整');
     const ids = new Set((payable.usageIds || []).map(String));
     const usages = state.materialUsages.filter((row) => ids.has(String(row.id)));
     if (!usages.length) {
@@ -6632,6 +6705,7 @@
   }
   function assignMaterialUsage(usage) {
     let payable = state.payables.find((row) => row.id === usage.payableId);
+    if(payable)requirePayableSourceChange(payable,'此材料來源','新增或調整');
     if (!payable) {
       payable = state.payables.find((row) => /material/i.test(row.sourceType || '') && row.vendor === usage.vendor && !payableLocked(row));
     }
@@ -7284,14 +7358,23 @@
     const existing=state.materialUsages.find((row)=>row.id===id),project=state.projects.find((row)=>row.id===values.project),material=state.materials.find((row)=>row.id===values.material),vendor=state.vendors.find((row)=>row.id===(values.vendor||material?.vendor));
     const employeeId=String(values.employee||existing?.employee||''),employee=state.employees.find((row)=>String(row.id)===employeeId),quantity=num(values.quantity),unitPrice=num(values.unitPrice);
     if(!project)throw new Error('找不到案場'); if(!material)throw new Error('請選擇既有材料'); if(!vendor)throw new Error('請選擇材料廠商'); if(!existing&&!employee)throw new Error('請選擇補料員工'); if(existing?.employee&&!employee)throw new Error('原補料員工不存在，請重新選擇員工'); if(quantity<=0)throw new Error('數量必須大於 0'); if(unitPrice<0)throw new Error('單價不可小於 0');
+    const now=new Date().toISOString(),oldPayable=existing?payableForUsage(existing):null;
+    if(existing?.payableId&&!oldPayable)throw new Error('此歷史材料的應付關聯不完整，已停止修改');
+    if(existing?.accountingMode==='inventory-cost-only'&&oldPayable)throw new Error('此領料紀錄出現非預期應付關聯，請先核對');
+    const sourceBlockers=payableSourceBlockers(oldPayable),noteOnly=existing&&invoiceOnlySourceLock(sourceBlockers)
+      &&String(existing.date||'')===String(values.date||businessDate(new Date(now)))
+      &&String(existing.project||'')===String(project.id)&&String(existing.material||'')===String(material.id)
+      &&String(existing.vendor||'')===String(vendor.id)&&String(existing.employee||'')===employeeId
+      &&num(existing.quantity)===quantity&&num(existing.unitPrice)===unitPrice;
+    if(noteOnly){
+      Object.assign(existing,{note:clean(values.note),updatedAt:now});
+      persist(`修改案場材料備註 ${project.name}`,{materialUsageId:existing.id,kind:'SOURCE_NOTE_ONLY'});return existing;
+    }
+    if(existing)requirePayableSourceChange(oldPayable,'此材料來源','修改',sourceBlockers);
     if(!material.inventoryInitializedAt)throw new Error('此材料尚未建立期初庫存，禁止新增材料使用');
     const oldMaterial=existing?state.materials.find((row)=>String(row.id)===String(existing.material||'')):null,existingWasDeducted=Boolean(existing?.inventoryDeductedAt);
     const oldQuantity=existingWasDeducted?Math.max(0,num(existing.quantity)):0,oldAvailable=oldMaterial?Math.max(0,num(oldMaterial.stock))+oldQuantity:0,newAvailable=Math.max(0,num(material.stock))+(existingWasDeducted&&oldMaterial&&String(oldMaterial.id)===String(material.id)?oldQuantity:0);
     if(newAvailable<quantity)throw new Error(`庫存不足，禁止送出。目前可用 ${newAvailable} ${material.unit||''}，本次需要 ${quantity} ${material.unit||''}`);
-    const now=new Date().toISOString(),oldPayable=existing?payableForUsage(existing):null;
-    if(existing?.payableId&&!oldPayable)throw new Error('此歷史材料的應付關聯不完整，已停止修改');
-    if(existing?.accountingMode==='inventory-cost-only'&&oldPayable)throw new Error('此領料紀錄出現非預期應付關聯，請先核對');
-    if(existing&&payableLocked(oldPayable))throw new Error('此材料來源的應付已付款，不能直接修改；請先以正式帳務方式處理');
     if(existingWasDeducted&&oldMaterial){
       oldMaterial.stock=oldAvailable;oldMaterial.inventoryUpdatedAt=now;oldMaterial.updatedAt=now;
     }
@@ -7317,7 +7400,7 @@
   }
   async function deleteMaterialUsage(id) {
     requireStoreTransactionDraft(); const row=state.materialUsages.find((item)=>item.id===id); if(!row)return false;
-    const payable=payableForUsage(row); if(payableLocked(payable))throw new Error('此材料來源的應付已有付款紀錄，不能直接刪除');
+    const payable=payableForUsage(row);requirePayableSourceChange(payable,'此材料來源','刪除');
     const material=state.materials.find((item)=>String(item.id)===String(row.material||row.inventoryMaterialId||''));
     if(row.inventoryDeductedAt&&material){
       material.stock=Math.max(0,num(material.stock))+Math.max(0,num(row.inventoryQuantity??row.quantity));material.inventoryUpdatedAt=new Date().toISOString();material.updatedAt=material.inventoryUpdatedAt;
@@ -7329,9 +7412,20 @@
   async function saveProjectCost(values, id = '') {
     requireStoreTransactionDraft(); const project=state.projects.find((row)=>row.id===values.project),amount=Math.max(0,Math.round(num(values.amount)));
     if(!project)throw new Error('找不到案場'); if(!amount)throw new Error('成本金額必須大於 0');
-    const now=new Date().toISOString(),row=state.projectCosts.find((item)=>item.id===id)||{id:uid(),createdAt:now,payableId:''};
-    const linked=state.payables.find((item)=>item.id===row.payableId); if(linked&&payableLocked(linked))throw new Error('此成本的應付已有付款紀錄，不能直接修改');
+    const existing=state.projectCosts.find((item)=>item.id===id);if(id&&!existing)throw new Error('找不到案場成本，請重新開啟後再試');
+    const now=new Date().toISOString(),row=existing||{id:uid(),createdAt:now,payableId:''},linked=payableForProjectCost(row),sourceBlockers=payableSourceBlockers(linked);
     let vendor=state.vendors.find((item)=>item.id===values.vendor),payeeName=clean(values.payeeName||vendor?.name);
+    if(values.createPayable&&!vendor&&payeeName)vendor=state.vendors.find((item)=>sameName(item.name,payeeName));
+    const noteOnly=existing&&invoiceOnlySourceLock(sourceBlockers)&&Boolean(values.createPayable)&&Boolean(row.createPayable)
+      &&String(row.date||'')===String(values.date||businessDate(new Date(now)))&&String(row.project||'')===String(project.id)
+      &&clean(row.category)===(clean(values.category)||'其他工程費用')&&clean(row.description)===clean(values.description)
+      &&num(row.amount)===amount&&String(row.vendor||'')===String(vendor?.id||'')
+      &&(!clean(values.payeeName)||sameName(values.payeeName,row.vendorName));
+    if(noteOnly){
+      Object.assign(row,{note:clean(values.note),updatedAt:now});Object.assign(linked,{note:row.note,updatedAt:now});
+      persist(`修改案場成本備註 ${project.name}`,{projectCostId:row.id,kind:'SOURCE_NOTE_ONLY'});return row;
+    }
+    requirePayableSourceChange(linked,'此成本','修改',sourceBlockers);
     if(values.createPayable&&!vendor){if(!payeeName)throw new Error('產生應付時請選擇或輸入廠商／收款人');vendor=state.vendors.find((item)=>sameName(item.name,payeeName));if(!vendor){vendor={id:uid(),name:payeeName,createdAt:now,updatedAt:now};state.vendors.unshift(vendor)}}
     Object.assign(row,{date:values.date||businessDate(new Date(now)),project:project.id,projectName:project.name,category:clean(values.category)||'其他工程費用',description:clean(values.description),amount,vendor:vendor?.id||'',vendorName:vendor?.name||payeeName||'',createPayable:Boolean(values.createPayable),note:clean(values.note),updatedAt:now});
     if(!id)state.projectCosts.unshift(row);
@@ -7339,7 +7433,7 @@
     persist(`${id?'修改':'新增'}案場其他成本 ${project.name}`); return row;
   }
   async function deleteProjectCost(id) {
-    requireStoreTransactionDraft();const row=state.projectCosts.find((item)=>item.id===id);if(!row)return false;const payable=state.payables.find((item)=>item.id===row.payableId);if(payableLocked(payable))throw new Error('此成本的應付已有付款紀錄，不能直接刪除');state.projectCosts=state.projectCosts.filter((item)=>item.id!==id);if(payable)state.payables=state.payables.filter((item)=>item.id!==payable.id);persist('刪除案場其他成本');return true;
+    requireStoreTransactionDraft();const row=state.projectCosts.find((item)=>item.id===id);if(!row)return false;const payable=payableForProjectCost(row);requirePayableSourceChange(payable,'此成本','刪除');state.projectCosts=state.projectCosts.filter((item)=>item.id!==id);if(payable)state.payables=state.payables.filter((item)=>item.id!==payable.id);persist('刪除案場其他成本');return true;
   }
   function quotationTotals(lines, taxMode = '未稅', mode = '', lumpSumTotal = 0) {
     const normalized=pricingMode(mode),entered = Math.round(normalized==='lump_sum'?num(lumpSumTotal):(lines || []).reduce((sum, line) => sum + (line.pricingType==='lump_sum'?num(line.lumpSumAmount??line.subtotal):num(line.subtotal ?? num(line.qty) * num(line.price))), 0));
@@ -7524,6 +7618,7 @@
     return principal;
   }
   function coordinatedStorage(operation,work,{readOnly=false}={}) {
+    if(deviceModeTransition&&!readOnly)return Promise.reject(storeError('裝置資料模式正在切換，請稍後再執行資料操作。','DEVICE_MODE_BUSY'));
     if(!navigator.locks?.request)return Promise.reject(storeError('目前瀏覽器不支援安全資料交易鎖','STORE_LOCK_UNAVAILABLE'));
     if(readOnly)return navigator.locks.request(STORE_LOCK_NAME,{mode:'shared',ifAvailable:true},lock=>{
       if(!lock)throw storeError('資料正在提交，請稍後再試','STORE_BUSY');return work();
@@ -7610,6 +7705,7 @@
     return result;
   }
   async function loadEphemeralSnapshot(value,options={}) {
+    if(deviceModeTransition)throw storeError('裝置資料模式正在切換，暫停載入其他雲端版本。','DEVICE_MODE_BUSY');
     const userId=storeCurrentUserId();
     if(!userId||!options.userId||String(options.userId)!==userId)throw storeError('臨時裝置登入帳號驗證失敗','EPHEMERAL_PRINCIPAL_MISMATCH');
     if(storeTrustedForCurrentUser())throw storeError('公司信任裝置不可進入臨時記憶體模式','EPHEMERAL_MODE_REJECTED');
@@ -7621,6 +7717,49 @@
     ephemeralSession={active:true,userId,remoteSyncVersion:options.syncVersion??null,remoteUpdatedAt:String(options.updatedAt||''),remoteFingerprint:String(options.fingerprint||''),memoryBaseline:''};
     ephemeralSession.memoryBaseline=ephemeralBaseline();
     return publishedState;
+  }
+  // The fence is acquired before the first await. Mode changes never write,
+  // normalize or remove a business snapshot, journal or emergency mirror.
+  async function transitionDeviceMode(mode,options={}) {
+    const userId=storeCurrentUserId(),next=mode==='trusted'?'trusted':'temporary';
+    const busy=()=>activeStoreWriters||queuedStoreWriters||activeStoreTransaction||persistenceInFlight||storeLoadPromise;
+    if(!userId||String(options.userId||'')!==userId)throw storeError('登入帳號已變更，請重新確認裝置模式。','AUTH_CHANGED');
+    if(deviceModeTransition||busy()||!publishedState||storeRecoveryBlocked||receiptWritesBlocked)throw storeError('另有資料儲存或復原進行中，請完成後再切換裝置模式。','DEVICE_MODE_BUSY');
+    if(!navigator.locks?.request||typeof options.prepare!=='function'||typeof options.guard!=='function')throw storeError('無法安全切換裝置模式，原模式與資料均保留。','DEVICE_MODE_UNAVAILABLE');
+    const prior=publishedState,epoch=ephemeralSessionEpoch,priorTrust=localStorage.getItem(DEVICE_TRUST_KEY),wasEphemeral=isEphemeralMode();
+    const lease={userId};deviceModeTransition=lease;
+    const guard=()=>{
+      if(deviceModeTransition!==lease||storeCurrentUserId()!==userId||ephemeralSessionEpoch!==epoch||publishedState!==prior||busy()||localStorage.getItem(DEVICE_TRUST_KEY)!==priorTrust||!options.guard())throw storeError('登入、資料或編輯狀態已變更，裝置模式尚未切換。','DEVICE_MODE_CHANGED');
+    };
+    try{
+      return await navigator.locks.request(STORE_LOCK_NAME,{mode:'exclusive',ifAvailable:true},async lock=>{
+        if(!lock)throw storeError('另一個頁面正在儲存資料，請完成後再切換裝置模式。','DEVICE_MODE_BUSY');
+        guard();
+        if(!wasEphemeral){
+          const observation=await readStorageObservation({existingOnly:true});assertObservationCommitted(observation);guard();
+          if(storeStateFingerprint(observation.values[STATE_KEY])!==storeStateFingerprint(prior))throw storeError('本機資料已變更，請重新核對同步狀態後再切換。','STALE_STORE_STATE');
+        }
+        const snapshot=portableStoreSnapshot(prior),snapshotFingerprint=storeStateFingerprint(snapshot),prepared=await options.prepare({data:snapshot,ephemeral:wasEphemeral});guard();
+        if(storeStateFingerprint(snapshot)!==snapshotFingerprint)throw storeError('切換裝置模式不可修改業務資料，原模式與資料均保留。','DEVICE_MODE_CHANGED');
+        const candidate=next==='temporary'?validateReplacementSnapshot(snapshot):null;
+        if(next==='temporary'&&(!prepared||!prepared.fingerprint||prepared.syncVersion==null))throw storeError('尚未驗證臨時裝置的雲端基準，原模式與資料均保留。','DEVICE_MODE_UNVERIFIED');
+        const record={schema:DEVICE_TRUST_SCHEMA,version:1,mode:next,userId,updatedAt:new Date().toISOString()},encoded=JSON.stringify(record);
+        try{
+          localStorage.setItem(DEVICE_TRUST_KEY,encoded);
+          if(localStorage.getItem(DEVICE_TRUST_KEY)!==encoded)throw storeError('裝置信任設定無法驗證，原本資料保留。','DEVICE_MODE_VERIFY_FAILED');
+        }catch(error){
+          if(localStorage.getItem(DEVICE_TRUST_KEY)===encoded)setStorageRaw(localStorage,DEVICE_TRUST_KEY,priorTrust);
+          throw error;
+        }
+        if(next==='temporary'){
+          ephemeralSessionEpoch+=1;publishedState=freezeStoreState(candidate);state=publishedState;storeLoadPromise=null;
+          settledStateFingerprint=storeStateFingerprint(candidate);lastSettledMemoryFingerprint=receiptStateFingerprint(candidate);
+          ephemeralSession={active:true,userId,remoteSyncVersion:prepared.syncVersion,remoteUpdatedAt:String(prepared.updatedAt||''),remoteFingerprint:String(prepared.fingerprint),memoryBaseline:''};
+          ephemeralSession.memoryBaseline=ephemeralBaseline();
+        }else if(wasEphemeral)clearEphemeralSession();
+        return freezeStoreState({mode:next,trusted:next==='trusted',explicit:true,updatedAt:record.updatedAt,wasEphemeral});
+      });
+    }finally{if(deviceModeTransition===lease)deviceModeTransition=null}
   }
   function clearEphemeralSession() {
     ephemeralSessionEpoch+=1;
@@ -8793,7 +8932,7 @@
     getState:()=>publishedState,
     storeTransactionDiagnostic,
     refreshDailyDraftBase,readCommittedSnapshot,remoteApplyReadiness,repairEmergencyMirrorForRemoteApply,legacyBootstrapEvidence,applyRemoteSnapshot,replaceSnapshot,recoveryPreview,recoverStore,
-    loadEphemeralSnapshot,clearEphemeralSession,isEphemeralMode,
+    loadEphemeralSnapshot,clearEphemeralSession,isEphemeralMode,transitionDeviceMode,
     getLastStoreTransactionResult:()=>lastStoreTransactionResult,
     persist:()=>Promise.reject(storeError('直接 persist 已停用；請使用正式 Store 寫入 API','DIRECT_PERSIST_FORBIDDEN'))
   };

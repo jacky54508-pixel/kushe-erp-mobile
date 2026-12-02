@@ -108,6 +108,7 @@
   const requestControllers = new Set();
   let billingAllowanceCapability = null;
   let billingAllowanceReady = null;
+  let deviceModeChangePromise = null;
 
   function observedPrincipal() {
     const gate = window.KusheAuthGate;
@@ -144,21 +145,66 @@
   }
 
   function setDeviceMode(mode) {
-    const next=mode==='trusted'?'trusted':'temporary',userId=observedPrincipal();
-    if(!userId)throw new CloudSyncError('AUTH_REQUIRED');
-    const wasEphemeral=Boolean(window.KuSheERPStore?.isEphemeralMode?.());
-    const record={schema:DEVICE_TRUST_SCHEMA,version:1,mode:next,userId,updatedAt:new Date().toISOString()};
-    const encoded=JSON.stringify(record);
-    window.localStorage.setItem(DEVICE_TRUST_KEY,encoded);
-    if(window.localStorage.getItem(DEVICE_TRUST_KEY)!==encoded)throw new CloudSyncError('VERIFY_FAILED');
-    stopAutoBackup();
-    window.dispatchEvent(new CustomEvent('kushe:device-trust-changed',{detail:{mode:next,trusted:next==='trusted'}}));
-    if(next==='trusted'&&wasEphemeral){
-      window.KuSheERPStore?.clearEphemeralSession?.();
-      window.requestAnimationFrame(()=>window.location.reload());
-    }else if(next==='trusted')void startAutoBackup().catch(()=>{});
-    else setAutoState('DEVICE_TRUST_REQUIRED',{pending:false,armed:false});
-    return deviceSecurityStatus();
+    if(deviceModeChangePromise)return deviceModeChangePromise;
+    const next=mode==='trusted'?'trusted':'temporary';
+    const work=async()=>{
+      const userId=observedPrincipal(),store=window.KuSheERPStore,editor=editorReadiness();
+      if(!userId)throw new CloudSyncError('AUTH_REQUIRED');
+      if(!editor.safe)throw new CloudSyncError('DEVICE_MODE_EDITOR_DIRTY');
+      if(busy||activeOperation||pendingOperations.size||autoRunning||cloudPollRunning||cloudRequest||requestControllers.size)throw new CloudSyncError('DEVICE_MODE_BUSY');
+      if(!store?.transitionDeviceMode)throw new CloudSyncError('DEVICE_MODE_UNAVAILABLE');
+      const shell=document.getElementById('appShell');
+      if(!shell||!('inert' in shell))throw new CloudSyncError('DEVICE_MODE_UNAVAILABLE');
+      const resumeAuto=autoStarted,priorInert=shell.inert,priorMemory=store.getState?.(),priorTemporaryBaseline=temporarySessionBaseline,resumeTemporaryEvents=cloudEventsEnabled;
+      stopAutoBackup();
+      const generation=syncGeneration;
+      let prepared=null,local=null,remote=null,row=null,auth=null,completed=false,result=null;
+      const guard=()=>{
+        const current=editorReadiness(true);
+        return observedPrincipal()===userId&&generation===syncGeneration&&current.safe&&current.generation===editor.generation;
+      };
+      editorLease=true;shell.inert=true;
+      try{
+        result=await store.transitionDeviceMode(next,{userId,guard,prepare:async snapshot=>{
+          auth=await authContext();
+          if(!guard())throw new CloudSyncError('DEVICE_MODE_CHANGED');
+          if(next==='trusted')return null;
+          local=await snapshotInfo(snapshot.data);
+          // A legacy credential-only field must not be silently removed or
+          // carried into a new cloud-only writer with a different payload.
+          if(await fingerprint(snapshot.data)!==local.fingerprint)throw new CloudSyncError('DEVICE_MODE_SETTINGS_REVIEW_REQUIRED');
+          const firstRow=await readRemote(auth),firstRemote=firstRow?await validateRemoteSnapshot(firstRow.data,firstRow.updated_at):null;
+          if(!firstRow||!firstRemote||firstRemote.fingerprint!==local.fingerprint)throw new CloudSyncError('DEVICE_MODE_UNSYNCED');
+          row=await readRemote(await revalidatePrincipal(auth));remote=row?await validateRemoteSnapshot(row.data,row.updated_at):null;
+          if(!row||!remote||!sameSyncVersion(firstRow.sync_version,row.sync_version)||String(firstRow.updated_at||'')!==String(row.updated_at||'')||firstRemote.fingerprint!==remote.fingerprint||!guard())throw new CloudSyncError('RACE_BLOCKED');
+          prepared={userId,syncVersion:serverSyncVersion(row.sync_version),updatedAt:String(row.updated_at||''),fingerprint:remote.fingerprint};
+          return prepared;
+        }});
+        if(next==='temporary'){
+          temporarySessionBaseline=prepared;
+          currentStatus=classified('TEMPORARY_CLOUD_ONLY',auth,local,remote,row,false,false);
+          setAutoState('DEVICE_TRUST_REQUIRED',{pending:false,armed:false,message:'臨時裝置：雲端即時模式（本機不落地）'});
+        }
+        completed=true;
+      }finally{
+        editorLease=false;shell.inert=priorInert;
+        // Resume only after the Store has released its transition fence.
+        if(!completed&&resumeAuto&&observedPrincipal()===userId&&deviceAllowsAutomaticSync())window.setTimeout(()=>{void startAutoBackup().catch(()=>{})},0);
+        if(!completed&&priorTemporaryBaseline?.userId===userId&&observedPrincipal()===userId&&generation===syncGeneration&&store.isEphemeralMode?.()&&store.getState?.()===priorMemory){
+          temporarySessionBaseline=priorTemporaryBaseline;
+          setAutoState('DEVICE_TRUST_REQUIRED',{pending:false,armed:false,message:'臨時裝置：雲端即時模式（本機不落地）'});
+          if(resumeTemporaryEvents)window.setTimeout(()=>{if(observedPrincipal()===userId&&generation===syncGeneration&&store.isEphemeralMode?.())startCloudEvents()},0);
+        }
+      }
+      window.dispatchEvent(new CustomEvent('kushe:device-trust-changed',{detail:{mode:next,trusted:next==='trusted'}}));
+      if(next==='temporary')startCloudEvents();
+      else if(result.wasEphemeral)window.requestAnimationFrame(()=>window.location.reload());
+      else window.setTimeout(()=>{void startAutoBackup().catch(()=>{})},0);
+      return deviceSecurityStatus();
+    };
+    const pending=work();deviceModeChangePromise=pending;
+    pending.then(()=>{if(deviceModeChangePromise===pending)deviceModeChangePromise=null},()=>{if(deviceModeChangePromise===pending)deviceModeChangePromise=null});
+    return pending;
   }
 
   function observePrincipal() {
@@ -184,6 +230,7 @@
   // Deduplicate each entry point and serialize different entry points. A stale
   // operation keeps its slot until settlement, even if fetch ignores abort.
   function coordinate(kind, work) {
+    if(deviceModeChangePromise)return Promise.reject(new CloudSyncError('DEVICE_MODE_BUSY'));
     const userId = observePrincipal(), generation = syncGeneration;
     const key = generation + ':' + userId + ':' + kind;
     if (pendingOperations.has(key)) {

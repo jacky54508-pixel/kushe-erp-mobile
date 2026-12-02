@@ -124,7 +124,7 @@
               <div><dt>本機快取與自動同步</dt><dd>${device.trusted?'允許（仍受版本與衝突保護）':'不啟用（使用雲端即時模式）'}</dd></div>
               <div><dt>裝置信任</dt><dd>${device.explicit?'已明確設定':'尚未設定，安全預設為臨時裝置'}</dd></div>
             </dl>
-            <p class="settings-device-warning">${device.trusted?'此裝置可保留 ERP 本機快取。若是公司手機／辦公室電腦可維持此模式。':'臨時裝置的 ERP 業務資料僅保留在目前工作階段的記憶體，不寫入本機帳務快取。使用完畢後請登出。'}</p>
+            <p class="settings-device-warning">${device.trusted?'此裝置可保留 ERP 本機快取。若是公司手機／辦公室電腦可維持此模式。':'臨時裝置的 ERP 業務資料僅保留在目前工作階段的記憶體，不寫入本機帳務快取；儲存須連線並通過雲端版本檢查。先前信任模式留下的本機資料會保留，使用完畢後請登出。'}</p>
             <footer class="settings-actions"><button class="${device.trusted?'commission-secondary':'commission-primary'}" id="settingsDeviceTrust" type="button">${device.trusted?'取消公司信任':'設為公司信任裝置'}</button></footer>
           </article>
 
@@ -157,19 +157,23 @@
     setBusy(false);
   }
 
-  function changeDeviceTrust(mode) {
+  async function changeDeviceTrust(mode) {
+    if(busy)return;
     const trusted=mode==='trusted';
     const message=trusted
       ? '確定將這台裝置設為「公司信任裝置」嗎？\n\n只有公司持有、受你控制的手機或電腦才應啟用。啟用後允許安全自動同步與後續自動載入雲端資料。'
-      : '確定取消這台裝置的公司信任嗎？\n\n取消後會立即停止自動同步與自動雲端下載，但不會刪除這台裝置已經存在的 ERP 本機資料。';
+      : '確定取消這台裝置的公司信任嗎？\n\n系統會先核對本機與雲端資料一致，再切換為雲端即時模式；後續儲存不寫入本機帳務快取。既有本機資料會保留。\n\n若有未儲存內容、同步尚未完成或無法連線，會保留目前模式與資料，請處理後再試。';
     if(!window.confirm(message))return;
+    setBusy(true);
     try {
-      window.KusheCloudSync?.setDeviceMode?.(trusted?'trusted':'temporary');
-      window.KushePhase1?.toast?.(trusted?'已設為公司信任裝置':'已取消公司信任，自動同步已停止');
+      if(!window.KusheCloudSync?.setDeviceMode)throw new Error('裝置模式服務尚未就緒，請重新載入後再試。');
+      await window.KusheCloudSync.setDeviceMode(trusted?'trusted':'temporary');
+      window.KushePhase1?.toast?.(trusted?'已設為公司信任裝置':'已取消公司信任；後續儲存使用雲端即時模式，既有本機資料保留');
       render();
     } catch (error) {
-      window.KushePhase1?.toast?.(error?.message||'裝置信任設定失敗');
-    }
+      const messages={DEVICE_MODE_SETTINGS_REVIEW_REQUIRED:'本機含有需要另行安全核對的舊設定，裝置模式與資料均保留；請先完成安全設定核對，再切換模式。',DEVICE_MODE_EDITOR_DIRTY:'尚有未儲存內容或開啟中的表單，請先完成或取消編輯，再切換裝置模式。',DEVICE_MODE_BUSY:'資料正在儲存、同步或檢查中，裝置模式尚未切換；請完成後再試。',DEVICE_MODE_UNSYNCED:'本機與雲端尚未確認一致，裝置模式與資料均保留；請先完成雲端同步。',DEVICE_MODE_CHANGED:'登入、資料或編輯狀態已變更，裝置模式尚未切換；請重新核對。',RACE_BLOCKED:'雲端資料剛剛已更新，裝置模式尚未切換；請先重新核對同步。',AUTH_REQUIRED:'登入狀態已失效，裝置模式尚未切換；請重新登入。',AUTH_CHANGED:'登入帳號已變更，裝置模式尚未切換；請重新登入。',SERVER_ERROR:'無法完成雲端驗證，裝置模式與資料均保留；請確認網路後再試。',ERROR:'無法完成雲端驗證，裝置模式與資料均保留；請確認網路後再試。'};
+      window.KushePhase1?.toast?.(messages[error?.code]||(error?.name==='TypeError'?'無法完成雲端連線，裝置模式與資料均保留；請確認網路後再試。':error?.message)||'裝置信任設定失敗，原模式與資料均保留');
+    }finally{setBusy(false)}
   }
 
   async function save() {
