@@ -36,6 +36,7 @@
   const money = (value) => new Intl.NumberFormat('zh-TW', { style:'currency', currency:'TWD', maximumFractionDigits:0 }).format(Number(value) || 0);
   const number = (value) => Number(value) || 0;
   const normalizedProjectName = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('zh-Hant');
+  const agreedDailyRateRule = 'agreed-percent-v1';
   function splitPerformanceAmount(amount, count, index) {
     const parts = Math.max(0, Math.trunc(number(count)));
     const partIndex = Math.max(0, Math.trunc(number(index)));
@@ -49,7 +50,7 @@
     return [...(employeeIds||[])].reduce((sum,employeeId)=>{
       const employee=(employees||[]).find((row)=>String(row.id)===String(employeeId))||{};
       const raw=Object.prototype.hasOwnProperty.call(commissionRates,employeeId)?Number(commissionRates[employeeId]):Number(employee.commissionRate??25);
-      return sum+(Number.isFinite(raw)&&raw>=0&&raw<=50?Math.round(amount*raw/100):0);
+      return sum+(Number.isFinite(raw)&&raw>=0&&raw<=100?Math.round(amount*raw/100):0);
     },0);
   }
   const parseHouseBatch = (value) => {
@@ -770,6 +771,22 @@
     if(quickProjectSaveActive){window.KushePhase1?.toast('案場新增中，請稍候');return}
     let state=store.getState();
     const logs=batchId?(state.dailyLogs||[]).filter(log=>(log.batchId||log.id)===batchId):[];
+    if(batchId&&!logs.length)return window.KushePhase1?.toast('原每日施工來源不存在，請重新開啟核對。');
+    const hasRateSnapshot=log=>Object.prototype.hasOwnProperty.call(log,'commissionRateRule')||Object.prototype.hasOwnProperty.call(log,'commissionPoolBps');
+    const savedAgreedRates=(()=>{
+      if(!logs.length||logs.some(log=>log.commissionRateRule!==agreedDailyRateRule||log.commissionPolicy||log.commissionAgreementId||log.workOnly===true||typeof log.commissionEnabled!=='boolean'||!log.id||!log.groupId||!log.employee||!Number.isSafeInteger(log.commissionPoolBps)||log.commissionPoolBps<=0||log.commissionPoolBps>10000||typeof log.rate!=='number'||!Number.isFinite(log.rate)||log.rate<0||log.rate>100||!/^\d+(?:\.\d{1,2})?$/.test(String(log.rate))))return false;
+      const groups=new Map();logs.forEach(log=>{const key=String(log.groupId);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(log)});
+      let originalSignature='';
+      for(const [groupId,members] of groups){
+        const first=members[0],shares=members.map(log=>[String(log.employee),Math.round(log.rate*100)]).sort((a,b)=>a[0].localeCompare(b[0]));
+        if(new Set(shares.map(([id])=>id)).size!==members.length||new Set(members.map(log=>String(log.id))).size!==members.length||(state.dailyLogs||[]).filter(log=>String(log.groupId||'')===groupId).length!==members.length||members.some(log=>log.commissionPoolBps!==first.commissionPoolBps||String(log.project)!==String(first.project)||String(log.date)!==String(first.date)||String(log.batchId)!==String(first.batchId)||(log.commissionEnabled!==false)!==(first.commissionEnabled!==false))||shares.reduce((sum,[,bps])=>sum+bps,0)!==first.commissionPoolBps)return false;
+        const signature=JSON.stringify({pool:first.commissionPoolBps,enabled:first.commissionEnabled!==false,shares});
+        if(originalSignature&&originalSignature!==signature)return false;
+        originalSignature=signature;
+      }
+      return true;
+    })();
+    if(batchId&&logs.some(hasRateSnapshot)&&!savedAgreedRates)return window.KushePhase1?.toast('這筆施工的抽成規則或比例快照不一致，請先核對原紀錄；尚未修改資料。');
     if(logs.some(log=>log.billingId||(log.billingStatus&&log.billingStatus!=='未請款')))return window.KushePhase1?.toast('已進入請款流程的施工紀錄不可直接修改');
     if(logs.some(log=>store.payrollHistoryLock(log.employee,log.date).locked||store.dailyLogCommissionSettlementLock?.(log).locked))return window.KushePhase1?.toast('此施工紀錄已納入已付款薪資或已發案場抽成，為保留歷史帳務不可修改或刪除。');
     stopDailyDrawerViewport();
@@ -781,7 +798,7 @@
     projectGroups.forEach(log=>(log.items||[]).forEach(item=>lines.push({project:log.project,house:item.house||'',item:item.itemName||item.item||'',unit:item.unit||'式',qty:number(item.qty),inputPrice:number(item.unitPrice??item.inputPrice??item.price),taxMode:item.taxMode||'未稅',billable:item.billable!==false,workItemId:item.workItemId||'',sourceType:item.sourceType||(item.quotationId?'quotation':'manual'),quotationId:item.quotationId||item.quoteId||'',quotationLineId:item.quotationLineId||item.quoteLineId||'',quotationNo:item.quotationNo||'',pricingType:item.pricingType||'actual',lumpSumAmount:number(item.lumpSumAmount)})));
     const emptyLine=(project='',house='')=>({project,house,item:'',unit:'式',qty:'',inputPrice:0,taxMode:'未稅',billable:true,workItemId:'',sourceType:'',pricingType:'actual'});
     if(!lines.length&&!workOnly)lines=[emptyLine()];
-    const workLog=logs.find(log=>log.workMode&&log.workMode!=='none')||{},initialWorkMode=workLog.workMode||'none',commissionEnabled=!workOnly&&(!logs.length||logs.some(log=>number(log.performance)>0||prospectiveCommission(log))),layer=$('#commissionDrawerLayer');
+    const workLog=logs.find(log=>log.workMode&&log.workMode!=='none')||{},initialWorkMode=workLog.workMode||'none',commissionEnabled=!workOnly&&(savedAgreedRates?logs.some(log=>log.commissionEnabled!==false):!logs.length||logs.some(log=>number(log.performance)>0||prospectiveCommission(log))),layer=$('#commissionDrawerLayer');
     const projectOptions=(selected='')=>`<option value="">請選擇案場</option>${store.masterOptions('projects').map(project=>`<option value="${esc(project.id)}" ${String(project.id)===String(selected)?'selected':''}>${esc(label(store.getState(),'customers',project.customer,project.customerName||'未指定客戶'))}｜${esc(project.name)}</option>`).join('')}`;
     let employeeOptions=store.masterOptions('employees');
     const defaultCommissionRate=employee=>employee.commissionRate===undefined||employee.commissionRate===null||employee.commissionRate===''?25:number(employee.commissionRate);
@@ -795,6 +812,7 @@
       const id=String(employee.id);
       return [id,Object.prototype.hasOwnProperty.call(originalShares,id)?originalShares[id]:0];
     }));
+    let commissionRatesCustomized=Boolean(batchId);
     if(!logs.length)Object.assign(commissionRateDraft,splitPoolEvenly([...employeeIds]));
     const defaultCommissionBasis=employee=>employee.commissionBasis==='taxIncluded'?'taxIncluded':'preTax';
     const commissionBasisDraft=Object.fromEntries(employeeOptions.map(employee=>{const saved=logs.find(log=>String(log.employee)===String(employee.id)&&log.commissionBasis)?.commissionBasis;return [String(employee.id),saved==='taxIncluded'?'taxIncluded':saved==='preTax'?'preTax':'projectDefault']}));
@@ -817,6 +835,11 @@
     const form=$('#dailyWorkForm',layer),body=$('#dailyLines',layer),batchLayer=$('#dailyHouseBatchLayer',layer),batchInput=$('#dailyHouseBatchInput',layer),quickProjectLayer=$('#dailyQuickProjectLayer',layer),quickProjectForm=$('#dailyQuickProjectForm',layer);
     const quickBilling=window.KusheProjectBillingDefaults.mountQuick(quickProjectForm,store);
     form.noValidate=true;
+    if(savedAgreedRates){
+      const workOnlyChoice=$('input[name="entryMode"][value="workOnly"]',form);
+      workOnlyChoice.disabled=true;workOnlyChoice.title='本筆已保存一般施工的抽成約定，純點工請另建一筆。';
+      $('.daily-entry-mode-section .daily-section-title p',form).textContent='本筆已保存一般施工的抽成約定；可關閉業績抽成，純點工請另建一筆。';
+    }
     // P29: rearrange the existing controls; keep the original submit and money calculations.
     const drawer=$('.daily-compact',layer),paySection=$('.daily-pay-grid',form).closest('section'),payDetails=document.createElement('details');
     payDetails.className='daily-pay-details';payDetails.innerHTML='<summary><b>抽成與點工設定</b><span id="dailyPaySummary"></span><em>展開調整</em></summary><div class="daily-pay-details-body"></div>';
@@ -829,13 +852,33 @@
 
     let batchTemplate=null,quickProjectTargetGroup=null,draftSequence=0;
     const commissionRatePanel=$('#dailyCommissionRatePanel',form),workRatePanel=$('#dailyWorkRatePanel',form),constructionSection=$('#dailyConstructionSection',form),workOnlySection=$('#dailyWorkOnlySection',form),generalNoteField=$('#dailyGeneralNoteField',form),commissionToggle=$('#dailyCommissionToggle',form),workQtyLabel=$('#dailyWorkQtyLabel',form);form.elements.workDescription.value=workOnly?(first.note||''):'';
+    const dailyCommissionRule=()=>{
+      const newAgreement=logs.some(prospectiveCommission)||(form.elements.commissionEnabled.checked&&form.elements.entryMode?.value!=='workOnly'&&$$('[data-daily-commission-agreement] [data-agreement-enabled]:checked',form).some(input=>Boolean(input.closest('[data-daily-commission-agreement]')?.dataset.projectId)));
+      return newAgreement?'discounted-pretax-v1':!batchId||savedAgreedRates?agreedDailyRateRule:'legacy-50';
+    };
+    const commissionRateState=()=>{
+      const rule=dailyCommissionRule(),flexible=rule===agreedDailyRateRule,inputs=$$('input[name="dailyCommissionRate"]',form),maxBps=flexible?10000:5000;
+      const bps=inputs.map(input=>{const raw=input.value.trim(),value=Number(raw);return /^\d+(?:\.\d{1,2})?$/.test(raw)&&Number.isFinite(value)?Math.round(value*100):NaN});
+      const validRates=inputs.length===selectedEmployeeIds().length&&inputs.length>0&&bps.every(value=>Number.isFinite(value)&&value>=0&&value<=maxBps),totalBps=bps.every(Number.isFinite)?bps.reduce((sum,value)=>sum+value,0):null;
+      const valid=validRates&&(flexible?totalBps>0&&totalBps<=10000:totalBps===5000);
+      const total=inputs.reduce((sum,input)=>sum+(Number(input.value)||0),0);
+      const error=flexible?'每位員工抽成須為 0～100%，最多兩位小數，合計須大於 0% 且不得超過 100%；不計抽成請取消勾選「業績抽成」。':rule==='discounted-pretax-v1'?'本次包含新約定抽成，個人比例須為 0～50%，最多兩位小數，合計須為 50%。':'本筆沿用既有抽成規則，個人比例須為 0～50%，最多兩位小數，合計須為 50%；另有新約定請新增每日施工。';
+      return {rule,flexible,inputs,validRates,totalBps,total,valid,error};
+    };
+    const updateCommissionRuleNotice=rateState=>{
+      const rule=rateState.rule,note=$('[data-daily-rate-rule-note]',commissionRatePanel);
+      commissionRatePanel.dataset.rateRule=rule;
+      if(note)note.textContent=rule===agreedDailyRateRule?'預設總抽成 50%，可依本次約定調整；每人 0～100%，合計不得超過 100%。只保存本筆，既有歷史不會跟著改。':rule==='discounted-pretax-v1'?'本次包含「新約定抽成」，沿用總抽成 50% 規則；每人 0～50%，最多兩位小數。':'本筆為既有施工，沿用總抽成 50% 規則；每人 0～50%，最多兩位小數。另有新約定請新增每日施工。';
+      rateState.inputs.forEach(input=>{input.max=rateState.flexible?'100':'50'});
+    };
     const renderCommissionRatePanel=()=>{
       const selectedIds=$$('input[name="dailyEmployees"]:checked',form).map(input=>String(input.value)),isWorkOnly=form.elements.entryMode?.value==='workOnly';
       if(!selectedIds.length||isWorkOnly){commissionRatePanel.innerHTML='';commissionRatePanel.hidden=true;return}
       commissionRatePanel.hidden=false;
-      commissionRatePanel.innerHTML=`<div class="daily-commission-rate-heading"><div><b>本次抽成設定</b><small>總抽成比例固定 50%；預設平均分配，可自行調整個人比例；既有歷史不會跟著改。</small></div></div><div class="daily-commission-rate-list">${selectedIds.map(id=>{const employee=employeeOptions.find(item=>String(item.id)===id);if(!employee)return '';const fallback=defaultCommissionRate(employee),value=Object.prototype.hasOwnProperty.call(commissionRateDraft,id)?commissionRateDraft[id]:fallback,basis=commissionBasisDraft[id]||'projectDefault';return `<div class="daily-commission-rate-row"><span class="daily-commission-rate-employee"><b>${esc(employee.name)}</b><small>以請款未稅額 × 個人比例；0% 表示不參與抽成</small></span><label><span>本次抽成</span><span class="daily-commission-rate-input"><input type="number" inputmode="decimal" name="dailyCommissionRate" data-employee-id="${esc(id)}" min="0" max="50" step="0.01" value="${esc(value)}" aria-label="${esc(employee.name)} 本次抽成比例"><em>%</em></span></label></div>`}).join('')}</div><p id="dailyCommissionPoolStatus" class="daily-commission-pool-status" aria-live="polite"></p>`;
-      $$('input[name="dailyCommissionRate"]',commissionRatePanel).forEach(input=>{input.oninput=()=>{commissionRateDraft[String(input.dataset.employeeId)]=input.value;calc()};input.onchange=input.oninput});
+      commissionRatePanel.innerHTML=`<div class="daily-commission-rate-heading"><div><b>本次抽成設定</b><small data-daily-rate-rule-note></small></div></div><div class="daily-commission-rate-list">${selectedIds.map(id=>{const employee=employeeOptions.find(item=>String(item.id)===id);if(!employee)return '';const fallback=defaultCommissionRate(employee),value=Object.prototype.hasOwnProperty.call(commissionRateDraft,id)?commissionRateDraft[id]:fallback,basis=commissionBasisDraft[id]||'projectDefault';return `<div class="daily-commission-rate-row"><span class="daily-commission-rate-employee"><b>${esc(employee.name)}</b><small>以請款未稅額 × 個人比例；0% 表示不參與抽成</small></span><label><span>本次抽成</span><span class="daily-commission-rate-input"><input type="number" inputmode="decimal" name="dailyCommissionRate" data-employee-id="${esc(id)}" min="0" max="100" step="0.01" value="${esc(value)}" aria-label="${esc(employee.name)} 本次抽成比例"><em>%</em></span></label></div>`}).join('')}</div><p id="dailyCommissionPoolStatus" class="daily-commission-pool-status" aria-live="polite"></p>`;
+      $$('input[name="dailyCommissionRate"]',commissionRatePanel).forEach(input=>{input.oninput=()=>{commissionRatesCustomized=true;commissionRateDraft[String(input.dataset.employeeId)]=input.value;calc()};input.onchange=input.oninput});
       $$('select[name="dailyCommissionBasis"]',commissionRatePanel).forEach(select=>{select.onchange=()=>{commissionBasisDraft[String(select.dataset.employeeId)]=select.value;calc()}});
+      updateCommissionRuleNotice(commissionRateState());
     };
     const renderWorkRatePanel=()=>{
       const selectedIds=$$('input[name="dailyEmployees"]:checked',form).map(input=>String(input.value)),mode=form.elements.workMode.value,qty=number(form.elements.workQty.value);
@@ -860,16 +903,20 @@
     const refreshChoices=row=>{$('.daily-line-choice',row).innerHTML=choiceOptions(rowDraft(row));updateHint(row)};
     const applyChoice=row=>{const select=$('.daily-line-choice',row),matched=lineChoices($('.daily-line-project',row).value).find(item=>choiceKey(item)===select.value);if(!matched){clearQuote(row);if(!select.value){row.dataset.sourceType='';row.dataset.itemName='';$('.daily-line-item',row).value=''}updateHint(row);return select.value==='manual'}const quoted=matched.sourceType==='quotation';Object.assign(row.dataset,{sourceType:quoted?'quotation':'manual',quotationId:quoted?matched.quotationId:'',quotationLineId:quoted?matched.quotationLineId:'',quotationNo:quoted?(matched.quotationNo||''):'',pricingType:matched.pricingType||'actual',lumpSumAmount:String(number(matched.lumpSumAmount)),itemName:matched.item});const item=$('.daily-line-item',row),unit=$('.daily-line-unit',row),price=$('.daily-line-price',row),tax=$('.daily-line-tax',row),billable=$('.daily-billable input',row);item.value=matched.item;item.readOnly=quoted;unit.value=matched.unit||'式';unit.readOnly=quoted;price.value=matched.pricingType==='lump_sum'?number(matched.lumpSumAmount):number(matched.price);price.readOnly=quoted;tax.value=matched.taxMode||'未稅';tax.disabled=quoted;billable.checked=matched.pricingType!=='lump_sum';billable.disabled=matched.pricingType==='lump_sum';updateHint(row);return true};
     const calc=()=>{
+      form._dailySubmitContext?.agreements?.refresh();
       const isWorkOnly=form.elements.entryMode?.value==='workOnly';
       let gross=0,untaxed=0,taxIncluded=0,billing=0;
       if(!isWorkOnly)$$('.daily-line',body).forEach((row)=>{const isLump=row.dataset.pricingType==='lump_sum',qty=number($('.daily-line-qty',row).value),price=number($('.daily-line-price',row).value),subtotal=isLump?0:qty*price,taxMode=$('.daily-line-tax',row).value,lineUntaxed=taxMode==='含稅'?Math.round(subtotal/(1+(number(state.settings.defaultTax)||5)/100)):subtotal,lineTaxIncluded=taxMode==='含稅'?subtotal:lineUntaxed+Math.round(lineUntaxed*(number(state.settings.defaultTax)||5)/100);gross+=subtotal;untaxed+=lineUntaxed;taxIncluded+=lineTaxIncluded;if(!isLump&&$('.daily-billable input',row).checked)billing+=lineUntaxed;row.dataset.previewSubtotal=String(subtotal);$('.daily-line-total',row).textContent=isLump?'進度紀錄':money(subtotal);$('.daily-line-untaxed',row).textContent=isLump?'總價不重複累計':`未稅 ${money(lineUntaxed)}`});
       const ids=selectedEmployeeIds(),rates=Object.fromEntries($$('input[name="dailyCommissionRate"]',form).map(input=>[input.dataset.employeeId,input.value])),commission=!isWorkOnly&&form.elements.commissionEnabled.checked?previewCommissionTotal(untaxed,ids,state.employees,rates):0,mode=form.elements.workMode.value,qty=number(form.elements.workQty.value),workRates=Object.fromEntries($$('input[name="dailyWorkRate"]',form).map(input=>[String(input.dataset.employeeId),number(input.value)])),work=mode==='none'?0:ids.reduce((sum,id)=>sum+qty*number(workRates[id]??workRateDraft[id]),0);
-      $('#dailyGrossTotal',layer).textContent=money(gross);$('#dailyUntaxedTotal',layer).textContent=money(untaxed);const pctTotal=ids.reduce((sum,id)=>sum+(Number(rates[id])||0),0),pctValid=ids.length>0&&ids.every(id=>{const raw=String(rates[id]??'').trim(),x=Number(raw);return raw!==''&&Number.isFinite(x)&&x>=0&&x<=50&&Math.abs(x*100-Math.round(x*100))<0.000001;})&&Math.abs(pctTotal-50)<0.000001;
+      $('#dailyGrossTotal',layer).textContent=money(gross);$('#dailyUntaxedTotal',layer).textContent=money(untaxed);const rateState=commissionRateState(),pctTotal=rateState.total,pctValid=rateState.valid;updateCommissionRuleNotice(rateState);
       const poolStatus=$('#dailyCommissionPoolStatus',form);
-      if(poolStatus){poolStatus.dataset.valid=String(pctValid);poolStatus.textContent=form.elements.commissionEnabled.checked?'總抽成分配 '+pctTotal.toFixed(2)+'% / 50%'+(pctValid?' ✓':'（須合計 50% 才能儲存）'):'本次不計抽成';}
+      if(poolStatus){
+        poolStatus.dataset.valid=String(pctValid);poolStatus.dataset.rule=rateState.rule;
+        const invalidHint=rateState.flexible?(!rateState.validRates?'（每人須為 0～100%，最多兩位小數）':rateState.totalBps===0?'（不計抽成請取消勾選「業績抽成」）':'（合計不得超過 100%）'):'（須合計 50% 才能儲存）';
+        poolStatus.textContent=form.elements.commissionEnabled.checked?'本次總抽成 '+pctTotal.toFixed(2)+'%'+(rateState.flexible?'（合計上限 100%）':' / 50%')+(pctValid?' ✓':invalidHint):savedAgreedRates?'本次不計抽成；已保存的人員與 '+logs[0].commissionPoolBps/100+'% 比例仍保留。':'本次不計抽成';
+      }
       $('#dailyCommissionTotal',layer).textContent=!isWorkOnly&&form.elements.commissionEnabled.checked&&!pctValid?'比例待調整':money(commission);$('#dailyBillingTotal',layer).textContent=money(billing);$('#dailyWorkTotal',layer).textContent=money(work);if(workQtyLabel)workQtyLabel.textContent=mode==='hourly'?'點工時數':'點工天數';$$('[data-work-card]',workRatePanel).forEach(card=>{const input=$('input[name="dailyWorkRate"]',card),total=$('[data-work-card-total]',card),rate=number(input?.value);if(total)total.textContent=rate>0&&qty>0?money(rate*qty):'尚未計算'});$$('.daily-house-group',body).forEach(group=>{$('.daily-house-subtotal',group).textContent=money(isWorkOnly?0:$$('.daily-line',group).reduce((sum,row)=>sum+number(row.dataset.previewSubtotal),0))});
       totals.hidden=isWorkOnly;
-      form._dailySubmitContext?.agreements?.refresh();
       const filled=$$('.daily-line',body).filter(row=>Number($('.daily-line-qty',row).value)>0),houses=new Set(filled.map(row=>groupKey(groupProject(row),groupHouse(row.closest('.daily-house-group')))));
       $('#dailyDraftCount',form).textContent=isWorkOnly?`${ids.length} 位員工 · 點工薪資 ${money(work)}`:`${ids.length} 位員工 · ${houses.size} 戶 · ${filled.length} 項施工`;
       const staff=ids.map(id=>{const employee=employeeOptions.find(item=>String(item.id)===id);return `${employee?.name||id} ${rates[id]??commissionRateDraft[id]}%（未稅）`});
@@ -1074,7 +1121,13 @@
     const initialGroups=new Map();lines.forEach((line,index)=>{const key=groupKey(line.project,line.house);if(!initialGroups.has(key))initialGroups.set(key,[]);initialGroups.get(key).push({...line,draftOrder:index})});draftSequence=lines.length;
     initialGroups.forEach(groupLines=>createGroup(groupLines[0].project,groupLines[0].house,groupLines));
     $('#addDailyLine',layer).onclick=()=>{const block=createProjectBlock('');createGroup('','',[emptyLine()],block);calc();$('.daily-house-project',block).focus()};
-    $$('input[name="dailyEmployees"]',form).forEach(input=>{input.onchange=()=>{Object.assign(commissionRateDraft,splitPoolEvenly(selectedEmployeeIds()));renderCommissionRatePanel();renderWorkRatePanel();calc()}});
+    $$('input[name="dailyEmployees"]',form).forEach(input=>{input.onchange=()=>{
+      const ids=selectedEmployeeIds();
+      if(!ids.length)commissionRatesCustomized=false;
+      if(!commissionRatesCustomized)Object.assign(commissionRateDraft,splitPoolEvenly(ids));
+      else if(input.checked)commissionRateDraft[String(input.value)]=0;
+      renderCommissionRatePanel();renderWorkRatePanel();calc();
+    }});
     $$('input[name="entryMode"]',form).forEach(input=>{input.onchange=applyEntryMode});
     form.elements.workMode.onchange=()=>{const mode=form.elements.workMode.value;if(mode!==currentWorkRateMode)resetWorkRatesForMode(mode);renderWorkRatePanel();calc()};form.elements.workMode.oninput=form.elements.workMode.onchange;
     form.elements.workQty.oninput=()=>{renderWorkRatePanel();calc()};form.elements.workQty.onchange=form.elements.workQty.oninput;form.elements.commissionEnabled.oninput=calc;form.elements.commissionEnabled.onchange=calc;
@@ -1086,18 +1139,20 @@
     };
     const validateRows=rows=>{
       const selected=$$('input[name="dailyEmployees"]:checked',form),current=store.getState(),isWorkOnly=form.elements.entryMode?.value==='workOnly';
+      if(savedAgreedRates&&isWorkOnly){const error=new Error('本筆已保存一般施工的抽成約定，不可轉為純點工；請另建一筆純點工。');error.dailyField='commissionRate';throw error}
       if(!selected.length){const error=new Error('請至少選擇一位員工');error.dailyField='employee';throw error}
       const mode=form.elements.workMode.value,qty=Number(form.elements.workQty.value);
       if(isWorkOnly){if(!['daily','hourly'].includes(mode)){const error=new Error('純點工／修繕必須選擇日薪或時薪');error.dailyField='workQty';throw error}if(!Number.isFinite(qty)||qty<=0){const error=new Error('請填寫有效的點工天數／時數');error.dailyField='workQty';throw error}if(!form.elements.workDescription.value.trim()){const error=new Error('請填寫今日修繕內容或實際工作地點');error.dailyField='note';throw error}}
       else if(mode!=='none'&&(!Number.isFinite(qty)||qty<=0)){const error=new Error('請填寫有效的點工天數／時數');error.dailyField='workQty';throw error}
       if(mode!=='none')selected.forEach(input=>{const rate=$$('input[name="dailyWorkRate"]',form).find(node=>String(node.dataset.employeeId)===String(input.value)),employee=employeeOptions.find(item=>String(item.id)===String(input.value));if(!rate||number(rate.value)<=0){const error=new Error(`員工 ${employee?.name||input.value} 尚未設定有效${mode==='hourly'?'時薪':'日薪'}，請先至員工主檔設定`);error.dailyField='workRate';error.employeeId=input.value;throw error}});
       if(isWorkOnly)return;
-      if(form.elements.commissionEnabled.checked){
-        const inputs=$$('input[name="dailyCommissionRate"]',form);
-        const bps=inputs.map(input=>{const raw=input.value.trim(),v=Number(raw);return raw!==''&&Number.isFinite(v)&&Math.abs(v*100-Math.round(v*100))<0.000001?Math.round(v*100):NaN});
-        if(!inputs.length||bps.some((x)=>!Number.isFinite(x)||x<0||x>5000)||bps.reduce((sum,x)=>sum+x,0)!==5000){
-          const error=new Error('所有抽成員工比例必須合計 50%，每人 0～50%，最多兩位小數；本筆尚未儲存。');
-          error.dailyField='commissionRate';throw error;
+      if(form.elements.commissionEnabled.checked||savedAgreedRates){
+        const rateState=commissionRateState(),failRate=message=>{const error=new Error(message+' 本筆尚未儲存。');error.dailyField='commissionRate';throw error};
+        if(savedAgreedRates&&rateState.rule!==agreedDailyRateRule)failRate('本筆已保存一般施工的抽成約定，不可改為新約定抽成。');
+        if(!rateState.valid)failRate(rateState.error);
+        if(savedAgreedRates&&!form.elements.commissionEnabled.checked){
+          const ids=selectedEmployeeIds(),originalIds=Object.keys(originalShares);
+          if(ids.length!==originalIds.length||ids.some(id=>!Object.prototype.hasOwnProperty.call(originalShares,id))||rateState.inputs.some(input=>Math.round(Number(input.value)*100)!==Math.round(originalShares[String(input.dataset.employeeId)]*100)))failRate('關閉抽成時須保留原來的人員與比例；若要調整，請先勾選「業績抽成」。');
         }
       }
       const ids=new Set();
@@ -1105,6 +1160,7 @@
       if(!rows.length)throw new Error('請至少填寫一筆施工項目');
     };
     form._dailySubmitContext={batchId,strictRows:true,workOnly:()=>form.elements.entryMode?.value==='workOnly',validateRows,showRowError,afterCommit:async()=>{if(batchId||form.elements.entryMode?.value==='workOnly'){dailySubmitInFlight=false;closeDrawer();render();return}const templates=$$('.daily-project-block',body).map(block=>{const group=block._dailyTemplate&&block.contains(block._dailyTemplate)?block._dailyTemplate:$('.daily-house-group',block);return {project:groupProject(block),lines:group?groupRows(group).map(nextHouseLine):[]}});form._dailySubmitContext?.agreements?.captureNext();state=store.getState();body.replaceChildren();templates.forEach(template=>{const block=createProjectBlock(template.project);createGroup(template.project,'',template.lines.length?template.lines:[emptyLine(template.project)],block)});form._dailySubmitContext?.agreements?.restoreNext();calc();form.dataset.committed='false';$('.daily-house-name',body)?.focus()}};
+    form._dailySubmitContext.commissionRateRule=()=>savedAgreedRates||!batchId&&form.elements.entryMode?.value!=='workOnly'&&form.elements.commissionEnabled.checked&&dailyCommissionRule()===agreedDailyRateRule?agreedDailyRateRule:'';
     form.onsubmit=event=>{if(!quantityLayer.hidden){event.preventDefault();return}return submitDaily(event)};
     $$('.commission-drawer-backdrop,.commission-drawer-close,[data-cancel]',layer).forEach(button=>button.addEventListener('click',closeDrawer));
     // Bind essential controls before optional commission-panel initialization.
@@ -1123,6 +1179,7 @@
       if(row){refreshChoices(row);applyChoice(row);calc()}
     };
     if(window.KusheCommissionAgreements)form._dailySubmitContext.agreements=window.KusheCommissionAgreements.attachDaily(form,{batchId,logs});
+    form.addEventListener('change',event=>{if(event.target.matches('[data-agreement-enabled]'))calc()});
     if(window.KusheDailyDraftReview)form._dailySubmitContext.review=window.KusheDailyDraftReview.attach(form,form._dailySubmitContext,state);
     startDailyDrawerViewport(layer);
   }
@@ -1147,6 +1204,7 @@
       const values = {date:form.elements.date.value,employeeIds:$$('input[name="dailyEmployees"]:checked',form).map(input=>input.value),commissionRates:Object.fromEntries($$('input[name="dailyCommissionRate"]',form).map(input=>[input.dataset.employeeId,input.value])),commissionBases:Object.fromEntries($$('select[name="dailyCommissionBasis"]',form).map(select=>[select.dataset.employeeId,select.value])),workRates:Object.fromEntries($$('input[name="dailyWorkRate"]',form).map(input=>[input.dataset.employeeId,input.value])),lines,workOnly,commissionEnabled:workOnly?false:form.elements.commissionEnabled.checked,workMode:form.elements.workMode.value,workQty:number(form.elements.workQty.value),note:(workOnly?form.elements.workDescription.value:form.elements.note.value).trim()};
       const agreements=context?.agreements?.read();
       if(agreements&&Object.keys(agreements).length)values.commissionAgreementsByProject=agreements;
+      else if(context?.commissionRateRule?.()===agreedDailyRateRule)values.commissionRateRule=agreedDailyRateRule;
       return values;
   }
   async function submitDaily(event) {

@@ -10,7 +10,7 @@ const esc=x=>tx(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"'
 const money=v=>Number.isFinite(v)?'NT$ '+Math.round(v).toLocaleString('zh-TW'):'待查核';
 const statusText={candidate:'待核准更正',correct:'已符合規則',blocked:'待人工核對'};
 function inspect(state,store){
- if(!state||!store)return {readOnly:true,rows:[],counts:{candidate:0,correct:0,blocked:0},candidateDelta:0};
+ if(!state||!store)return {readOnly:true,rows:[],counts:{candidate:0,correct:0,blocked:0},candidateDelta:0,excludedRateRuleGroups:0};
  const groups=new Map(),months=new Map(),byCommission=new Map(),byBilling=new Map();
  for(const x of arr(state.dailyLogs)){
   if(x.workOnly===true||!x.project||!arr(x.items).length)continue;
@@ -31,8 +31,14 @@ function inspect(state,store){
  }
  const payrollViews=arr(store.monthlyPayrollGroups?.());
  for(const view of payrollViews)months.set(tx(view.employeeId)+'|'+tx(view.month),view);
- const rows=[],counts={candidate:0,correct:0,blocked:0};let candidateDelta=0,blockedDelta=0;
+ const rows=[],counts={candidate:0,correct:0,blocked:0};let candidateDelta=0,blockedDelta=0,excludedRateRuleGroups=0;
  for(const [batchKey,logs] of groups){
+  // K37 records retain their own agreed percentages. This legacy 50% report
+  // must never offer them as historical correction or backpay candidates.
+  if(logs.some(log=>Object.prototype.hasOwnProperty.call(log,'commissionRateRule')||Object.prototype.hasOwnProperty.call(log,'commissionPoolBps'))){
+   excludedRateRuleGroups++;
+   continue;
+  }
   const first=logs[0],gid=tx(first.groupId||first.id),pid=proj(first),project=arr(state.projects).find(x=>tx(x.id)===pid);
   const title=project?.name||first.projectName||'未知案場',errors=[];
   const block=t=>{if(!errors.includes(t))errors.push(t)};
@@ -96,7 +102,7 @@ function inspect(state,store){
  }
  const rank={candidate:0,blocked:1,correct:2};
  rows.sort((a,b)=>rank[a.status]-rank[b.status]||b.date.localeCompare(a.date)||a.project.localeCompare(b.project,'zh-Hant'));
- return {readOnly:true,policy:'PRETAX_50_PERCENT_POOL',rows,counts,candidateDelta,blockedDelta,generatedAt:new Date().toISOString()};
+ return {readOnly:true,policy:'PRETAX_50_PERCENT_POOL',rows,counts,candidateDelta,blockedDelta,excludedRateRuleGroups,generatedAt:new Date().toISOString()};
 }
 function open(store){
  const prev=document.getElementById('kusheCommissionAuditLayer');if(prev)prev.remove();
@@ -106,7 +112,7 @@ function open(store){
  document.body.appendChild(layer);
  const root=layer.querySelector('.commission-audit-body');
  const summary=document.createElement('div');summary.className='commission-audit-summary';
- summary.innerHTML='<p>只讀取目前已載入的帳務快照；不會新增、刪除或更改資料。正確比例為全案未稅金額 × 個人抽成比例，員工合計固定 50%。</p><div><span>待核准更正：<b>'+report.counts.candidate+' 組</b></span><span>已符合：<b>'+report.counts.correct+' 組</b></span><span>需人工核對：<b>'+report.counts.blocked+' 組</b></span><span>可核對候選差額：<b>'+money(report.candidateDelta)+'</b></span></div><p>注意：上述差額只是預估，未對真實資料進行修正；已付款、來源不清、混合請款或總比例不等於50%的紀錄全部列為待人工核對。</p>';
+ summary.innerHTML='<p>只讀取目前已載入的帳務快照；本報表核對舊版合計 50% 的歷史規則，不會新增、刪除或更改資料。抽成按全案未稅金額 × 個人抽成比例核對。</p><div><span>待核准更正：<b>'+report.counts.candidate+' 組</b></span><span>已符合：<b>'+report.counts.correct+' 組</b></span><span>需人工核對：<b>'+report.counts.blocked+' 組</b></span><span>可核對候選差額：<b>'+money(report.candidateDelta)+'</b></span></div><p>另有 '+report.excludedRateRuleGroups+' 組保存本次比例規則的施工，未納入本報表，也不列為歷史更正或補發候選；此排除不代表已完成新規則的資料核對。</p><p>注意：上述差額只是預估，未對真實資料進行修正；舊版已付款、來源不清、混合請款或總比例不等於50%的紀錄全部列為待人工核對。</p>';
  root.appendChild(summary);
  const controls=document.createElement('div');controls.className='commission-audit-controls';
  controls.innerHTML='<label>類別<select data-audit-filter><option value="all">全部紀錄</option><option value="candidate">待核准更正</option><option value="blocked">待人工核對</option><option value="correct">已符合規則</option></select></label><button data-audit-csv type="button">匯出完整 CSV</button>';
