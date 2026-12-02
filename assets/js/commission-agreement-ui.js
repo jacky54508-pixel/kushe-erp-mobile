@@ -88,7 +88,7 @@
         panel = document.createElement('section'); panel.className = 'commission-agreement-panel'; panel.dataset.dailyCommissionAgreement = '';
         block.insertBefore(panel,$('[data-project-houses]',block)); panels.set(block,panel);
         if (editing) panel.innerHTML = '<b data-agreement-existing></b><p>本筆沿用已保存約定。新議定的其他施工請另建每日作業；不會把既有施工轉為另一份約定。</p>';
-        else panel.innerHTML = '<label><input type="checkbox" data-agreement-enabled><span><b>本案場本次為新議定施工，採折讓後未稅抽成</b><small class="ca-status">未勾選時沿用原約定，適用補登既有施工。</small></span></label><div data-agreement-details hidden><p>依議價折讓後未稅基數 × 個人比例；保留款、手續費不扣基數。此處先保存約定與暫估，正式抽成另行核定；付款依下方薪資約定。</p><div class="ca-fields">' +
+        else panel.innerHTML = '<label><input type="checkbox" data-agreement-enabled><span><b>本案場本次為新議定施工，採折讓後未稅抽成</b><small class="ca-status">本入口總抽成須為 50%；未勾選時按一般每日施工的本次比例保存。</small></span></label><div data-agreement-details hidden><p>各員工比例合計須為 50%。依議價折讓後未稅基數 × 個人比例；保留款、手續費不扣基數。此處先保存約定與暫估，正式抽成另行核定；付款依下方薪資約定。</p><div class="ca-fields">' +
           [['workScope','本次新議定工作範圍','text'],['reference','約定依據／文件編號','text'],['agreedDate','雙方約定日期','date'],['startDate','適用施工起日','date'],['agreedDueDate','約定付款日','date'],['paymentTerms','付款約定內容','text']].map(([key,label,type]) => '<label><span>' + label + '</span><input type="'+type+'" data-agreement-field="'+key+'" name="newAgreement_'+key+'" '+(type==='date'?'min="'+START+'"':'maxlength="500"')+'></label>').join('') +
           '</div><div data-agreement-people></div><label class="ca-check"><input type="checkbox" data-agreement-confirmed><span>已確認這是本次新議定施工，並核對工作範圍、每位員工比例及各自付款約定。</span></label><p data-agreement-feedback role="status"></p></div>';
         if (!editing) {

@@ -3015,6 +3015,64 @@
       return {data:candidate,revision,changed:fingerprint!==storeStateFingerprint(initial)};
     },{readOnly:true});
   }
+  // K37: explicit new-entry percentages. Missing markers retain the P34 rule;
+  // loading a snapshot never adds a marker or recalculates an old commission.
+  const DAILY_AGREED_RATE_RULE='agreed-percent-v1';
+  function dailyAgreedRateBps(value) {
+    if(!['number','string'].includes(typeof value))return null;
+    const text=String(value).trim();
+    if(!/^\d+(?:\.\d{1,2})?$/.test(text))return null;
+    const rate=Number(text);
+    return Number.isFinite(rate)&&rate>=0&&rate<=100?Math.round(rate*100):null;
+  }
+  function dailyAgreedRateSnapshot(logs) {
+    if(!logs.some(log=>hasOwn(log,'commissionRateRule')||hasOwn(log,'commissionPoolBps')))return null;
+    const fail=()=>{throw storeError('原施工的比例規則、員工或保存總比例不一致；請先核對，本次未改寫資料。','COMMISSION_RATE_SNAPSHOT_INVALID')};
+    const groups=new Map();
+    for(const log of logs){
+      if(log.commissionRateRule!==DAILY_AGREED_RATE_RULE||!Number.isSafeInteger(log.commissionPoolBps)||log.commissionPoolBps<=0||log.commissionPoolBps>10000||
+        !log.groupId||!log.id||!log.employee||log.workOnly===true||log.commissionAgreementId||log.commissionPolicy||typeof log.commissionEnabled!=='boolean'||typeof log.rate!=='number'||dailyAgreedRateBps(log.rate)===null)fail();
+      const key=String(log.groupId);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(log);
+    }
+    let snapshot=null;
+    for(const [groupId,members] of groups){
+      const first=members[0],rates=new Map(members.map(log=>[String(log.employee),dailyAgreedRateBps(log.rate)]));
+      if(rates.size!==members.length||new Set(members.map(log=>String(log.id))).size!==members.length||
+        state.dailyLogs.filter(log=>String(log.groupId||'')===groupId).length!==members.length||
+        members.some(log=>log.commissionPoolBps!==first.commissionPoolBps||String(log.project)!==String(first.project)||String(log.date)!==String(first.date)||String(log.batchId)!==String(first.batchId)||(log.commissionEnabled!==false)!==(first.commissionEnabled!==false))||
+        [...rates.values()].reduce((sum,bps)=>sum+bps,0)!==first.commissionPoolBps)fail();
+      if(snapshot&&(snapshot.poolBps!==first.commissionPoolBps||snapshot.enabled!==first.commissionEnabled||snapshot.rates.size!==rates.size||[...rates].some(([id,bps])=>snapshot.rates.get(id)!==bps)))fail();
+      snapshot={poolBps:first.commissionPoolBps,rates,enabled:first.commissionEnabled};
+    }
+    return snapshot;
+  }
+  function dailyAgreedRateInput(values,previous,editingBatchId) {
+    const requested=hasOwn(values,'commissionRateRule');
+    if(requested&&values.commissionRateRule!==DAILY_AGREED_RATE_RULE||hasOwn(values,'commissionPoolBps'))
+      throw storeError('本次比例規則無效；總比例由所選員工的實際比例計算，不接受自行指定。','COMMISSION_RATE_RULE_INVALID');
+    const saved=dailyAgreedRateSnapshot(previous);
+    if(editingBatchId&&requested&&!previous.length)throw storeError('找不到原施工比例快照；請重新開啟原紀錄。','COMMISSION_RATE_SNAPSHOT_INVALID');
+    if(previous.length&&Boolean(saved)!==requested)
+      throw storeError('既有施工不可改換比例規則；請保留原規則，新的工作請另建施工單。','COMMISSION_RATE_RULE_IMMUTABLE');
+    const agreements=values.commissionAgreementsByProject;
+    if(requested&&(agreements&&typeof agreements==='object'&&Object.keys(agreements).length||values.commissionAgreementId||values.commissionPolicy||previous.some(log=>log.commissionAgreementId||log.commissionPolicy)))
+      throw storeError('本次實際比例只適用普通每日施工；新約定定案流程仍須沿用合計 50% 的原政策。','COMMISSION_RATE_POLICY_CONFLICT');
+    if(saved&&values.workOnly===true)throw storeError('此施工已保存實際抽成比例，不可改為純點工並移除原比例紀錄。','COMMISSION_RATE_RULE_IMMUTABLE');
+    if(!requested||!saved&&(values.workOnly===true||values.commissionEnabled===false))return null;
+    const ids=values.employeeIds,given=values.commissionRates;
+    if(!Array.isArray(ids)||!ids.length||new Set(ids.map(String)).size!==ids.length||ids.some(id=>!['string','number'].includes(typeof id)||!String(id).trim()||state.employees.filter(row=>row.id===id).length!==1))
+      throw storeError('請選擇有效且不重複的員工；本次實際比例尚未儲存。','COMMISSION_POOL_INVALID_EMPLOYEES');
+    if(!given||typeof given!=='object'||Array.isArray(given))throw storeError('請逐位填寫本次員工的實際抽成比例。','COMMISSION_POOL_INVALID_RATE');
+    const rates=new Map(ids.map(id=>{
+      const bps=hasOwn(given,id)?dailyAgreedRateBps(given[id]):null;
+      if(bps===null)throw storeError('本次員工抽成比例須為 0 至 100%，最多兩位小數，且不可空白。','COMMISSION_POOL_INVALID_RATE');
+      return [String(id),bps];
+    })),poolBps=[...rates.values()].reduce((sum,bps)=>sum+bps,0);
+    if(poolBps<=0||poolBps>10000)throw storeError('本次抽成比例合計須大於 0% 且不超過 100%；若不計抽成，請關閉計抽成。','COMMISSION_POOL_INVALID_TOTAL');
+    if(saved&&values.commissionEnabled===false&&(saved.poolBps!==poolBps||saved.rates.size!==rates.size||[...rates].some(([id,bps])=>saved.rates.get(id)!==bps)))
+      throw storeError('停用抽成時須保留原員工與已保存比例；需要調整比例時，請先啟用抽成再核對。','COMMISSION_RATE_RULE_IMMUTABLE');
+    return {rule:DAILY_AGREED_RATE_RULE,poolBps};
+  }
   async function saveDailyBatch(values, editingBatchId = '', options = {}) {
     requireStoreTransactionDraft();
     if(options.expectedDailyDraftSnapshot!==undefined){
@@ -3024,13 +3082,13 @@
       if(problems.length)throw storeError(problems[0].message,problems[0].code==='DAILY_PAID_MONTH_UNVERIFIED'?problems[0].code:'DAILY_DRAFT_SOURCE_CHANGED');
     }
     const previous = editingBatchId ? batchRows(editingBatchId) : [];
+    const agreedRates=dailyAgreedRateInput(values,previous,editingBatchId);
     const strictLines=options?.strictRows===true?validateStrictDailyBatch(values,previous,options):null;
     if (previous.some((log) => log.billingId || (log.billingStatus && log.billingStatus !== '未請款'))) throw new Error('已進入請款流程的施工紀錄不可直接修改');
     const date = values.date;
     const employeeIds = values.employeeIds || [];
-    // P34: 50% is the total available commission pool, not a per-employee multiplier.
-    // Preserve pure day/hour work and already-saved historical snapshots.
-    if(values.workOnly!==true&&values.commissionEnabled!==false){
+    // Unmarked callers and historical batches keep the original P34 50% pool.
+    if(values.workOnly!==true&&values.commissionEnabled!==false&&!agreedRates){
       const given=values.commissionRates&&typeof values.commissionRates==='object'&&!Array.isArray(values.commissionRates)?values.commissionRates:{};
       const shares=employeeIds.map((id)=>{
         const person=state.employees.find((row)=>String(row.id)===String(id));
@@ -3133,6 +3191,7 @@
         const resolvedWorkMode = canAddWork ? workMode : 'none';
         const hasCommission=commissionAmount>0;
         const log = {id:uid(),batchId,groupId:`${batchId}:${projectId}`,date,employee:employeeId,employeeName:employee.name||'',customer:project.customer||'',customerName:customer.name||project.customerName||'',project:projectId,projectName:project.name||'',payType:hasCommission&&resolvedWorkMode!=='none'?'業績抽成／點工':hasCommission?'業績抽成':resolvedWorkMode!=='none'?'點工':'僅業績',items:projectLines.map((line)=>({...line})),groupTotal:total,grossTotal:projectLines.reduce((sum,line)=>sum+num(line.subtotal),0),billingTotal:billableTotal,billable:billableTotal>0,billingStatus:billableTotal>0?'未請款':'',billingId:'',billingNo:'',performance,untaxedPerformance,taxIncludedPerformance,untaxedCommissionBaseAmount,taxIncludedCommissionBaseAmount,commissionBasis,commissionBaseAmount,commissionEnabled:commissionEnabledForLog,rate:commissionRate,commission:commissionAmount,workMode:resolvedWorkMode,workQty:canAddWork?workQty:0,workRate:canAddWork?employeeWorkRate:0,isPrimaryWork:canAddWork,workOnly:false,note:values.note||'',createdAt:previous[0]?.createdAt||now,updatedAt:now};
+        if(agreedRates)Object.assign(log,{commissionRateRule:agreedRates.rule,commissionPoolBps:agreedRates.poolBps});
         if(prospectiveAgreement)Object.assign(log,{commissionAgreementId:prospectiveAgreement.id,commissionPolicy:COMMISSION_POLICY,estimatedCommission,payType:resolvedWorkMode!=='none'?'抽成預估／點工':'抽成預估待定案'});
         state.dailyLogs.unshift(log); syncDailyLogLinks(log,null,paidMonthAppends); firstProject = false;
       });
@@ -3154,6 +3213,7 @@
       const first=members[0],items=first.items||[],ids=items.map(item=>item.workItemId),employeeIds=members.map(log=>log.employee);
       let reason='';
       const block=message=>{if(!reason)reason=message};
+      try{dailyAgreedRateSnapshot(members)}catch(error){block(error.message)}
       if(!first.project||first.workOnly||!items.length||first.noInvoice||first.billable===false)block('此案場沒有可編輯的施工請款項目');
       if(new Set(employeeIds).size!==members.length||employeeIds.some(id=>!id)||new Set(ids).size!==ids.length||ids.some(id=>!id))block('施工來源識別不完整或重複，請先查核');
       if(state.dailyLogs.filter(log=>(log.groupId||log.id)===groupId).length!==members.length||members.some(log=>log.project!==first.project||log.customer!==first.customer||log.date!==first.date||log.noInvoice||log.billable===false||JSON.stringify(log.items)!==JSON.stringify(items)))block('同一施工的員工副本不一致，請先查核');
@@ -3182,6 +3242,7 @@
   }
   async function saveDailyUnbilledItems(batchId, values) {
     requireStoreTransactionDraft();
+    dailyAgreedRateSnapshot(batchRows(batchId));
     const preview=dailyUnbilledEditPreview(batchId),fail=message=>{throw new Error(message)};
     if(!values||typeof values!=='object'||values.expectedFingerprint!==preview.fingerprint)fail('施工資料已更新，請關閉後重新開啟明細；本次尚未儲存');
     if(!preview.safe)fail(preview.reason||'此施工紀錄無法修改');
@@ -3240,8 +3301,8 @@
       if(!Number.isFinite(newBasis.taxIncluded)||newBasis.taxIncluded>Number.MAX_SAFE_INTEGER||newBasis.preTax>Number.MAX_SAFE_INTEGER)fail('施工合計超過可儲存範圍');
       const prospectiveAgreementId=members[0]?.commissionAgreementId||'';
       if(prospectiveAgreementId&&(members.some(log=>log.commissionAgreementId!==prospectiveAgreementId)||commissionPolicyLifecycle(prospectiveAgreementId)))fail('新約定來源不一致或已定案，不能修改原工作');
-      const rates=members.filter((log)=>!log.commissionAgreementId&&log.commissionEnabled!==false&&Number(log.rate)>0);
-      if(rates.length&&(rates.reduce((total,log)=>total+Math.round(Number(log.rate)*100),0)!==5000||
+      const agreedRateSnapshot=dailyAgreedRateSnapshot(members),rates=members.filter((log)=>!log.commissionAgreementId&&log.commissionEnabled!==false&&Number(log.rate)>0);
+      if(rates.length&&(rates.reduce((total,log)=>total+Math.round(Number(log.rate)*100),0)!==(agreedRateSnapshot?.poolBps??5000)||
         rates.some((log)=>normalizeCommissionBasis(log.commissionBasis)!=='preTax'||num(log.commission)!==Math.round(oldBasis.preTax*num(log.rate)/100))))
         fail('此歷史施工的抽成比例或計算尚未核對；請先使用抽成歷史查核，禁止修改施工數量時順帶重算舊薪資');
       members.forEach(log=>{
@@ -8231,7 +8292,7 @@
     return {month,paidMonth,originalPaid,payrollIds:[...payrollIds],salaryPaymentIds:monthlyPayments.map(row=>text(row.id)),originalSalaryPaymentIds:directPayments.map(row=>text(row.id)),settlementIds:settlements.map(row=>text(row.id)),bankTransactionIds:[...new Set([...(truth.bankTransactionIds||[]),...orphanBanks.map(row=>text(row.id))])],integrity:truth.integrity,holdReasons:commissionCorrectionReasons(reasons)};
   }
   function commissionCorrectionPreview(options={}) {
-    const result={schema:'kushe-commission-correction-preview-v1',ruleVersion:COMMISSION_CORRECTION_RULE,readOnly:true,snapshot:'',canCreateReview:false,canApply:false,canPost:false,canPay:false,issues:[],groups:[],summary:{groups:0,workers:0,houses:0,conditionalDifference:0}},owner=commissionCorrectionOwner(),text=commissionCorrectionText,number=commissionCorrectionNumber;
+    const result={schema:'kushe-commission-correction-preview-v1',ruleVersion:COMMISSION_CORRECTION_RULE,readOnly:true,snapshot:'',canCreateReview:false,canApply:false,canPost:false,canPay:false,issues:[],excludedRateRules:[],groups:[],summary:{groups:0,workers:0,houses:0,conditionalDifference:0,excludedRateRuleGroups:0}},owner=commissionCorrectionOwner(),text=commissionCorrectionText,number=commissionCorrectionNumber;
     const stop=(code,message)=>{result.issues.push({code:'COMMISSION_CORRECTION_'+code,message});return freezeStoreState(result)};
     if(!owner.allowed)return stop('OWNER_REQUIRED','只有目前已驗證公司負責人可查看歷史抽成核對。');
     if(!state||storeRecoveryBlocked)return stop('NOT_READY','資料尚未完成載入或處於待復原狀態。');
@@ -8244,6 +8305,18 @@
       if(!groups.has(groupId))groups.set(groupId,[]);groups.get(groupId).push(log);
     }
     for(const [groupId,logs] of groups){
+      // New explicit percentages are not candidates for the old 50% repair.
+      // Unknown or mixed metadata is excluded too; it is never called correct.
+      if(logs.some(log=>hasOwn(log,'commissionRateRule')||hasOwn(log,'commissionPoolBps'))){
+        let valid=false;try{valid=Boolean(dailyAgreedRateSnapshot(logs))}catch(_){}
+        sourceDigests.push({groupId,evidenceFingerprint:storeFingerprintDigest(storeStateFingerprint(commissionCorrectionEvidence(logs)))});
+        if(!options.groupId||options.groupId===groupId){
+          result.summary.excludedRateRuleGroups++;
+          if(valid)result.excludedRateRules.push({groupId,message:'此施工採保存的實際約定比例，不屬於舊 50% 歷史更正範圍。'});
+          else result.issues.push({code:'COMMISSION_CORRECTION_RATE_RULE_EXCLUDED',groupId,message:'本次比例規則需核對，不屬於舊 50% 歷史更正範圍。'});
+        }
+        continue;
+      }
       const inactiveWithoutCommission=logs.every(log=>{
         const disabled=log.workOnly===true||log.commissionEnabled===false,zeroSaved=number(log.commission)===0||disabled&&(log.commission===null||log.commission===undefined),sources=(state.commissions||[]).filter(row=>text(row.sourceType)==='daily-log'&&text(row.sourceId)===text(log.id));
         const legacyPointWork=log.payType==='點工'&&sources.length===0&&number(log.commission)===0&&number(log.performance)===0;
