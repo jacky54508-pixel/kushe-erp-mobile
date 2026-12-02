@@ -263,6 +263,14 @@
   #appShell #settingsApp .settings-actions { flex-wrap: wrap; }
 }
 
+@media screen and (min-width: 821px) {
+  /* Long names need a readable column within the existing scrollable usage table. */
+  #appShell #materialsApp .material-usage-table .material-usage-employee-cell {
+    min-width: 10rem;
+    max-width: 16rem;
+  }
+}
+
 @media screen and (min-width: 821px) and (max-width: 1400px) {
   /* Six fixed minimum tracks exceed the work area before the old 1100px breakpoint. */
   #appShell #materialsApp .material-usage-filters {

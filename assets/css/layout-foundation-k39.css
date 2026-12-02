@@ -23,6 +23,16 @@
     letter-spacing: normal;
   }
 
+  /* A button's native vertical centering shifts otherwise equal KPI cards
+   * when the comparison note takes an extra line on a narrow phone.
+   */
+  #dashboard .kpi-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+  }
+
   /* Numeric semantics already supplied by the original modules are the source
    * of alignment. IDs, dates, status columns and empty colspan rows are not
    * inferred from their text or positional column numbers.

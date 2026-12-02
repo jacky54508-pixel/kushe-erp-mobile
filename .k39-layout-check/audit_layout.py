@@ -85,13 +85,15 @@ MEASURE = r'''view => {
   const moneySelector='.kpi-value,[data-kpi] > strong,.commission-kpis > article > strong,'+
     '.material-usage-kpis > article > strong,.ar-k342-metric > dd,.ar-money > strong,'+
     '.ar-k343-project-amount > strong,.payable-vendor-due > strong,.bank-current-balance-amount';
-  const moneyValues=[...view.querySelectorAll(moneySelector)].filter(reallyExposed)
+  const historyAmounts=[...view.querySelectorAll('.ar-k342-ledger.is-history .receipt-detail-table td.num')]
+    .map(td=>td.querySelector(':scope > b,:scope > strong')||td);
+  const moneyValues=[...new Set([...view.querySelectorAll(moneySelector),...historyAmounts])].filter(reallyExposed)
     .filter(e=>/^\s*[-+−]?\$\s*[\d,]+(?:\.\d+)?\s*$/.test(e.textContent)).map(e=>{
       const range=document.createRange();range.selectNodeContents(e);
       const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0),lines=[];
       for(const r of rects){if(!lines.some(top=>Math.abs(top-r.top)<1))lines.push(r.top);}
       const r=e.getBoundingClientRect();
-      return {...describe(e),style:style(e),lineCount:lines.length,textRects:rects.map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom})),
+      return {...describe(e),style:style(e),role:e.closest('.ar-k342-ledger.is-history')?'ar-history':'primary-financial-value',lineCount:lines.length,textRects:rects.map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom})),
         clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,
         fits:lines.length===1&&(e.clientWidth===0||e.scrollWidth<=e.clientWidth+1)&&
           rects.every(x=>x.left>=r.left-1&&x.right<=r.right+1)};
@@ -302,6 +304,21 @@ def ar_details(page,report,width,label,candidate,boundary=False):
                          '本期已沖銷' in summary.inner_text() and '保留款待收' in summary.inner_text(),summary.inner_text())
         hero.scroll_into_view_if_needed()
         inspect_node(page,report,label+'-'+kind,record,width,candidate)
+        if boundary and kind=='large-paid-current-retention':
+            history=record.locator('.ar-k342-ledger.is-history:visible').filter(has=page.locator('.receipt-detail-table')).first
+            if history.count():
+                history.scroll_into_view_if_needed()
+                page.screenshot(path=report.qa/(label+'-large-history-start.png'))
+                scroll=history.locator('.receipt-history-scroll').first
+                original_scroll=scroll.evaluate('e=>e.scrollLeft')
+                last=scroll.evaluate(r'''e=>{e.scrollLeft=e.scrollWidth;const r=e.getBoundingClientRect(),c=e.querySelector('tbody tr:last-child td:last-child').getBoundingClientRect();return {clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,moved:e.scrollLeft,lastRight:c.right,clipRight:r.left+e.clientLeft+e.clientWidth,accessible:c.right<=r.left+e.clientLeft+e.clientWidth+1&&c.right>r.left};}''')
+                report.check(label+' large actual history final column remains reachable',last['accessible'],last)
+                page.screenshot(path=report.qa/(label+'-large-history-end.png'))
+                scroll.evaluate('(e,x)=>e.scrollLeft=x',original_scroll)
+            else:
+                mobile_history=record.locator('.ar-k342-mobile-history:visible').first
+                mobile_history.scroll_into_view_if_needed()
+                page.screenshot(path=report.qa/(label+'-large-mobile-history.png'))
         if width==1024 and kind=='retention':
             stress_history(page,report,label,record)
         if kind=='retention' and not boundary:
@@ -427,6 +444,11 @@ def run_boundaries(ui,browser,server,report,width,styles,scripts,body,args,origi
                 try:
                     ui.navigate(page,'mobile' if page.locator('#mobileMenuButton').is_visible() else 'desktop',module)
                     if module=='projects':
+                        # The extra synthetic project has no start/creation
+                        # date. The real page defaults to the
+                        # current year, so expose it with the existing read-only
+                        # filter; do not alter dates or bypass module controls.
+                        page.locator('#projectYearFilter:visible').select_option('')
                         button=page.locator('[data-project-detail="SYN-K39-LONG-PROJECT"]:visible').first
                         button.click()
                         heading=page.locator('#projectsApp .project-detail-head')
