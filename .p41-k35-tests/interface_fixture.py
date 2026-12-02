@@ -17,6 +17,8 @@ def build_fixture(base):
     for i, row in enumerate(state['projects']):
         names[row['id']] = ['和映里一期（合成）', '晨光居（合成）', '青禾苑 A 區（合成）',
                             '青禾苑 B 區（合成）', '晴川匯（合成）'][i % 5]
+        row.setdefault('startDate', '2026-03-01')
+        row.setdefault('createdAt', '2026-03-01T02:00:00.000Z')
     for i, row in enumerate(state['employees']):
         names[row['id']] = ['陳師傅（合成）', '林師傅（合成）', '王師傅（合成）'][i % 3]
     for i, row in enumerate(state['banks']):

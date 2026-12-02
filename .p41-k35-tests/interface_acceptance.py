@@ -45,10 +45,11 @@ EXCLUDED_INFRA = {'assets/js/auth-gate.js', 'assets/js/cloud-sync.js', 'assets/j
 VIEWPORTS = {'desktop':(1440,1000),'mobile':(390,844)}
 K35_STYLES = ('assets/css/enterprise-shell-k35.css','assets/css/enterprise-modules-k35.css')
 DATE_SCRIPT = """(() => {
- const NativeDate=Date, fixed=NativeDate.parse('2026-10-20T02:00:00.000Z');
+ const NativeDate=Date, fixed=NativeDate.parse('2026-10-20T02:00:00.000Z'), started=NativeDate.now();
+ const now=()=>fixed+NativeDate.now()-started;
  window.Date=class extends NativeDate {
-   constructor(...args){super(...(args.length?args:[fixed]));}
-   static now(){return fixed;}
+   constructor(...args){super(...(args.length?args:[now()]));}
+   static now(){return now();}
  };
 })();"""
 
@@ -146,7 +147,20 @@ def seed_and_install(context,server,report,device,styles,scripts,body):
                  all(finance.public(page).get(k) for k in ('billings','receivables','receipts','banks',
                         'bankTransactions','employees','payroll','quotations','materials','payables','dailyLogs')))
     page.evaluate(SYNTHETIC_APP_CONTRACT)
-    page.evaluate('html=>{document.body.innerHTML=html}',body)
+    page.evaluate('html=>{document.body.innerHTML=html;let viewport=document.head.querySelector("meta[name=viewport]");if(!viewport){viewport=document.createElement("meta");viewport.name="viewport";document.head.append(viewport);}viewport.content="width=device-width,initial-scale=1,viewport-fit=cover";}',body)
+    page.evaluate(r'''() => {
+      window.__k35Events=[];
+      const describe=e=>e?{tag:e.tagName,id:e.id,text:(e.innerText||e.getAttribute?.('aria-label')||'').slice(0,70),onclick:typeof e.onclick}:null;
+      for(const type of ['pointerdown','pointerup','click']){
+        document.addEventListener(type,event=>{
+          const entry={type,at:performance.now(),target:describe(event.target),
+            targetControl:describe(event.target.closest?.('button,a,summary')),
+            beforeClass:document.body.className,x:event.clientX,y:event.clientY};
+          __k35Events.push(entry);if(__k35Events.length>50)__k35Events.shift();
+          queueMicrotask(()=>{entry.afterClass=document.body.className;entry.defaultPrevented=event.defaultPrevented;entry.dialogs=document.querySelectorAll('[role=dialog]').length;});
+        },true);
+      }
+    }''')
     for path in styles:
         page.add_style_tag(url=server.origin+'/'+path)
     page.add_style_tag(content='*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}')
@@ -161,6 +175,22 @@ def seed_and_install(context,server,report,device,styles,scripts,body):
         print('BOOTSTRAP',report.data['bootstrapText'],report.data['pageErrors'],flush=True)
         raise
     return page
+
+
+def interaction_diagnostic(page,primary=''):
+    return page.evaluate(r'''primary=>{
+      const box=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {id:e.id,tag:e.tagName,onclick:typeof e.onclick,disabled:e.disabled,hidden:e.hidden,connected:e.isConnected,expanded:e.getAttribute('aria-expanded'),rect:{left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};};
+      let target=null;try{target=document.querySelector(primary);}catch(_){}
+      return {route:document.body.dataset.route,bodyClass:document.body.className,
+        viewport:{innerWidth,innerHeight,screenWidth:screen.width,visualWidth:visualViewport?.width,scale:visualViewport?.scale},
+        viewportMeta:[...document.querySelectorAll('meta[name=viewport]')].map(e=>({inHead:document.head.contains(e),content:e.content})),
+        target:box(target),menu:box(document.querySelector('#mobileMenuButton')),
+        sidebar:box(document.querySelector('#sidebar')),
+        dialogs:[...document.querySelectorAll('[role=dialog]')].map(box),
+        controlCounts:{cloudSync:document.querySelectorAll('#cloudSyncButton').length,
+                       logout:document.querySelectorAll('#logoutButton').length},
+        events:window.__k35Events||[]};
+    }''',primary)
 
 
 def geometry(page,selector):
@@ -225,7 +255,10 @@ def check_media_boundary(page,report):
 
 def navigate(page,device,module):
     if device.startswith('mobile'):
-        page.locator('#mobileMenuButton').click()
+        menu=page.locator('#mobileMenuButton')
+        if menu.get_attribute('aria-expanded')!='true':
+            menu.click()
+        page.wait_for_function("()=>document.querySelector('#mobileMenuButton')?.getAttribute('aria-expanded')==='true'",timeout=3000)
     page.locator('#mainNav a[data-module="'+module+'"]').click()
     page.wait_for_function('(module)=>document.body.dataset.route===module',arg=module)
 
@@ -309,6 +342,8 @@ def run_device(browser,server,report,device,styles,scripts,body):
                              is_mobile=device.startswith('mobile'),has_touch=device.startswith('mobile'),
                              timezone_id='Asia/Taipei',locale='zh-TW',service_workers='block') as context:
         page=seed_and_install(context,server,report,device,styles,scripts,body)
+        viewport=page.evaluate('()=>({width:innerWidth,height:innerHeight,visualWidth:visualViewport?.width})')
+        report.check(device+' fixture uses the exact declared viewport',viewport['width']==width,viewport)
         if device=='desktop' and report.data['mode']=='candidate':
             check_media_boundary(page,report)
         baseline=finance.raw(page)
@@ -337,6 +372,9 @@ def run_device(browser,server,report,device,styles,scripts,body):
                 report.data['cases'].append({'device':device,'module':module,'complete':True})
             except Exception as error:
                 report.check(label+' interaction completes',False,str(error))
+                diagnostic=interaction_diagnostic(page,primary)
+                report.data.setdefault('interactionDiagnostics',[]).append({'case':label,**diagnostic})
+                print('DIAGNOSTIC',label,json.dumps(diagnostic,ensure_ascii=False),flush=True)
                 page.screenshot(path=report.qa/(device+'-'+module+'-failure.png'),full_page=False)
                 # A failed dialog must not hide following modules; use existing close controls only.
                 close=page.locator('[data-close-detail]:visible,[data-close-employee]:visible,.quotation-close:visible,[data-cancel]:visible').first
