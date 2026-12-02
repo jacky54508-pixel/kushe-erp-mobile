@@ -342,6 +342,37 @@ def capture_scene(page,report,module,title):
     report.scenes.append({'module':module,'title':title,'html':html,'synthetic':True})
 
 
+def prepare_overview(page,report,label,module,view):
+    # Actionability trials may scroll the ERP's inner page frame. Reset only
+    # ordinary overview scenes; expanded records and dialogs keep their focus.
+    overview=page.evaluate(r'''async ({view,module})=>{
+      const frame=document.querySelector('#appShell .page-frame');
+      if(!frame)throw new Error('Original ERP page frame is missing');
+      frame.scrollTop=0;
+      frame.scrollLeft=0;
+      window.scrollTo(0,0);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const box=e=>{
+        if(!e)return null;
+        const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+        return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height,
+          visible:r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'};
+      };
+      const heading=document.querySelector(view+' .commissions-heading h1');
+      return {module,frame:{scrollTop:frame.scrollTop,scrollLeft:frame.scrollLeft},
+        window:{scrollX,scrollY,width:innerWidth,height:innerHeight},
+        topbar:box(document.querySelector('#appShell .topbar')),
+        heading:heading?{...box(heading),text:heading.textContent.trim()}:null};
+    }''',{'view':view,'module':module})
+    frame,window,topbar,heading=(overview[key] for key in ('frame','window','topbar','heading'))
+    at_top=all(abs(value)<=1 for value in (frame['scrollTop'],frame['scrollLeft'],window['scrollX'],window['scrollY']))
+    toolbar_visible=bool(topbar and topbar['visible'] and topbar['top']>=-1 and topbar['bottom']<=window['height']+1)
+    heading_clear=module=='dashboard' or bool(heading and heading['visible'] and toolbar_visible
+        and heading['top']>=topbar['bottom']-1 and heading['bottom']<=window['height']+1)
+    report.check(label+' overview starts at top with unobscured original heading',
+                 at_top and toolbar_visible and heading_clear,overview)
+
+
 def run_device(browser,server,report,device,styles,scripts,body):
     width,height=VIEWPORTS[device]
     with browser.new_context(viewport={'width':width,'height':height},
@@ -367,10 +398,10 @@ def run_device(browser,server,report,device,styles,scripts,body):
                 if control.count() and control.is_enabled():
                     control.click(trial=True,timeout=4000)
                     report.check(label+' primary control receives pointer input',True)
+                prepare_overview(page,report,label,module,view)
                 g=geometry(page,view)
                 report.check(label+' layout stays within viewport',g['documentWidth']<=width+1 and g['view']['left']>=-1 and g['view']['right']<=width+1 and not g['overflow'],g)
-                page.evaluate('()=>window.scrollTo(0,0)')
-                page.screenshot(path=report.qa/(device+'-'+module+'.png'),full_page=True)
+                page.screenshot(path=report.qa/(device+'-'+module+'.png'),full_page=False)
                 if device=='desktop':
                     capture_scene(page,report,module,title)
                 read_only_interactions(page,report,device,module,view)
