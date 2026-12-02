@@ -48,7 +48,7 @@ def mount(page, server, report, name):
       window.KusheKpi={register(){}};
       window.KushePhase1={toast(message){window.__k37Toasts.push(String(message))}};
       window.__k37Commits=[];
-      window.addEventListener('kushe:store-committed',event=>__k37Commits.push(event.detail));
+      window.addEventListener('kushe:data-updated',event=>__k37Commits.push(event.detail));
     }''')
     for path in STYLES:
         page.add_style_tag(url=server.origin + '/' + path)
@@ -196,9 +196,15 @@ def ordinary_ui(browser, server, report, device):
         logs = assert_saved(page, report, name, batch, {EMPLOYEE: '60'})
         base.original_rows(report, name, before['idb']['main'], after['idb']['main'])
         assert_financial_unchanged(report, name, before['idb']['main'], after['idb']['main'])
-        report.check(name + ': exactly one source and one business commit result from the real save',
+        commit_events = page.evaluate('()=>__k37Commits')
+        revision = after['idb']['main']['meta']['businessSnapshotRevision']
+        report.check(name + ': exactly one source and one matching durable commit event result from the real save',
                      len(after['idb']['main']['dailyLogs']) == len(before['idb']['main']['dailyLogs']) + 1
-                     and page.evaluate('()=>__k37Commits.length') == 1)
+                     and len(commit_events) == 1
+                     and commit_events[0]['operationId'] == after['idb'][base.JOURNAL]['operationId']
+                     and commit_events[0]['operationId'] == revision['operationId']
+                     and commit_events[0]['revisionId'] == revision['id'],
+                     {'events': commit_events, 'revision': revision})
         report.check(name + ': saved feedback is visible and the current drawer fits its viewport',
                      page.locator('.daily-save-feedback[data-tone=success]').is_visible()
                      and page.evaluate('()=>document.documentElement.scrollWidth<=window.innerWidth+1'))
