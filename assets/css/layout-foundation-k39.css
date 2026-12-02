@@ -65,7 +65,7 @@
   #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
     .unbilled-summary, .material-usage-kpis, .bank-month-summary,
     .bank-reconciliation-summary) {
-    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(256px, 100%), 1fr));
   }
   #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
     .unbilled-summary, .material-usage-kpis, .bank-month-summary,
