@@ -65,7 +65,7 @@ def prepare_history_sources(page, report, device):
     reverse_values = finance.reversal_input(posted['id'], key='K36-HISTORY-REVERSE')
     reverse_preview = invoke(page, report, device, 'billingAllowancePreview', reverse_values)
     report.require(device + ' real reversal preview admits the same source', reverse_preview.get('allowed') is True, reverse_preview.get('blockers'))
-    reversed_event = invoke(page, report, device, 'reverseBillingAllowance', {**deepcopy(reverse_values), 'expectedSnapshot':reverse_preview['snapshot']})
+    reversed_event = invoke(page, report, device, 'reverseBillingAllowance', posted['id'], {**deepcopy(reverse_values), 'expectedSnapshot':reverse_preview['snapshot']})
     snapshot = invoke(page, report, device, 'retentionClaimSnapshot', finance.ARS[0])
     invoke(page, report, device, 'saveRetentionClaimPlan', finance.ARS[0], {
         'claimDate':'2026-11-09', 'conditionNote':HOSTILE, 'conditionsConfirmed':False,
