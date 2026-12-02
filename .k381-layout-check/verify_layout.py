@@ -149,10 +149,29 @@ def check_width(browser, server, report, width, styles, scripts, body, baseline_
           __k381Buttons.every(([e,handler,disabled])=>e.isConnected&&e.onclick===handler&&e.disabled===disabled)'''))
         if width == 1024:
             scroll = records['retention'].locator('.ar-k342-ledger.is-history .receipt-history-scroll').first
-            result = scroll.evaluate('''e=>{const original=e.scrollLeft;e.scrollLeft=e.scrollWidth;const moved=e.scrollLeft;e.scrollLeft=original;
-              return {clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,moved,overflow:getComputedStyle(e).overflowX};}''')
-            report.check(name + ' wide receipt history retains internal horizontal scrolling',
-                         result['scrollWidth'] > result['clientWidth'] and result['moved'] > 0 and result['overflow'] == 'auto', result)
+            # The original synthetic history fits at this width. Verify normal
+            # right-edge access, then create an explicit temporary wide-table
+            # layout condition without changing any content or Store records.
+            result = scroll.evaluate('''e=>{
+              const table=e.querySelector('table'),last=table.querySelector('tbody tr:last-child td:last-child');
+              const style=table.getAttribute('style'),original=e.scrollLeft;
+              const measure=()=>{e.scrollLeft=e.scrollWidth;const r=e.getBoundingClientRect(),c=last.getBoundingClientRect();
+                return {clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,moved:e.scrollLeft,
+                  overflow:getComputedStyle(e).overflowX,lastColumnVisible:c.left>=r.left-1&&c.right<=r.left+e.clientLeft+e.clientWidth+1};};
+              const normal=measure();let wide;
+              try{table.style.minWidth=(e.clientWidth+240)+'px';wide=measure();}
+              finally{if(style===null)table.removeAttribute('style');else table.setAttribute('style',style);e.scrollLeft=original;}
+              return {normal,syntheticWidthStress:wide,restoredStyle:table.getAttribute('style')===style,restoredScroll:e.scrollLeft===original};
+            }''')
+            report.check(name + ' normal receipt history keeps its last column reachable',
+                         result['normal']['lastColumnVisible'] and result['normal']['overflow'] == 'auto', result['normal'])
+            wide = result['syntheticWidthStress']
+            report.check(name + ' explicit synthetic wide history retains internal horizontal scrolling',
+                         wide['scrollWidth'] > wide['clientWidth'] and wide['moved'] > 0
+                         and wide['overflow'] == 'auto' and wide['lastColumnVisible'], wide)
+            report.check(name + ' width stress restores original DOM style, scroll and text',
+                         result['restoredStyle'] and result['restoredScroll']
+                         and records['retention'].evaluate(SEMANTICS) == semantics['retention'])
             measurements['historyScroll'] = result
         after = state(page)
         dump(report.output / (name + '-storage-after.json'), after)
