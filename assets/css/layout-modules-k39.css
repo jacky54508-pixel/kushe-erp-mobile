@@ -1,0 +1,233 @@
+/* K39: module-specific screen alignment.
+ * Keep the existing controls, disclosure state, values and print presentation.
+ * Shared typography, form controls and tables are defined by the common layer.
+ */
+@media screen {
+  /* Project names and addresses previously gained shrink/wrap rules only on phones. */
+  #appShell #projectsApp .project-detail-head > div,
+  #appShell #projectsApp .project-settings-grid article {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #appShell #projectsApp .project-detail-head :is(h1, em),
+  #appShell #projectsApp .project-detail-head > div > span,
+  #appShell #projectsApp .project-settings-grid strong {
+    overflow-wrap: anywhere;
+  }
+  #appShell #projectsApp .project-detail-head p { flex-wrap: wrap; }
+  #appShell #projectsApp .project-detail-head > div > span,
+  #appShell #projectsApp .project-detail-head em {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.6;
+  }
+  #appShell #projectsApp .project-settings-grid strong {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.6;
+  }
+  #appShell #projectsApp .project-material-employee {
+    max-width: 100%;
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* A month card may be only 220px wide; four nowrap columns cannot fit its date range. */
+  #appShell #unbilledWorkApp .unbilled-month-list label {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  #appShell #unbilledWorkApp .unbilled-month-list label > strong {
+    grid-column: 2 / -1;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #appShell #unbilledWorkApp .unbilled-month-list small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #appShell #unbilledWorkApp .unbilled-project > header > div {
+    min-width: 0;
+  }
+  #appShell #unbilledWorkApp .unbilled-project-stats { flex-wrap: wrap; }
+  #appShell #unbilledWorkApp :is(.unbilled-customer, .unbilled-project-stats > span,
+    .unbilled-month-selection p, .unbilled-month-selection > header > strong,
+    .unbilled-month-list small, .unbilled-month-list em,
+    .unbilled-mobile-month > header small, .unbilled-mobile-month > header > span) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.6;
+  }
+  #appShell #unbilledWorkApp :is(.unbilled-month-selection h3,
+    .unbilled-month-list b, .unbilled-month-list strong,
+    .unbilled-project-meta dt, .unbilled-mobile-month > header strong) {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #unbilledWorkApp .unbilled-project-meta dd {
+    font-size: var(--k39-font-size-primary, 1rem);
+    line-height: 1.5;
+  }
+
+  /* Replenishment captions and assignment controls retained the old 10–12px scale. */
+  #appShell #materialsApp .material-usage-head p,
+  #appShell #materialsApp .material-usage-employee {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.6;
+  }
+  #appShell #materialsApp .material-usage-employee {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #appShell #materialsApp .material-usage-assign {
+    min-height: var(--k39-control-size, 40px);
+    max-width: 100%;
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.4;
+    white-space: normal;
+  }
+  #appShell #materialsApp :is(.material-mobile-meta > div > span,
+    .material-mobile-note > span, .material-usage-mobile-card header > div > span,
+    .material-usage-mobile-note > span, .material-usage-mobile-note strong) {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.6;
+  }
+  body .material-employee-assignment-summary span,
+  body .material-employee-assignment-note {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.6;
+  }
+  body .material-employee-assignment-summary strong {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.6;
+  }
+
+  /* Employee mobile fields use spans, so the common dt/dd card rules do not cover them. */
+  #appShell #employeesApp :is(.employee-mobile-basic, .employee-mobile-compensation) > div > span {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #employeesApp :is(.employee-status, .employee-compensation) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+
+  /* The current commission row has two children; its old three-column grid left an empty track. */
+  #appShell #commissionsApp #commissionDrawerLayer #dailyWorkForm .daily-pay-details .daily-commission-rate-row {
+    grid-template-columns: minmax(0, 1fr) 140px;
+  }
+  #appShell #commissionsApp #commissionDrawerLayer #dailyWorkForm .daily-pay-details
+    :is(.daily-commission-rate-heading b, .daily-commission-rate-row > label > span:first-child,
+      .daily-pay-grid > label > span:first-child) {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #commissionsApp #commissionDrawerLayer #dailyWorkForm .daily-pay-details
+    :is(.daily-commission-rate-heading small, .daily-commission-rate-employee > small,
+      .daily-work-master-rate, .daily-work-card-metric > span, .daily-work-preview > span,
+      .daily-work-card-warning, .daily-commission-rate-input > em, .daily-work-rate-input > em) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.6;
+  }
+  #appShell #commissionsApp #commissionDrawerLayer #dailyWorkForm .daily-pay-details
+    :is(select, input[type="number"]) {
+    height: var(--k39-control-size, 40px);
+    min-height: var(--k39-control-size, 40px);
+  }
+
+  /* Payroll notes and read-only amount labels have explicit smaller legacy sizes. */
+  body .erp-detail-overlay .payroll-adjustment-v2 :is(.payroll-adjustment-heading small,
+    .payroll-adjustment-hint, .payroll-basis-project small, .payroll-basis-amount,
+    .payroll-adjustment-totals, .payroll-adjustment-result small) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.6;
+  }
+  body .erp-detail-overlay .payroll-adjustment-v2 :is(.payroll-auto-summary b, .payroll-basis-amount b) {
+    overflow-wrap: anywhere;
+  }
+  body .erp-detail-overlay .payroll-adjustment-v2 .payroll-adjustment-result { flex-wrap: wrap; }
+  body .erp-detail-overlay .payroll-adjustment-v2 .payroll-adjustment-result strong {
+    margin-left: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Report labels and monetary totals share space without clipping long totals. */
+  #appShell #reportsApp .reports-section-head,
+  #appShell #reportsApp .reports-tax-difference {
+    flex-wrap: wrap;
+  }
+  #appShell #reportsApp .reports-section-head > div { flex: 1 1 18rem; min-width: 0; }
+  #appShell #reportsApp .reports-section-head > span,
+  #appShell #reportsApp .reports-project-card header span,
+  #appShell #reportsApp .reports-project-card > footer span {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell #reportsApp .reports-tax-difference span {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.6;
+  }
+  #appShell #reportsApp .reports-tax-difference strong { margin-left: auto; }
+  #appShell #reportsApp :is(.reports-tax-grid, .reports-tax-difference) strong {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Settings header status chips should wrap as a unit instead of squeezing the icon/title. */
+  #appShell #settingsApp .settings-card-head { flex-wrap: wrap; }
+  #appShell #settingsApp .settings-card-head > div { flex: 1 1 14rem; }
+  #appShell #settingsApp .settings-card-head > div > div { min-width: 0; }
+  #appShell #settingsApp .settings-card-head :is(h2, p) { overflow-wrap: anywhere; }
+  #appShell #settingsApp :is(.settings-readonly-badge, .settings-status-pill,
+    .settings-device-pill, .settings-tags span, .settings-stats small) {
+    max-width: 100%;
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  #appShell #settingsApp .settings-actions { flex-wrap: wrap; }
+}
+
+@media screen and (min-width: 821px) and (max-width: 1400px) {
+  /* Six fixed minimum tracks exceed the work area before the old 1100px breakpoint. */
+  #appShell #materialsApp .material-usage-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #appShell #materialsApp .material-usage-search { grid-column: auto; }
+  #appShell #materialsApp .material-usage-filters .commission-clear { justify-self: start; }
+}
+
+@media screen and (min-width: 821px) and (max-width: 1200px) {
+  #appShell #employeesApp .employee-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #appShell #employeesApp .employee-search { grid-column: 1 / -1; }
+  #appShell #employeesApp .employee-filter-grid .commission-clear { width: 100%; }
+}
+
+@media screen and (max-width: 820px) {
+  #appShell #materialsApp .material-usage-assign { min-height: 44px; }
+  #appShell #commissionsApp #commissionDrawerLayer #dailyWorkForm .daily-pay-details .daily-commission-rate-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  #appShell #commissionsApp #commissionDrawerLayer #dailyWorkForm .daily-pay-details .daily-commission-rate-employee {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 4px;
+    justify-content: stretch;
+  }
+  #appShell #commissionsApp #commissionDrawerLayer #dailyWorkForm .daily-pay-details .daily-commission-rate-employee > small {
+    margin: 0;
+  }
+  #appShell #commissionsApp #commissionDrawerLayer #dailyWorkForm .daily-pay-details
+    :is(select, input[type="number"]) {
+    height: 44px;
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}

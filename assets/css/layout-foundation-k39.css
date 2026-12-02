@@ -1,0 +1,133 @@
+/* K39: shared screen layout contract for the existing ERP.
+ * Keep the K35 palette/navigation and all native visibility, disclosure and
+ * scrolling behavior. This file contains no print or business-state changes.
+ * Module exceptions live in layout-finance-k39.css / layout-modules-k39.css.
+ */
+@media screen {
+  :root {
+    --k39-font-size-meta: .8125rem;
+    --k39-font-size-body: .875rem;
+    --k39-font-size-primary: 1rem;
+    --k39-control-size: 40px;
+    --k39-field-gap: 6px;
+    --k39-inline-gap: 8px;
+    --k39-section-gap: 16px;
+  }
+
+  /* Native textareas must use the same Chinese/Latin font as other controls.
+   * Do not reset the font size of icons, titles, OTP or key financial metrics.
+   */
+  :is(#appShell, .erp-detail-overlay, .commission-drawer,
+    .receipt-overlay, .employee-modal-layer) :is(button, input, select, textarea) {
+    font-family: inherit;
+    letter-spacing: normal;
+  }
+
+  /* Numeric semantics already supplied by the original modules are the source
+   * of alignment. IDs, dates, status columns and empty colspan rows are not
+   * inferred from their text or positional column numbers.
+   */
+  #appShell .app-view :is(th, td).num,
+  #appShell #payrollApp .payroll-actions-v4 :is(th, td).num,
+  body :is(.erp-detail-card, .commission-drawer, .receipt-card) :is(th, td).num,
+  body .kpi-drawer .is-numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+  }
+  #appShell .app-view :is(.ar-money, .ar-k343-project-amount, .ar-k3444-value dd,
+    .ar-k342-ledger-grid dd, .billing-detail-summary strong, .quotation-totals strong,
+    .bank-current-balance-amount, .bank-month-summary strong,
+    .bank-reconciliation-summary strong, .material-mobile-price,
+    .payroll-mobile-primary) {
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+  }
+  #appShell .app-view.commissions-view .commission-table > thead > tr > th,
+  #appShell .app-view.commissions-view .commission-table > tbody > tr:not(.bg-source-row) > td {
+    vertical-align: middle;
+  }
+
+  /* Shared filter rhythm: the existing grids continue to decide column count.
+   * Align controls at the bottom even when a field label wraps onto two lines.
+   */
+  #appShell .app-view.commissions-view :is(.commission-filter-grid, .project-filter-grid,
+    .quotation-filter-grid, .billing-filter-grid, .receivable-filter-grid,
+    .payable-filter-grid, .employee-filter-grid, .invoice-filter-grid,
+    .unbilled-filter-grid, .material-usage-filters, .bank-reconciliation-filters) {
+    align-items: end;
+  }
+  #appShell .app-view.commissions-view :is(.commission-filter-grid, .project-filter-grid,
+    .quotation-filter-grid, .billing-filter-grid, .receivable-filter-grid,
+    .payable-filter-grid, .employee-filter-grid, .invoice-filter-grid,
+    .unbilled-filter-grid, .material-usage-filters, .bank-reconciliation-filters) > label {
+    min-width: 0;
+    gap: var(--k39-field-gap);
+  }
+  #appShell .app-view.commissions-view :is(.commission-filter-grid, .project-filter-grid,
+    .quotation-filter-grid, .billing-filter-grid, .receivable-filter-grid,
+    .payable-filter-grid, .employee-filter-grid, .invoice-filter-grid,
+    .unbilled-filter-grid, .material-usage-filters, .bank-reconciliation-filters) label > span {
+    font-size: var(--k39-font-size-body);
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+
+  /* One-line fields and their neighboring actions have a common height.
+   * Textareas retain their natural multi-line height. No display/visibility
+   * rule is introduced, so hidden controls and responsive variants stay hidden.
+   */
+  #appShell .app-view.commissions-view :is(.commission-filters, .project-form-grid,
+    .project-setting-grid, .quotation-form-grid, .quotation-note-grid,
+    .employee-form-grid, .receipt-form-grid, .settings-form-grid,
+    .material-usage-filters, .bank-reconciliation-filters)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]), select),
+  body :is(.erp-detail-card, .commission-drawer, .receipt-card)
+    :is(.project-form-grid, .project-setting-grid, .quotation-form-grid,
+    .quotation-note-grid, .employee-form-grid, .receipt-form-grid)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]), select) {
+    height: var(--k39-control-size);
+    min-height: var(--k39-control-size);
+    max-width: 100%;
+    min-width: 0;
+    font-size: var(--k39-font-size-body);
+    line-height: 1.5;
+  }
+  #appShell .app-view.commissions-view :is(.commission-primary, .commission-secondary,
+    .commission-clear),
+  body :is(.erp-detail-card, .commission-drawer, .receipt-card)
+    :is(.commission-primary, .commission-secondary, .commission-clear) {
+    min-height: var(--k39-control-size);
+    font-size: var(--k39-font-size-body);
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+  #appShell .app-view.commissions-view :is(.project-heading-actions, .quotation-actions,
+    .billing-heading-actions, .workforce-heading-actions) {
+    align-items: center;
+    gap: var(--k39-inline-gap);
+  }
+  #appShell .app-view.commissions-view :is(.commission-table-wrap,
+    .payable-detail-scroll, .payable-history-scroll, .daily-lines-wrap),
+  body :is(.erp-detail-card, .commission-drawer, .receipt-card) :is(.commission-table-wrap,
+    .receipt-history-scroll, .quotation-lines-wrap, .daily-lines-wrap) {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media screen and (max-width: 820px) {
+  :root { --k39-control-size: 44px; }
+
+  #appShell .app-view.commissions-view :is(.commission-filters, .project-form-grid,
+    .project-setting-grid, .quotation-form-grid, .quotation-note-grid,
+    .employee-form-grid, .receipt-form-grid, .settings-form-grid,
+    .material-usage-filters, .bank-reconciliation-filters)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]), select, textarea),
+  body :is(.erp-detail-card, .commission-drawer, .receipt-card)
+    :is(.project-form-grid, .project-setting-grid, .quotation-form-grid,
+    .quotation-note-grid, .employee-form-grid, .receipt-form-grid)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]), select, textarea) {
+    font-size: var(--k39-font-size-primary);
+  }
+}

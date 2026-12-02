@@ -1,0 +1,350 @@
+/* K39: financial screen alignment only.
+ * Existing disclosure, selection, scroll, status and accounting behavior is kept.
+ * Loaded after K35; no print rules, generated content or financial values.
+ */
+@media screen {
+  /* A group has its own border box. Deduct that border from the shared inset
+     so its five columns line up with the heading and ungrouped records. */
+  #appShell #receivablesApp .ar-list {
+    --k39-ar-inset: 18px;
+  }
+  #appShell #receivablesApp .ar-list > :is(.ar-record, .ar-k3442-hierarchy) {
+    margin-top: 0;
+  }
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy {
+    --k39-ar-group-start: 1px;
+    --k39-ar-group-end: 1px;
+    margin: 0;
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-radius: 0;
+  }
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy[open] {
+    --k39-ar-group-start: 4px;
+    margin: 0 0 12px;
+    border-left-width: 4px;
+  }
+  #appShell #receivablesApp .ar-list > .ar-columns,
+  #appShell #receivablesApp .ar-list > .ar-record > .ar-record-summary,
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy > .ar-k343-project-summary {
+    box-sizing: border-box;
+    grid-template-columns: var(--ar-columns);
+    column-gap: 12px;
+    padding: 12px var(--k39-ar-inset);
+  }
+  #appShell #receivablesApp .ar-list > .ar-record > .ar-record-summary,
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy > .ar-k343-project-summary {
+    min-height: 80px;
+    align-items: center;
+  }
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy > .ar-k343-project-summary {
+    padding-left: calc(var(--k39-ar-inset) - var(--k39-ar-group-start));
+    padding-right: calc(var(--k39-ar-inset) - var(--k39-ar-group-end));
+    border-radius: 0;
+  }
+  /* The existing heading contains four labels: identity, two amounts, status.
+     The final grid track is the existing disclosure arrow in each record. */
+  #appShell #receivablesApp .ar-columns > span {
+    min-width: 0;
+    justify-self: stretch;
+    text-align: right;
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp .ar-columns > span:first-child,
+  #appShell #receivablesApp .ar-columns > span:last-child {
+    text-align: left;
+  }
+  #appShell #receivablesApp .ar-list > .ar-record > .ar-record-summary .ar-identity,
+  #appShell #receivablesApp .ar-k343-project-summary .ar-k343-project-identity {
+    gap: 4px;
+    min-width: 0;
+  }
+  #appShell #receivablesApp .ar-list > .ar-record > .ar-record-summary .ar-identity > strong,
+  #appShell #receivablesApp .ar-k343-project-summary .ar-k343-project-identity > strong {
+    font-size: var(--k39-font-size-primary, 1rem);
+    font-weight: 700;
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+  #appShell #receivablesApp .ar-list > .ar-record > .ar-record-summary .ar-reference,
+  #appShell #receivablesApp .ar-k343-project-summary .ar-k343-project-identity > small {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+  #appShell #receivablesApp .ar-list :is(.ar-money, .ar-k343-project-amount) {
+    min-width: 0;
+    justify-self: stretch;
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+  }
+  #appShell #receivablesApp .ar-list :is(.ar-money, .ar-k343-project-amount) > strong {
+    font-size: var(--k39-font-size-body, .875rem);
+    font-weight: 600;
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+  #appShell #receivablesApp .ar-list :is(.ar-open-amount, .ar-k343-project-amount.is-open) > strong {
+    font-size: var(--k39-font-size-primary, 1rem);
+    font-weight: 700;
+  }
+  /* Reserve a second status line, including in one-status records. The primary
+     badge therefore starts in the same place when retention is also pending. */
+  #appShell #receivablesApp .ar-list :is(.ar-status, .ar-k343-project-status) {
+    display: grid;
+    grid-template-rows: minmax(26px, max-content) minmax(24px, max-content);
+    align-content: center;
+    align-items: start;
+    justify-items: start;
+    justify-self: stretch;
+    min-width: 0;
+    gap: 4px;
+    text-align: left;
+  }
+  #appShell #receivablesApp .ar-list :is(.ar-status, .ar-k343-project-status) > strong,
+  #appShell #receivablesApp .ar-list .ar-k3444-retention-chip {
+    box-sizing: border-box;
+    max-width: 100%;
+    padding: 3px 8px;
+    font-size: var(--k39-font-size-meta, .8125rem);
+    font-weight: 650;
+    line-height: 1.5;
+    text-align: left;
+  }
+  #appShell #receivablesApp .ar-list :is(.ar-chevron, .ar-k343-project-chevron) {
+    justify-self: center;
+    align-self: center;
+  }
+  #appShell #receivablesApp .ar-record-body .receivable-actions button {
+    height: auto !important;
+    min-height: var(--k39-control-size, 40px) !important;
+    font-size: var(--k39-font-size-body, .875rem) !important;
+    line-height: 1.5;
+  }
+
+  /* Financial amounts without the common .num hook retain their semantic
+     containers; no positional matching of amount columns is required. */
+  #appShell #payablesApp :is(.payable-account-quantity, .payable-account-unit-price,
+    .payable-account-total, .payable-line-value, .payable-vendor-due),
+  #appShell :is(#billingsApp, #receivablesApp) :is(.bg-audit-money, .bg-source-amount,
+    .bg-inline-primary, .bg-finance-values b),
+  #appShell :is(#quotationsApp, #billingsApp, #invoicesApp) :is(.mobile-record-card__amount,
+    .mobile-billing-amount) {
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+  }
+  #appShell #quotationsApp .quotation-totals :is(b, strong),
+  #appShell :is(#billingsApp, #billingDraftApp) .billing-totals dd {
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+    line-height: 1.5;
+  }
+  #appShell #quotationsApp .quotation-totals span,
+  #appShell :is(#billingsApp, #billingDraftApp) .billing-totals dt,
+  #appShell #payablesApp .payable-account-table :is(th, .payable-account-summary > td) {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #payablesApp :is(.payable-account-item > small, .payable-account-state,
+    .payable-account-mismatch, .payable-source-total small) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell #payablesApp .payable-vendor-due strong,
+  #appShell #payablesApp .payable-account-item > strong {
+    font-size: var(--k39-font-size-primary, 1rem);
+    line-height: 1.5;
+  }
+  #appShell #payablesApp .payable-account-total > strong {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #quotationsApp .quotation-row-actions,
+  #appShell #payablesApp .payable-account-table .payable-account-actions,
+  #appShell #billingsApp .bg-audit-row .bg-inline-actions {
+    justify-content: flex-start;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  #appShell #payablesApp .payable-account-table > thead > tr > th:last-child {
+    text-align: left;
+  }
+  #appShell #billingsApp .billing-list-table > tbody > tr > td:has(> [data-billing-detail]) {
+    white-space: normal;
+  }
+  #appShell #billingsApp .billing-list-table > tbody > tr > td > :is([data-billing-detail],
+    [data-billing-discount-readonly], [data-billing-edit], [data-billing-delete]) {
+    margin: 3px 4px 3px 0;
+  }
+  #appShell #invoicesApp .invoice-desktop-table-wrap td:has(> [data-edit-invoice]) {
+    text-align: left;
+  }
+  /* Grouped documents use the same body and metadata sizes as ordinary rows. */
+  #appShell :is(#billingsApp, #receivablesApp) :is(.bg-inline-row.bg-audit-row > td,
+    .bg-document-title, .bg-document-date-value, .bg-inline-project,
+    .bg-source-title, .bg-inline-actions button) {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell :is(#billingsApp, #receivablesApp) :is(.bg-document-count,
+    .bg-document-stamp, .bg-document-date-value > small, .bg-invoice-progress,
+    .bg-inline-state, .bg-inline-customer, .bg-inline-amount-label,
+    .bg-inline-attention, .bg-source-reference, .bg-source-state, .bg-source-invoice-no) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell :is(#billingsApp, #receivablesApp) .bg-inline-actions button {
+    min-height: var(--k39-control-size, 40px);
+  }
+
+  /* Quote editors and billing drafts have their own legacy 8–11px text rules.
+     Keep those existing forms and choices, using the same body/meta sizes. */
+  #appShell #quotationForm :is(.quotation-note-grid > label > span,
+    .quotation-public-note-field > label > span, .quotation-pricing-choice legend,
+    .quotation-pricing-choice label, .quotation-save-price > strong,
+    .quotation-save-price > label),
+  #appShell #quotationForm .quotation-lines-table :is(th, td),
+  #appShell #billingDraftApp :is(.billing-document-head label > span,
+    .billing-options label > span),
+  body #billingInvoiceEditor label {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #quotationForm :is(.quotation-note-preset-label, .quotation-save-price > p,
+    #quotationPricingHint, .quote-price-source-field .price-source),
+  #appShell #billingDraftApp :is(.billing-contract-table td small,
+    .billing-section-head p, .billing-merge-hint, .billing-source-count,
+    .billing-defaults-scope) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell #quotationForm .quotation-note-preset-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  #appShell #quotationForm .quotation-note-preset-controls > select {
+    grid-column: 1 / -1;
+  }
+  #appShell #quotationForm .quotation-note-preset-controls > button {
+    min-width: 0;
+    height: auto;
+    min-height: var(--k39-control-size, 40px);
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+    white-space: normal;
+  }
+  #appShell #quotationForm .quotation-pricing-choice {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  #appShell #quotationForm .quotation-pricing-choice label {
+    white-space: normal;
+  }
+  #appShell #billingDraftApp .billing-mode-switch {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  #appShell #billingDraftApp .billing-mode-switch button {
+    height: auto;
+    min-height: var(--k39-control-size, 40px);
+    padding: 8px 12px;
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+    white-space: normal;
+  }
+  #appShell #billingDraftApp :is(.billing-contract-table, .billing-draft-table) td::before,
+  body #billingEditForm .billing-edit-table td::before {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+
+  #appShell #banksApp :is(.bank-counterparty > strong, .bank-reconciliation-purpose > strong,
+    .bank-reconciliation-result > strong) {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+  }
+  #appShell #banksApp :is(.bank-counterparty > small, .bank-reconciliation-purpose > small,
+    .bank-reconciliation-status-note, .bank-reconciliation-result > details > summary,
+    .bank-reconciliation-result .bank-reconciliation-description p, .bank-source) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+}
+
+@media screen and (max-width: 820px) {
+  #appShell :is(#quotationsApp, #billingsApp, #invoicesApp) :is(.mobile-record-card__amount,
+    .mobile-billing-amount) > strong {
+    font-size: var(--k39-font-size-primary, 1rem);
+    line-height: 1.5;
+  }
+  #appShell :is(#quotationsApp, #billingsApp, #invoicesApp) :is(.mobile-record-card__amount,
+    .mobile-billing-amount) > :is(small, span) {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell #payablesApp :is(.payable-account-quantity, .payable-account-unit-price,
+    .payable-account-total)::before {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell #payablesApp .payable-account-quantity,
+  #appShell #payablesApp .payable-account-unit-price {
+    text-align: left;
+  }
+  #appShell #banksApp :is(.bank-ledger-mobile-amounts, .bank-reconciliation-mobile-amounts) > div {
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+  }
+  #appShell #banksApp :is(.bank-ledger-mobile-amounts, .bank-reconciliation-mobile-amounts) strong {
+    font-size: var(--k39-font-size-primary, 1rem);
+    line-height: 1.5;
+  }
+  #appShell #banksApp :is(.bank-ledger-mobile-amounts, .bank-reconciliation-mobile-amounts) > div > span {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+}
+
+@media screen and (max-width: 620px) {
+  #appShell #receivablesApp .ar-list { --k39-ar-inset: 12px; }
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy[open] {
+    --k39-ar-group-start: 3px;
+    border-left-width: 3px;
+  }
+  /* Mobile keeps every field, using two monetary columns and a separate
+     wrapping status line instead of squeezing five desktop columns. */
+  #appShell #receivablesApp .ar-list :is(.ar-record > .ar-record-summary,
+    .ar-k3442-hierarchy > .ar-k343-project-summary) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 16px;
+    grid-template-areas: "identity identity arrow" "gross due arrow" "status status arrow";
+    gap: 8px;
+  }
+  #appShell #receivablesApp .ar-list :is(.ar-identity, .ar-k343-project-identity) { grid-area: identity; }
+  #appShell #receivablesApp .ar-list :is(.ar-money:not(.ar-open-amount), .ar-k343-project-amount:not(.is-open)) { grid-area: gross; }
+  #appShell #receivablesApp .ar-list :is(.ar-open-amount, .ar-k343-project-amount.is-open) { grid-area: due; }
+  #appShell #receivablesApp .ar-list :is(.ar-chevron, .ar-k343-project-chevron) { grid-area: arrow; }
+  #appShell #receivablesApp .ar-list :is(.ar-status, .ar-k343-project-status) {
+    grid-area: status;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    justify-self: stretch;
+    gap: 4px 6px;
+    text-align: left;
+  }
+  #appShell #receivablesApp .ar-list .ar-money .ar-field-label,
+  #appShell #receivablesApp .ar-k343-project-amount > small {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    line-height: 1.5;
+  }
+  #appShell #quotationsApp .quotation-totals > div { min-width: 0; }
+}
