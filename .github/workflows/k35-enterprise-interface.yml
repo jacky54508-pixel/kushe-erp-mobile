@@ -1,0 +1,87 @@
+name: K35 entire ERP interface candidate acceptance
+
+on:
+  push:
+    branches: [codex/k35-enterprise-interface]
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify 260 official source files and screen-only changes
+        run: python .p41-k35-tests/source_guard.py --git-base 4ab01f819b3d84b6cf478ed46e29c5a638b394b9 --output "$RUNNER_TEMP/k35-source.json"
+      - name: Check isolated test syntax
+        run: python -m compileall -q .p41-k35-tests
+
+  interface:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser runtime
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Record unchanged UI baseline for comparison
+        continue-on-error: true
+        run: python .p41-k35-tests/interface_acceptance.py --baseline --output "$RUNNER_TEMP/k35-baseline"
+      - name: Verify all 15 modules on desktop and mobile with synthetic records
+        run: python .p41-k35-tests/interface_acceptance.py --output "$RUNNER_TEMP/k35-interface"
+      - name: Preserve synthetic UI evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k35-interface-evidence
+          path: |
+            ${{ runner.temp }}/k35-interface/
+            ${{ runner.temp }}/k35-baseline/RESULT.json
+          retention-days: 14
+
+  accounting:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser runtime
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Preserve K34 receivables, retention, receipts, invoices, bank and payroll gates
+        run: python .p41-k34-tests/acceptance.py --output "$RUNNER_TEMP/k35-accounting"
+      - name: Preserve P35 commission and P36 permission recovery gates
+        run: python .p41-k35-tests/legacy_regression.py
+      - name: Preserve synthetic accounting evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k35-accounting-evidence
+          path: |
+            ${{ runner.temp }}/k35-accounting/RESULT.json
+            ${{ runner.temp }}/k35-accounting/screenshots/*.png
+          retention-days: 14
