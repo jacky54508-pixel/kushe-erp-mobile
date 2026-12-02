@@ -156,6 +156,8 @@
      room, the existing history scroller handles the complete table. */
   #appShell #receivablesApp .ar-k342-ledger.is-history > .receipt-history-scroll > .receipt-detail-table {
     table-layout: auto;
+    width: max-content;
+    min-width: 100%;
     max-width: none;
   }
   #appShell #receivablesApp .ar-k342-ledger.is-history .receipt-detail-table :is(th, td).num {

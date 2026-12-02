@@ -87,23 +87,30 @@ MEASURE = r'''view => {
     '.ar-k343-project-amount > strong,.payable-vendor-due > strong,.bank-current-balance-amount';
   const historyAmounts=[...view.querySelectorAll('.ar-k342-ledger.is-history .receipt-detail-table td.num')]
     .map(td=>td.querySelector(':scope > b,:scope > strong')||td);
-  const moneyValues=[...new Set([...view.querySelectorAll(moneySelector),...historyAmounts])].filter(reallyExposed)
-    .filter(e=>/^\s*[-+−]?\$\s*[\d,]+(?:\.\d+)?\s*$/.test(e.textContent)).map(e=>{
+  const unbrokenText=(e,role)=>{
       const range=document.createRange();range.selectNodeContents(e);
       const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0),lines=[];
       for(const r of rects){if(!lines.some(top=>Math.abs(top-r.top)<1))lines.push(r.top);}
       const r=e.getBoundingClientRect();
-      return {...describe(e),style:style(e),role:e.closest('.ar-k342-ledger.is-history')?'ar-history':'primary-financial-value',lineCount:lines.length,textRects:rects.map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom})),
+      return {...describe(e),style:style(e),role,lineCount:lines.length,textRects:rects.map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom})),
         clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,
         fits:lines.length===1&&(e.clientWidth===0||e.scrollWidth<=e.clientWidth+1)&&
           rects.every(x=>x.left>=r.left-1&&x.right<=r.right+1)};
-    });
+  };
+  const moneyValues=[...new Set([...view.querySelectorAll(moneySelector),...historyAmounts])].filter(reallyExposed)
+    .filter(e=>/^\s*[-+−]?\$\s*[\d,]+(?:\.\d+)?\s*$/.test(e.textContent))
+    .map(e=>unbrokenText(e,e.closest('.ar-k342-ledger.is-history')?'ar-history':'primary-financial-value'));
+  const historyDates=[...view.querySelectorAll('.ar-k342-ledger.is-history .receipt-detail-table td')]
+    .filter(e=>e.children.length===0&&/^\d{4}-\d{2}-\d{2}$/.test(e.textContent.trim()));
+  const historyActions=[...view.querySelectorAll('.ar-k342-ledger.is-history .receipt-detail-table button:is([data-edit-receipt],[data-delete-receipt],[data-edit-retention-receipt],[data-delete-retention-receipt])')];
+  const historyCriticalText=[...historyDates,...historyActions].filter(reallyExposed)
+    .map(e=>unbrokenText(e,e.tagName==='BUTTON'?'history-action':'history-ISO-date'));
   const fixedBoundaryWitnesses=elements.filter(e=>clipping(e).fixedEscapes.length).slice(0,12).map(e=>{
     const r=e.getBoundingClientRect(),x=Math.max(0,Math.min(innerWidth-1,r.left+Math.min(5,r.width/2))),y=r.top+Math.min(5,r.height/2);
     const hit=y>=0&&y<innerHeight?document.elementFromPoint(x,y):null;
     return {...describe(e),clip:clipping(e),hitTest:{x,y,visibleAtSample:!!hit&&(hit===e||e.contains(hit)),hitTag:hit?.tagName,hitClasses:hit?.className}};
   });
-  return {viewport:innerWidth,documentWidth:document.documentElement.scrollWidth,view:box(view),clipped,controls,headers,labels,numbers,internalScrollers,smallText,fixedBoundaryWitnesses,moneyValues,
+  return {viewport:innerWidth,documentWidth:document.documentElement.scrollWidth,view:box(view),clipped,controls,headers,labels,numbers,internalScrollers,smallText,fixedBoundaryWitnesses,moneyValues,historyCriticalText,
     syntheticTextCount:(view.innerText.match(/合成|SYN-/g)||[]).length,visibleTextLength:view.innerText.trim().length,
     visibleRows:[...view.querySelectorAll('tbody tr')].filter(visible).length,
     visibleCards:[...view.querySelectorAll('.kpi-card,[data-ar-record],.unbilled-card,.material-card,.payroll-row,.payable-vendor-group')].filter(visible).length};
@@ -167,6 +174,10 @@ def inspect_node(page, report, label, node, width, candidate):
         report.check(label+' semantic currency values remain single-line and uncut',
                      all(value['fits'] for value in measured['moneyValues']),
                      [value for value in measured['moneyValues'] if not value['fits']])
+    if measured['historyCriticalText']:
+        report.check(label+' history dates and action labels remain single-line and uncut',
+                     all(value['fits'] for value in measured['historyCriticalText']),
+                     [value for value in measured['historyCriticalText'] if not value['fits']])
     # These are the shared form grids changed by K39. Small metadata/icons and
     # dense spreadsheet fields have separate inventory, not a false blanket gate.
     fields=node.evaluate(r'''root=>[...root.querySelectorAll(':is(.project-form-grid,.project-setting-grid,.quotation-form-grid,.employee-form-grid,.receipt-form-grid) :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]),select)')].filter(e=>e.getClientRects().length>0).map(e=>({id:e.id,name:e.name,fontSize:parseFloat(getComputedStyle(e).fontSize),height:e.getBoundingClientRect().height}))''')
