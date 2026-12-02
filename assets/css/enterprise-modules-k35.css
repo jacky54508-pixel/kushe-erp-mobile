@@ -1,0 +1,650 @@
+/*
+ * K35 · Business workspace presentation.
+ * Screen-only overrides for the existing modules. Data, calculations, actions,
+ * visibility states, native disclosure controls and print documents are untouched.
+ */
+@media screen {
+  #appShell .app-view.commissions-view {
+    min-width: 0;
+    color: var(--k35-ink, #17324d);
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+
+  /* Every business page shares the same heading and section rhythm. */
+  #appShell .app-view.commissions-view .commissions-heading {
+    gap: 16px;
+    margin-bottom: 20px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--k35-line, #dbe3ec);
+  }
+  #appShell .app-view.commissions-view .commissions-heading h1 {
+    margin: 0 0 6px;
+    color: var(--k35-ink, #17324d);
+    font-size: 1.625rem;
+    font-weight: 750;
+    line-height: 1.35;
+    letter-spacing: .01em;
+  }
+  #appShell .app-view.commissions-view .commissions-heading p {
+    color: var(--k35-muted, #62748a);
+    font-size: .875rem;
+    line-height: 1.65;
+  }
+  #appShell .app-view.commissions-view :is(.commission-panel, .project-list-panel,
+    .quotation-list-panel, .billing-list-panel, .materials-list-panel, .settings-card) {
+    border-color: var(--k35-line, #dbe3ec);
+    border-radius: var(--k35-radius, 10px);
+    background: var(--k35-surface, #fff);
+    box-shadow: 0 1px 2px rgb(16 40 63 / 3%);
+  }
+  #appShell .app-view.commissions-view :is(.project-section-title, .quotation-section-head,
+    .reports-section-head, .settings-card-head, .daily-section-title,
+    .commission-table-panel > header, .daily-work-panel > header) {
+    gap: 14px;
+    min-height: 64px;
+    padding: 16px 18px;
+    border-color: var(--k35-line, #dbe3ec);
+    background: var(--k35-surface, #fff);
+  }
+  #appShell .app-view.commissions-view :is(.project-section-title, .quotation-section-head,
+    .reports-section-head, .settings-card-head, .daily-section-title,
+    .commission-table-panel > header, .daily-work-panel > header) :is(h2, h3) {
+    color: var(--k35-ink, #17324d);
+    font-size: 1.0625rem;
+    font-weight: 750;
+    line-height: 1.45;
+  }
+  #appShell .app-view.commissions-view :is(.project-section-title, .quotation-section-head,
+    .reports-section-head, .settings-card-head, .daily-section-title,
+    .commission-table-panel > header, .daily-work-panel > header) p {
+    color: var(--k35-muted, #62748a);
+    font-size: .8125rem;
+    line-height: 1.6;
+  }
+
+  /* Compact summaries keep their existing warning/success state colors. */
+  #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
+    .unbilled-summary, .material-usage-kpis, .bank-month-summary,
+    .bank-reconciliation-summary) {
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
+    .unbilled-summary, .material-usage-kpis, .bank-month-summary,
+    .bank-reconciliation-summary) > article {
+    min-width: 0;
+    min-height: 104px;
+    padding: 16px 18px;
+    border-color: var(--k35-line, #dbe3ec);
+    border-radius: var(--k35-radius, 10px);
+    background: var(--k35-surface, #fff);
+    box-shadow: 0 1px 2px rgb(16 40 63 / 3%);
+  }
+  #appShell .app-view.commissions-view .commission-kpis > article::before { width: 3px; }
+  #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
+    .unbilled-summary, .material-usage-kpis, .bank-month-summary,
+    .bank-reconciliation-summary) :is(span, small) {
+    font-size: .875rem;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+  #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
+    .unbilled-summary, .material-usage-kpis, .bank-month-summary,
+    .bank-reconciliation-summary) strong {
+    margin: 8px 0 3px;
+    font-size: 1.5rem;
+    font-weight: 750;
+    letter-spacing: -.015em;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  #appShell .app-view.commissions-view :is(.commission-kpis, .project-detail-kpis,
+    .unbilled-summary, .material-usage-kpis) small {
+    color: var(--k35-muted, #62748a);
+    font-size: .8125rem;
+  }
+
+  /* Filters remain ordinary controls: no replacement widgets or new state. */
+  #appShell .app-view.commissions-view .commission-filters {
+    padding: 16px 18px;
+    background: var(--k35-surface, #fff);
+  }
+  #appShell .app-view.commissions-view :is(.commission-filter-grid, .project-filter-grid,
+    .quotation-filter-grid, .billing-filter-grid, .receivable-filter-grid,
+    .payable-filter-grid, .employee-filter-grid, .invoice-filter-grid,
+    .unbilled-filter-grid, .material-usage-filters, .bank-reconciliation-filters) {
+    min-width: 0;
+    gap: 12px;
+  }
+  #appShell .app-view.commissions-view :is(.commission-filter-grid, .project-filter-grid,
+    .quotation-filter-grid, .billing-filter-grid, .receivable-filter-grid,
+    .payable-filter-grid, .employee-filter-grid, .invoice-filter-grid,
+    .unbilled-filter-grid, .material-usage-filters, .bank-reconciliation-filters,
+    .settings-form-grid, .project-form-grid, .quotation-form-grid) > label {
+    min-width: 0;
+    gap: 7px;
+  }
+  #appShell .app-view.commissions-view :is(.commission-filter-grid, .project-filter-grid,
+    .quotation-filter-grid, .billing-filter-grid, .receivable-filter-grid,
+    .payable-filter-grid, .employee-filter-grid, .invoice-filter-grid,
+    .unbilled-filter-grid, .material-usage-filters, .bank-reconciliation-filters,
+    .settings-form-grid, .project-form-grid, .quotation-form-grid) label > span {
+    color: var(--k35-muted, #62748a);
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.45;
+  }
+  #appShell .app-view.commissions-view :is(.commission-filters, .settings-form-grid,
+    .material-usage-filters, .bank-reconciliation-filters, .reports-month,
+    .bank-month-toolbar, .project-form-grid, .quotation-form-grid)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea) {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 40px;
+    max-width: 100%;
+    border: 1px solid #cbd6e2;
+    border-radius: 7px;
+    background-color: var(--k35-surface, #fff);
+    color: var(--k35-ink, #17324d);
+    padding-inline: 11px;
+    font: inherit;
+    font-size: .875rem;
+    line-height: 1.45;
+    box-shadow: none;
+  }
+  #appShell .app-view.commissions-view :is(input, select, textarea):focus-visible,
+  body .erp-detail-card :is(input, select, textarea):focus-visible,
+  body .commission-drawer :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--k35-primary, #185d87);
+    outline-offset: 2px;
+  }
+
+  /* Primary, secondary and row actions share dimensions; semantic colors stay. */
+  #appShell .app-view.commissions-view :is(.commission-primary, .commission-secondary,
+    .commission-clear, .project-row-actions button, .quotation-row-actions button,
+    .commission-row-actions button, .employee-row-actions button,
+    .payable-row-actions button, .billing-heading-actions button,
+    .workforce-heading-actions button, .project-heading-actions button) {
+    min-height: 40px;
+    height: auto;
+    padding: 9px 13px;
+    border-radius: 7px;
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.4;
+    box-shadow: none;
+  }
+  #appShell .app-view.commissions-view .commission-primary:not(:disabled),
+  body .erp-detail-card .commission-primary:not(:disabled),
+  body .commission-drawer .commission-primary:not(:disabled) {
+    border-color: var(--k35-primary, #185d87);
+    background: var(--k35-primary, #185d87);
+    color: #fff;
+    box-shadow: none;
+  }
+  #appShell .app-view.commissions-view .commission-primary:not(:disabled):hover,
+  body .erp-detail-card .commission-primary:not(:disabled):hover,
+  body .commission-drawer .commission-primary:not(:disabled):hover {
+    border-color: #10496c;
+    background: #10496c;
+  }
+  #appShell .app-view.commissions-view :is(.commission-secondary:not(.danger), .commission-clear) {
+    border-color: #cbd6e2;
+    background: var(--k35-surface, #fff);
+    color: var(--k35-ink, #17324d);
+  }
+  #appShell .app-view.commissions-view :is(.commission-secondary:not(.danger), .commission-clear):not(:disabled):hover {
+    border-color: #98afc3;
+    background: var(--k35-soft, #f3f6fa);
+  }
+  #appShell .app-view.commissions-view :is(.commission-primary, .commission-secondary,
+    .commission-clear, .commission-row-actions button, .project-row-actions button,
+    .quotation-row-actions button, .employee-row-actions button):focus-visible,
+  body .erp-detail-card button:focus-visible,
+  body .commission-drawer button:focus-visible {
+    outline: 2px solid var(--k35-primary, #185d87);
+    outline-offset: 3px;
+  }
+  #appShell .app-view.commissions-view :is(.project-heading-actions, .quotation-actions,
+    .billing-heading-actions, .workforce-heading-actions) { flex-wrap: wrap; gap: 8px; }
+
+  /* Existing horizontal scrollers continue to own wide table content. */
+  #appShell .app-view.commissions-view :is(.commission-table-wrap, .payable-detail-scroll,
+    .payable-history-scroll, .daily-lines-wrap) {
+    min-width: 0;
+    max-width: 100%;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #9bafc1 #f3f6fa;
+  }
+  #appShell .app-view.commissions-view :is(.commission-table, .payable-source-table,
+    .payable-expense-table, .payable-detail-table) > thead > tr > th {
+    padding: 13px 14px;
+    border-bottom-color: var(--k35-line, #dbe3ec);
+    background: #f1f5f9;
+    color: #4b6177;
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.45;
+  }
+  #appShell .app-view.commissions-view :is(.commission-table, .payable-source-table,
+    .payable-expense-table, .payable-detail-table) > tbody > tr > td {
+    padding: 13px 14px;
+    border-bottom-color: #e5ebf2;
+    font-size: .875rem;
+    line-height: 1.55;
+  }
+  #appShell .app-view.commissions-view .commission-table > tbody > tr:not(.payable-history-row):hover {
+    background-color: #f4f8fb;
+  }
+  #appShell .app-view.commissions-view .commission-table :is(td, th).num,
+  #appShell .app-view.commissions-view :is(.quotation-totals, .billing-detail-summary,
+    .receivable-summary, .payable-source-total, .bank-current-balance-amount,
+    .material-mobile-price, .payroll-mobile-primary) {
+    font-variant-numeric: tabular-nums;
+  }
+  #appShell .app-view.commissions-view .commission-table td small {
+    font-size: .8125rem;
+    line-height: 1.5;
+  }
+  #appShell .app-view.commissions-view :is(.commission-status, .quote-status,
+    .invoice-status-badge, .employee-status, .employee-compensation,
+    .bank-direction, .bank-reconciliation-status, .settings-device-pill,
+    .settings-status-pill, .settings-readonly-badge) {
+    max-width: 100%;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.4;
+  }
+
+  /* Section navigation retains native active/selected handling. */
+  #appShell .app-view.commissions-view :is(.project-tabs, .workforce-tabs, .bank-view-tabs,
+    .receivable-view-switch) {
+    gap: 7px;
+    border-color: var(--k35-line, #dbe3ec);
+  }
+  #appShell .app-view.commissions-view :is(.project-tabs, .workforce-tabs, .bank-view-tabs,
+    .receivable-view-switch) > button {
+    min-height: 40px;
+    height: auto;
+    padding: 9px 14px;
+    border-radius: 7px;
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.4;
+  }
+  #appShell .app-view.commissions-view :is(.project-tabs, .workforce-tabs, .bank-view-tabs,
+    .receivable-view-switch) > button:is(.active, .is-active, [aria-selected="true"]) {
+    border-color: #b8cfdf;
+    background: #eaf2f8;
+    color: #124f76;
+    box-shadow: none;
+  }
+
+  /* Projects, procurement, people and payroll use the same quiet card surface. */
+  #appShell .app-view.commissions-view :is(.project-mobile-card, .project-daily-card,
+    .project-billing-mobile-card, .project-material-mobile-card, .project-cost-mobile-card,
+    .project-deduction-mobile-card, .material-mobile-card, .material-usage-mobile-card,
+    .employee-mobile-card, .attendance-mobile-card, .daily-mobile-card,
+    .summary-mobile-card, .commission-mobile-card, .payroll-mobile-card,
+    .bank-ledger-mobile-card, .bank-reconciliation-mobile-card, .reports-project-card,
+    .mobile-billing-card, .mobile-record-card, .unbilled-mobile-detail-card) {
+    border-color: var(--k35-line, #dbe3ec);
+    border-radius: var(--k35-radius, 10px);
+    background: var(--k35-surface, #fff);
+    box-shadow: 0 1px 2px rgb(16 40 63 / 3%);
+  }
+  #appShell .app-view.commissions-view :is(.project-progress-card, .project-profit-card,
+    .project-mini-list, .project-settings-grid article, .reports-tax-grid article,
+    .settings-stats article, .payable-source-section, .payable-payment-section,
+    .payable-tax-payment-section, .quotation-detail-head > div,
+    .quotation-detail-notes > div) {
+    border-color: var(--k35-line, #dbe3ec);
+    border-radius: var(--k35-radius, 10px);
+    box-shadow: none;
+  }
+  #appShell .app-view.commissions-view :is(.project-detail-head, .unbilled-project > header,
+    .bank-ledger-heading, .bank-reconciliation-heading) { gap: 14px; }
+  #appShell .app-view.commissions-view :is(.project-detail-head, .unbilled-project > header)
+    :is(h1, h2) { color: var(--k35-ink, #17324d); line-height: 1.4; }
+  #appShell .app-view.commissions-view :is(.project-detail-head, .unbilled-project > header)
+    p { font-size: .875rem; line-height: 1.6; }
+  #appShell .app-view.commissions-view :is(.project-settings-grid, .reports-tax-grid,
+    .settings-stats, .quotation-detail-head, .billing-detail-summary) span {
+    font-size: .875rem;
+    line-height: 1.5;
+  }
+  #appShell .app-view.commissions-view :is(.settings-kv, .settings-caption,
+    .settings-tax-note, .settings-device-warning, .reports-tax-note,
+    .quotation-detail-notes, .payable-source-empty) {
+    font-size: .875rem;
+    line-height: 1.65;
+  }
+  #appShell .app-view.commissions-view .settings-kv :is(dt, dd) { font-size: .875rem; }
+  #appShell .app-view.commissions-view .settings-kv dd { font-weight: 650; }
+  #appShell .app-view.commissions-view .settings-icon {
+    border-radius: 8px;
+    background: #edf3f8;
+    color: var(--k35-primary, #185d87);
+  }
+
+  /* Existing dialogs get a document-like header, not a new workflow. */
+  body .erp-detail-overlay .erp-detail-card {
+    border: 1px solid var(--k35-line, #dbe3ec);
+    border-radius: 12px;
+    box-shadow: 0 18px 56px rgb(16 40 63 / 20%);
+  }
+  body .erp-detail-overlay .erp-detail-card > header {
+    gap: 16px;
+    padding: 20px 22px;
+    border-bottom: 1px solid var(--k35-line, #dbe3ec);
+    background: var(--k35-surface, #fff);
+    color: var(--k35-ink, #17324d);
+  }
+  body .erp-detail-overlay .erp-detail-card > header :is(span, small) {
+    color: var(--k35-muted, #62748a);
+    font-size: .8125rem;
+    letter-spacing: .025em;
+  }
+  body .erp-detail-overlay .erp-detail-card > header h2,
+  body .commission-drawer > header h2 {
+    color: var(--k35-ink, #17324d);
+    font-size: 1.375rem;
+    font-weight: 750;
+    line-height: 1.45;
+  }
+  body .erp-detail-overlay .erp-detail-card > header p {
+    color: var(--k35-muted, #62748a);
+    font-size: .875rem;
+    line-height: 1.6;
+  }
+  body .erp-detail-overlay .erp-detail-card > header > button,
+  body .commission-drawer > header > .commission-drawer-close {
+    flex-shrink: 0;
+    min-width: 40px;
+    min-height: 40px;
+    border: 1px solid var(--k35-line, #dbe3ec);
+    border-radius: 7px;
+    background: #fff;
+    color: #52697e;
+  }
+  body .commission-drawer > header {
+    height: auto;
+    min-height: 80px;
+    border-color: var(--k35-line, #dbe3ec);
+    background: var(--k35-surface, #fff);
+  }
+  body .commission-drawer > header small { font-size: .8125rem; letter-spacing: .025em; }
+  body .erp-detail-card :is(.project-form-grid, .project-setting-grid, .receipt-form-grid,
+    .quotation-form-grid, .quotation-note-grid, .employee-form-grid) label > span,
+  body .commission-drawer :is(.commission-drawer-body, .daily-form-grid,
+    .quotation-form-grid, .quotation-note-grid) label > span {
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.5;
+  }
+  body .erp-detail-card :is(.project-form-grid, .project-setting-grid, .receipt-form-grid,
+    .quotation-form-grid, .quotation-note-grid, .employee-form-grid),
+  body .commission-drawer :is(.commission-drawer-body, .daily-form-grid,
+    .quotation-form-grid, .quotation-note-grid) { gap: 14px; }
+  body .erp-detail-card :is(.project-form-grid, .project-setting-grid, .receipt-form-grid,
+    .quotation-form-grid, .quotation-note-grid, .employee-form-grid)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea),
+  body .commission-drawer :is(.commission-drawer-body, .quotation-form-grid, .quotation-note-grid)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea) {
+    min-width: 0;
+    min-height: 40px;
+    border-color: #cbd6e2;
+    border-radius: 7px;
+    font-size: .875rem;
+    line-height: 1.5;
+  }
+  body .erp-detail-card :is(.commission-primary, .commission-secondary, .commission-clear),
+  body .commission-drawer :is(.commission-primary, .commission-secondary, .commission-clear) {
+    height: auto;
+    min-height: 40px;
+    padding: 9px 14px;
+    border-radius: 7px;
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.4;
+    box-shadow: none;
+  }
+  body .erp-detail-card > footer, body .erp-detail-card form > footer,
+  body .commission-drawer footer {
+    border-color: var(--k35-line, #dbe3ec);
+    background: #f8fafc;
+    gap: 8px;
+  }
+
+  /* Receivables retain the existing project > month > original-record hierarchy. */
+  #appShell #receivablesApp .ar-list-heading {
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--k35-line, #dbe3ec);
+  }
+  #appShell #receivablesApp .ar-list-heading :is(h2, span) { line-height: 1.5; }
+  #appShell #receivablesApp .ar-list-heading span { font-size: .875rem; }
+  #appShell #receivablesApp .ar-columns {
+    padding: 12px 18px;
+    background: #f1f5f9;
+    color: #4b6177;
+    font-size: .875rem;
+    font-weight: 650;
+  }
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy {
+    border-color: #cbd9e5;
+    background: #f1f6fa;
+    box-shadow: 0 1px 2px rgb(16 40 63 / 3%);
+  }
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy[open] {
+    border-left-color: #507f9e;
+    border-bottom-color: #aebfcd;
+    box-shadow: 0 2px 5px rgb(16 40 63 / 5%);
+  }
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy > .ar-k343-project-summary {
+    background: #edf4f9;
+  }
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy[open] > .ar-k343-project-summary,
+  #appShell #receivablesApp .ar-list > .ar-k3442-hierarchy > .ar-k343-project-summary:hover {
+    background: #e6f0f7;
+  }
+  #appShell #receivablesApp .ar-k3442-hierarchy .ar-k344-month-block {
+    border-color: #dce5ed;
+    border-left-color: #9ab3c7;
+    background: #f4f7fa;
+  }
+  #appShell #receivablesApp .ar-k3442-hierarchy .ar-k344-month-heading {
+    color: #4d657a;
+    font-size: .875rem;
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp :is(.ar-k343-project-identity > small,
+    .ar-k344-month-heading small, .ar-k3442-info-body, .ar-reference) {
+    font-size: .8125rem;
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp .ar-k3442-hierarchy .ar-identity > strong {
+    font-size: .8125rem;
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp .ar-k3442-info-trigger {
+    min-height: 40px;
+    font-size: .875rem;
+  }
+  #appShell #receivablesApp .ar-k343-project-identity > strong,
+  #appShell #receivablesApp .ar-k3442-hierarchy .ar-identity > .ar-reference {
+    font-size: 1rem;
+    font-weight: 750;
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp :is(.ar-status > strong, .ar-k343-project-status > strong,
+    .ar-k3444-retention-chip) {
+    font-size: .8125rem;
+    line-height: 1.45;
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero {
+    background: #f8fafc;
+    border-color: var(--k35-line, #dbe3ec);
+    padding: 18px;
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k342-hero-identity h3 {
+    font-size: 1.125rem;
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k342-hero-identity span {
+    font-size: .875rem;
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-conclusion {
+    color: #39576f;
+    font-size: .9375rem;
+    line-height: 1.7;
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k342-hero-tags > span,
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-value dt {
+    font-size: .875rem;
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-value dd { font-size: 1.375rem; }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-value-received dd { font-size: 1.25rem; }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-value-gross dd { font-size: 1.125rem; }
+  #appShell #receivablesApp :is(.ar-k342-section, .ar-k342-group-facts, .ar-lines) > summary {
+    font-size: .875rem;
+    line-height: 1.5;
+  }
+  #appShell #receivablesApp .ar-facts :is(dt, dd),
+  #appShell #receivablesApp .ar-k342-ledger .receivable-detail-summary :is(th, td) {
+    font-size: .875rem;
+    line-height: 1.5;
+  }
+
+  /* Vendor ledgers and pay actions keep their existing financial states. */
+  #appShell #payablesApp :is(.payable-vendor-card, .payable-account-history) {
+    border-color: var(--k35-line, #dbe3ec);
+    border-radius: var(--k35-radius, 10px);
+    box-shadow: 0 1px 2px rgb(16 40 63 / 3%);
+  }
+  #appShell #payablesApp .payable-vendor-toggle {
+    padding: 16px 18px;
+    min-height: 88px;
+  }
+  #appShell #payablesApp .payable-vendor-accounts { background: #f7f9fc; }
+  #appShell #payablesApp :is(.payable-vendor-meta, .payable-vendor-totals,
+    .payable-vendor-affordance, .payable-vendor-footer, .payable-account-caption,
+    .payable-account-amounts, .payable-line-description > span,
+    .payable-line-value small, .payable-account-meta dt, .payable-account-meta dd,
+    .payable-account-expense > span, .payable-account-expense p) {
+    font-size: .875rem;
+    line-height: 1.55;
+  }
+  #appShell #payablesApp .payable-vendor-due small { font-size: .8125rem; }
+  #appShell #payablesApp .payable-vendor-due strong { font-variant-numeric: tabular-nums; }
+  #appShell #payablesApp .payable-account-actions button,
+  #appShell #payrollApp .payroll-action-slot > button,
+  #appShell #payrollApp .payroll-detail-toggle {
+    min-height: 40px;
+    font-size: .875rem;
+    font-weight: 650;
+    border-radius: 7px;
+  }
+  #appShell #payablesApp .payable-account-actions .payable-more-toggle { min-width: 40px; }
+  #appShell #payrollApp .payroll-action-pay:not(:disabled) {
+    border-color: var(--k35-primary, #185d87);
+    background: var(--k35-primary, #185d87);
+  }
+}
+
+@media screen and (max-width: 820px) {
+  #appShell .app-view.commissions-view .commissions-heading {
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 14px;
+  }
+  #appShell .app-view.commissions-view .commissions-heading h1 { font-size: 1.375rem; }
+  #appShell .app-view.commissions-view :is(.project-section-title, .quotation-section-head,
+    .reports-section-head, .settings-card-head, .daily-section-title,
+    .commission-table-panel > header, .daily-work-panel > header) {
+    padding: 14px;
+  }
+  #appShell .app-view.commissions-view :is(.commission-primary, .commission-secondary,
+    .commission-clear, .project-row-actions button, .quotation-row-actions button,
+    .commission-row-actions button, .employee-row-actions button,
+    .payable-row-actions button, .billing-heading-actions button,
+    .workforce-heading-actions button, .project-heading-actions button,
+    .project-tabs > button, .workforce-tabs > button, .bank-view-tabs > button,
+    .receivable-view-switch > button),
+  body .erp-detail-card :is(.commission-primary, .commission-secondary, .commission-clear),
+  body .commission-drawer :is(.commission-primary, .commission-secondary, .commission-clear) {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+  }
+  #appShell .app-view.commissions-view :is(.commission-filters, .settings-form-grid,
+    .material-usage-filters, .bank-reconciliation-filters, .reports-month,
+    .bank-month-toolbar, .project-form-grid, .quotation-form-grid)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea),
+  body .erp-detail-card :is(.project-form-grid, .project-setting-grid, .receipt-form-grid,
+    .quotation-form-grid, .quotation-note-grid, .employee-form-grid)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea),
+  body .commission-drawer :is(.commission-drawer-body, .quotation-form-grid, .quotation-note-grid)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea) {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+  #appShell .app-view.commissions-view :is(.project-mobile-card, .project-daily-card,
+    .project-billing-mobile-card, .project-material-mobile-card, .project-cost-mobile-card,
+    .project-deduction-mobile-card, .material-mobile-card, .material-usage-mobile-card,
+    .employee-mobile-card, .attendance-mobile-card, .daily-mobile-card,
+    .summary-mobile-card, .commission-mobile-card, .payroll-mobile-card,
+    .bank-ledger-mobile-card, .bank-reconciliation-mobile-card, .reports-project-card,
+    .mobile-billing-card, .mobile-record-card, .unbilled-mobile-detail-card) {
+    min-width: 0;
+    padding: 15px;
+  }
+  #appShell .app-view.commissions-view :is(.project-mobile-card, .project-daily-card,
+    .project-billing-mobile-card, .material-mobile-card, .material-usage-mobile-card,
+    .employee-mobile-card, .attendance-mobile-card, .daily-mobile-card,
+    .summary-mobile-card, .commission-mobile-card, .payroll-mobile-card,
+    .bank-ledger-mobile-card, .bank-reconciliation-mobile-card, .reports-project-card,
+    .mobile-billing-card, .mobile-record-card, .unbilled-mobile-detail-card)
+    :is(h3, h4, dd) {
+    font-size: 1rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  #appShell .app-view.commissions-view :is(.project-mobile-card, .project-daily-card,
+    .project-billing-mobile-card, .material-mobile-card, .material-usage-mobile-card,
+    .employee-mobile-card, .attendance-mobile-card, .daily-mobile-card,
+    .summary-mobile-card, .commission-mobile-card, .payroll-mobile-card,
+    .bank-ledger-mobile-card, .bank-reconciliation-mobile-card, .reports-project-card,
+    .mobile-billing-card, .mobile-record-card, .unbilled-mobile-detail-card)
+    :is(dt, p, small) {
+    font-size: .875rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  body .erp-detail-overlay .erp-detail-card > header { padding: 16px; }
+  body .erp-detail-overlay .erp-detail-card > header h2,
+  body .commission-drawer > header h2 { font-size: 1.25rem; }
+  body .erp-detail-overlay .erp-detail-card > header > button,
+  body .commission-drawer > header > .commission-drawer-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero { padding: 13px; }
+  #appShell #receivablesApp .ar-k343-project-identity > strong,
+  #appShell #receivablesApp .ar-k3442-hierarchy .ar-identity > .ar-reference {
+    font-size: .9375rem;
+  }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-value { padding: 12px; }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-value dd { font-size: 1.1875rem; }
+  #appShell #receivablesApp .ar-k3444-finance-hero .ar-k3444-value-gross dd { font-size: 1.0625rem; }
+  #appShell #receivablesApp .ar-k3442-info-trigger { min-height: 44px; }
+  #appShell #payablesApp .payable-vendor-toggle { padding: 15px; }
+  #appShell #payablesApp .payable-account-actions button,
+  #appShell #payrollApp .payroll-action-slot > button,
+  #appShell #payrollApp .payroll-detail-toggle { min-height: 44px; }
+}
