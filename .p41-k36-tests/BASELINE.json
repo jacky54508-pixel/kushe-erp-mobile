@@ -1,0 +1,1627 @@
+{
+  "base": "dbbca1022fa13261016cabd54a58a534d8901934",
+  "tree": "377ad56bb56b1bea0c15a4d7b927cf0b2a04a640",
+  "beta": "62669539053a15174081ba8670b18248195c6f8c",
+  "files": [
+    {
+      "path": ".github/workflows/k34-2-receivables-detail.yml",
+      "sha": "35528a668b854a752d7fb10e923255be1811cd66",
+      "mode": "100644",
+      "size": 2307
+    },
+    {
+      "path": ".github/workflows/k34-3a-receivable-project-groups.yml",
+      "sha": "981ce12d278eb642bbd548c31ffcfaa7b7e1b056",
+      "mode": "100644",
+      "size": 3007
+    },
+    {
+      "path": ".github/workflows/k34-4-1-receivables-simple.yml",
+      "sha": "6232ebe0d55ea36e9ae03e2b4f5386097d4dfd7d",
+      "mode": "100644",
+      "size": 3365
+    },
+    {
+      "path": ".github/workflows/k34-4-2-receivables-hierarchy.yml",
+      "sha": "06d0aa7221f49d31a2ef9f8966d3d90f5b783fbc",
+      "mode": "100644",
+      "size": 3562
+    },
+    {
+      "path": ".github/workflows/k34-4-3-receivables-boundaries.yml",
+      "sha": "4ea4fc52db378077605ffa63ee98be9c037c68a1",
+      "mode": "100644",
+      "size": 3122
+    },
+    {
+      "path": ".github/workflows/k34-4-4-pages-fix-candidate.yml",
+      "sha": "0e670a0032ea30cc3c8f0e13cfe11a8e86aba726",
+      "mode": "100644",
+      "size": 7415
+    },
+    {
+      "path": ".github/workflows/k34-4-4-receivables-finance-ui.yml",
+      "sha": "c17515063a6d979a3bcf9495f7c11db642044b02",
+      "mode": "100644",
+      "size": 3409
+    },
+    {
+      "path": ".github/workflows/k34-4-receivables-list.yml",
+      "sha": "cca4ed6c62412b5bea40b7f46503d9102f7f9b65",
+      "mode": "100644",
+      "size": 3172
+    },
+    {
+      "path": ".github/workflows/k34-receivables.yml",
+      "sha": "3333e212ee880fb000e00130bec7554f1220c4fb",
+      "mode": "100644",
+      "size": 2112
+    },
+    {
+      "path": ".github/workflows/k35-enterprise-interface.yml",
+      "sha": "e810271919e5570414865ea7a3dee133a55d2f93",
+      "mode": "100644",
+      "size": 3240
+    },
+    {
+      "path": ".github/workflows/p34-commission-pool.yml",
+      "sha": "d90da3694cde9dc2f83cd53a73e0700b57a655f0",
+      "mode": "100644",
+      "size": 1372
+    },
+    {
+      "path": ".github/workflows/p35-targeted-commission.yml",
+      "sha": "90187dc424c958aafb857999fcb47569d3f606a3",
+      "mode": "100644",
+      "size": 1923
+    },
+    {
+      "path": ".github/workflows/p36-auth-context-recovery.yml",
+      "sha": "71e00c66beb119bced2ec73cf7f3a61d994da3ed",
+      "mode": "100644",
+      "size": 1271
+    },
+    {
+      "path": ".github/workflows/p39-inv-1.yml",
+      "sha": "d55d2d008c555b8c991fd05f2298a994edb10981",
+      "mode": "100644",
+      "size": 5376
+    },
+    {
+      "path": ".github/workflows/p39-inv-1a-pdf.yml",
+      "sha": "d5ad3d8f3be2fe0a5de39ba967cb0fbed5898582",
+      "mode": "100644",
+      "size": 4697
+    },
+    {
+      "path": ".github/workflows/p39-inv-1b-public-pdf.yml",
+      "sha": "b51558066cc2584a8583c61ce9a5625e66fc46eb",
+      "mode": "100644",
+      "size": 4725
+    },
+    {
+      "path": ".github/workflows/p41-k24-recovery-retry.yml",
+      "sha": "55e3b2e08845c513f77c4466ab122ea0e1387ed4",
+      "mode": "100644",
+      "size": 10294
+    },
+    {
+      "path": ".github/workflows/p41-k25-commission-review.yml",
+      "sha": "5312cdd173d51aabce664470fcc1d5c7bb23202e",
+      "mode": "100644",
+      "size": 9963
+    },
+    {
+      "path": ".github/workflows/p41-k26-quote-notes.yml",
+      "sha": "56deabf1a58789a4bc422b8aa79e7654563b10e3",
+      "mode": "100644",
+      "size": 3107
+    },
+    {
+      "path": ".github/workflows/p41-k27-quote-export-route.yml",
+      "sha": "ed6a8f51d6d4e98d655005a20a06a1c7a622fbcc",
+      "mode": "100644",
+      "size": 3226
+    },
+    {
+      "path": ".github/workflows/p41-k28-paid-month-append.yml",
+      "sha": "1b1cae4aef671b669b1500937b02b7c3c08f4f71",
+      "mode": "100644",
+      "size": 9250
+    },
+    {
+      "path": ".github/workflows/p41-k29-bulk-input-readiness.yml",
+      "sha": "16ada809d342e1739cab4e02ddf976f03a67afac",
+      "mode": "100644",
+      "size": 6400
+    },
+    {
+      "path": ".github/workflows/p41-k30-allowance-posting.yml",
+      "sha": "e5d5b97972917b320d068c1cb24901c0b80555d7",
+      "mode": "100644",
+      "size": 8373
+    },
+    {
+      "path": ".github/workflows/p41-k31-adjusted-billing.yml",
+      "sha": "29a3fcf7bc83b2ec92524bd17155487875b9c47a",
+      "mode": "100644",
+      "size": 4270
+    },
+    {
+      "path": ".github/workflows/p41-k31-formal-documents.yml",
+      "sha": "dc9eba21c4cb8e5f4cd67fff349a87cdd514150b",
+      "mode": "100644",
+      "size": 4426
+    },
+    {
+      "path": ".github/workflows/p41-k32-seals-collection.yml",
+      "sha": "70b6ddd9b712b1f0a884b7620118214d7f169882",
+      "mode": "100644",
+      "size": 4652
+    },
+    {
+      "path": ".github/workflows/p41-k33-retention-reminders.yml",
+      "sha": "9d9ac288ef5b7c40ac24bfc477f595f30a59f4ee",
+      "mode": "100644",
+      "size": 4159
+    },
+    {
+      "path": ".github/workflows/p41-quote-pagination.yml",
+      "sha": "6f01cbf32985a4731fbfca93a5d220c0f486265a",
+      "mode": "100644",
+      "size": 4769
+    },
+    {
+      "path": ".github/workflows/pages.yml",
+      "sha": "53a891ad7842a28ba4919583e680a0364cdbfff0",
+      "mode": "100644",
+      "size": 4682
+    },
+    {
+      "path": ".p33-4-tests/fixture.html",
+      "sha": "0a88423c47575e8d1e108af745c0a668930ed17d",
+      "mode": "100644",
+      "size": 4670
+    },
+    {
+      "path": ".p33-4-tests/regression.py",
+      "sha": "6fcf7fb1d131e5c351c0ec499361b8bb2d2e4c6f",
+      "mode": "100644",
+      "size": 4846
+    },
+    {
+      "path": ".p34-tests/store.html",
+      "sha": "0a963d3cf1d233b896ee6aa5370af1a1cb00bb12",
+      "mode": "100644",
+      "size": 1376
+    },
+    {
+      "path": ".p34-tests/test.py",
+      "sha": "91929d8dd77205072ad5e1d495b95f01adba18eb",
+      "mode": "100644",
+      "size": 6238
+    },
+    {
+      "path": ".p35-tests/test_ui.py",
+      "sha": "8201c62622e21c3c7ff4f5df7c984d4fc8b1c744",
+      "mode": "100644",
+      "size": 4914
+    },
+    {
+      "path": ".p36-tests/navigation.html",
+      "sha": "775ef2005d97b6d4b66fc9c7b719059d28ecb8cd",
+      "mode": "100644",
+      "size": 3992
+    },
+    {
+      "path": ".p36-tests/test_permissions.py",
+      "sha": "c3de0fd13a9df5e50a85b96349c1d4756349a465",
+      "mode": "100644",
+      "size": 5014
+    },
+    {
+      "path": ".p39-inv1-tests/P39-INV-1-AUDIT.md",
+      "sha": "cc4884d24ef5409471b18b5ee1a66efdcdadd5de",
+      "mode": "100644",
+      "size": 4256
+    },
+    {
+      "path": ".p39-inv1-tests/chrome_legacy.py",
+      "sha": "ec602dca09357f9eb0caf7d9517139a4a7a894d4",
+      "mode": "100644",
+      "size": 892
+    },
+    {
+      "path": ".p39-inv1-tests/fixture.html",
+      "sha": "6610f1632b4b401322153b821a7754fd9141cd6f",
+      "mode": "100644",
+      "size": 5602
+    },
+    {
+      "path": ".p39-inv1-tests/layout_preflight.test.py",
+      "sha": "4b1e0784671309ecddc7163a08358ecd26d5e7ea",
+      "mode": "100644",
+      "size": 11060
+    },
+    {
+      "path": ".p39-inv1-tests/projection.test.js",
+      "sha": "1856e10557a97c53a90a76cc6536e8930a146f0f",
+      "mode": "100644",
+      "size": 4645
+    },
+    {
+      "path": ".p39-inv1-tests/real-store.html",
+      "sha": "8ed1b58af7210ba5988a4052698d2fb1f61fedae",
+      "mode": "100644",
+      "size": 3206
+    },
+    {
+      "path": ".p39-inv1-tests/test_store.py",
+      "sha": "d3f1e4a0bb086bf1086c2310cfc42abcdd772919",
+      "mode": "100644",
+      "size": 3658
+    },
+    {
+      "path": ".p39-inv1-tests/test_ui.py",
+      "sha": "14c289c75ff5b99e57077a7f4eb511efd5c96440",
+      "mode": "100644",
+      "size": 7716
+    },
+    {
+      "path": ".p39-inv1a-tests/pdf_display.test.py",
+      "sha": "20306593fbeb04097c68f17b3df71039a8cdced0",
+      "mode": "100644",
+      "size": 7867
+    },
+    {
+      "path": ".p39-inv1a-tests/print_model.test.js",
+      "sha": "fd30a991eea290a4a7737a4f2f4458239916931a",
+      "mode": "100644",
+      "size": 3780
+    },
+    {
+      "path": ".p41-k24-tests/FIXTURE_MANIFEST.json",
+      "sha": "72a35fb81676ed1eb925ff15a04d27b1ee4efa7d",
+      "mode": "100644",
+      "size": 1521
+    },
+    {
+      "path": ".p41-k24-tests/PATCH_NOTES.md",
+      "sha": "05a5fd7eb07a8d4aa319af15bb8a755ded601ac3",
+      "mode": "100644",
+      "size": 5424
+    },
+    {
+      "path": ".p41-k24-tests/README.md",
+      "sha": "cdc2052b60ea3fff3aaa1635483b53add10dc054",
+      "mode": "100644",
+      "size": 4165
+    },
+    {
+      "path": ".p41-k24-tests/fixtures/EMERGENCY_WRITTEN_before_receipt_token/evidence/05_baseline_ready_for_crash.json",
+      "sha": "93eabee1db0c7906bfef211a008f54282a9653cb",
+      "mode": "100644",
+      "size": 5642
+    },
+    {
+      "path": ".p41-k24-tests/fixtures/EMERGENCY_WRITTEN_before_receipt_token/evidence/08_raw_after_crash_before_any_store_script.json",
+      "sha": "2a8dcd9c4120e844e6b08db4059c07d4e6847d94",
+      "mode": "100644",
+      "size": 10621
+    },
+    {
+      "path": ".p41-k24-tests/fixtures/EMERGENCY_WRITTEN_before_store_token/evidence/05_baseline_ready_for_crash.json",
+      "sha": "0fa8c97991d9b0f7e58ce89afd39b2f4eb4a5ded",
+      "mode": "100644",
+      "size": 5642
+    },
+    {
+      "path": ".p41-k24-tests/fixtures/EMERGENCY_WRITTEN_before_store_token/evidence/08_raw_after_crash_before_any_store_script.json",
+      "sha": "0d68fa7247d49cd0a978728b85859d767fd8f0f6",
+      "mode": "100644",
+      "size": 10617
+    },
+    {
+      "path": ".p41-k24-tests/fixtures/PRIMARY_WRITTEN_before_emergency/evidence/05_baseline_ready_for_crash.json",
+      "sha": "7fc538e8bdc68f133b2015c605a88d8ca3fd7301",
+      "mode": "100644",
+      "size": 5642
+    },
+    {
+      "path": ".p41-k24-tests/fixtures/PRIMARY_WRITTEN_before_emergency/evidence/08_raw_after_crash_before_any_store_script.json",
+      "sha": "4bbd214d923688d45d3ea7b991c994b8c10a693e",
+      "mode": "100644",
+      "size": 10608
+    },
+    {
+      "path": ".p41-k24-tests/k23_browser_recovery.py",
+      "sha": "f7e868a8b333279f0b36de6e90cf27e11a56c1c8",
+      "mode": "100644",
+      "size": 29122
+    },
+    {
+      "path": ".p41-k24-tests/k24_browser_recovery.py",
+      "sha": "a6a5b7ac49f65bb06f79f7f81f5192759f4b35f8",
+      "mode": "100644",
+      "size": 36266
+    },
+    {
+      "path": ".p41-k24-tests/legacy_fault_observation.json",
+      "sha": "7033c8fd97fd428a8c6980014fce2ba746a62146",
+      "mode": "100644",
+      "size": 6208
+    },
+    {
+      "path": ".p41-k24-tests/source_guard.py",
+      "sha": "0c0a41b134e2814b67cdfc4f8ace0c8f553f29c4",
+      "mode": "100644",
+      "size": 5874
+    },
+    {
+      "path": ".p41-k25-tests/README.md",
+      "sha": "ed6241debf12c1d6b6e1902b0a65ced84627fe60",
+      "mode": "100644",
+      "size": 3161
+    },
+    {
+      "path": ".p41-k25-tests/SOURCE_MANIFEST.json",
+      "sha": "6910a46c9e305020bac9663a2d5587ea30193043",
+      "mode": "100644",
+      "size": 1824
+    },
+    {
+      "path": ".p41-k25-tests/build_manifest.py",
+      "sha": "9cc8fb2a0bf23ee6717760bb070269f036edb6c8",
+      "mode": "100644",
+      "size": 1285
+    },
+    {
+      "path": ".p41-k25-tests/k25_browser_review.py",
+      "sha": "1be3efd43161ec91ddbda565cb3e57bb06c7628b",
+      "mode": "100644",
+      "size": 47446
+    },
+    {
+      "path": ".p41-k25-tests/k25_fixture.py",
+      "sha": "62a47f13d9d0aecdfa32decc36ed11b4a1f19e4b",
+      "mode": "100644",
+      "size": 15349
+    },
+    {
+      "path": ".p41-k25-tests/probe_preview.cjs",
+      "sha": "12f6d080a455620f9e6cafe34a5d54cf3dcb7ae3",
+      "mode": "100644",
+      "size": 3930
+    },
+    {
+      "path": ".p41-k25-tests/source_guard.py",
+      "sha": "330790f3696b39eff3c6fcfe509741637c4018e9",
+      "mode": "100644",
+      "size": 4897
+    },
+    {
+      "path": ".p41-k26-tests/source_guard.py",
+      "sha": "729da5d2f092576464734cc87984421bbd3b9b10",
+      "mode": "100644",
+      "size": 2122
+    },
+    {
+      "path": ".p41-k26-tests/test_public_notes_projection.cjs",
+      "sha": "a42f40fe50d701aca4d01f186aa008cf3398041b",
+      "mode": "100644",
+      "size": 9464
+    },
+    {
+      "path": ".p41-k26-tests/test_quote_notes_pdf.py",
+      "sha": "8e8b34a3dca2127809b222ec1797438cb3612848",
+      "mode": "100644",
+      "size": 27256
+    },
+    {
+      "path": ".p41-k27-tests/source_guard.py",
+      "sha": "92a6d3404aab6a1018a79abffffc0aeb6a562075",
+      "mode": "100644",
+      "size": 8558
+    },
+    {
+      "path": ".p41-k27-tests/test_backup_projection.cjs",
+      "sha": "f931dcad23c9c9d4c732f5841203a56853cb3f71",
+      "mode": "100644",
+      "size": 16237
+    },
+    {
+      "path": ".p41-k27-tests/test_quote_export_route.py",
+      "sha": "ae1a65f4e869e7c800b75d422f3a342455ad51b0",
+      "mode": "100644",
+      "size": 46404
+    },
+    {
+      "path": ".p41-k28-tests/.gitignore",
+      "sha": "7a60b85e148f80966a550e5ab6a762a907c69ca6",
+      "mode": "100644",
+      "size": 19
+    },
+    {
+      "path": ".p41-k28-tests/README.md",
+      "sha": "886b4447e6b6ebd31b3f46862a796795390d5ef0",
+      "mode": "100644",
+      "size": 4219
+    },
+    {
+      "path": ".p41-k28-tests/k28_browser_store.py",
+      "sha": "1066cfb33bb894c59dc9233e8491936906450bb5",
+      "mode": "100644",
+      "size": 33046
+    },
+    {
+      "path": ".p41-k28-tests/k28_fixture.py",
+      "sha": "63fe8acd99c92160874f9c8be007e6e9f5b363df",
+      "mode": "100644",
+      "size": 14489
+    },
+    {
+      "path": ".p41-k28-tests/probe_readonly.cjs",
+      "sha": "c7460976ee4a099b39ab0e0a7383a9071b11cf81",
+      "mode": "100644",
+      "size": 3071
+    },
+    {
+      "path": ".p41-k28-tests/source_guard.py",
+      "sha": "4575eaebba71a89e7ba6da90f1811144a749da9e",
+      "mode": "100644",
+      "size": 3603
+    },
+    {
+      "path": ".p41-k28-tests/test_daily_ui.py",
+      "sha": "6a97aad04760a390708ff801a5d7c2a441320069",
+      "mode": "100644",
+      "size": 22137
+    },
+    {
+      "path": ".p41-k29-tests/.gitignore",
+      "sha": "6f822b5ae08e8c58f5622539edc298c60e288da8",
+      "mode": "100644",
+      "size": 30
+    },
+    {
+      "path": ".p41-k29-tests/README.md",
+      "sha": "6138b7da78b85851998dfd517a988aa1e63aa860",
+      "mode": "100644",
+      "size": 4905
+    },
+    {
+      "path": ".p41-k29-tests/SOURCE_MANIFEST.json",
+      "sha": "0915617cb297861170a5fbfe7111c64a04bfa048",
+      "mode": "100644",
+      "size": 4604
+    },
+    {
+      "path": ".p41-k29-tests/SYNC_README.md",
+      "sha": "a6e399c5d41b20fa650086cb6d59bef014d077ef",
+      "mode": "100644",
+      "size": 11390
+    },
+    {
+      "path": ".p41-k29-tests/bulk_input.py",
+      "sha": "922b409f710ecb3a5e0fe06adc1d21b49c50500c",
+      "mode": "100644",
+      "size": 28157
+    },
+    {
+      "path": ".p41-k29-tests/commission_README.md",
+      "sha": "71fc15fd1655c7f1fdb81f69abe4bf71bb6f2ec4",
+      "mode": "100644",
+      "size": 3242
+    },
+    {
+      "path": ".p41-k29-tests/commission_browser.py",
+      "sha": "38d67b073488a57d4c28b9e56d4ea4b5726aed68",
+      "mode": "100644",
+      "size": 28037
+    },
+    {
+      "path": ".p41-k29-tests/commission_fixture.py",
+      "sha": "4111b200a8ca95c30cc22b05e1a3a9076ae376b8",
+      "mode": "100644",
+      "size": 7330
+    },
+    {
+      "path": ".p41-k29-tests/commission_probe.cjs",
+      "sha": "96d0e4ecc9ae5daa3a5c78bd1518983ebf97a5c7",
+      "mode": "100644",
+      "size": 2742
+    },
+    {
+      "path": ".p41-k29-tests/pdf_acceptance.py",
+      "sha": "0df1d97d8b58fa0e8b776a9d3a51f3903ec1731a",
+      "mode": "100644",
+      "size": 23374
+    },
+    {
+      "path": ".p41-k29-tests/pdf_support.py",
+      "sha": "d3d89d428b68d12cee604c8244600b461bef13ec",
+      "mode": "100644",
+      "size": 7245
+    },
+    {
+      "path": ".p41-k29-tests/receivables_fixture.py",
+      "sha": "47cc975f779124496e6ad91a4f11505eb8fbe5f6",
+      "mode": "100644",
+      "size": 5763
+    },
+    {
+      "path": ".p41-k29-tests/receivables_ui.py",
+      "sha": "c8111eb546b397d2a58c90925e0ccecb90db1cc8",
+      "mode": "100644",
+      "size": 12118
+    },
+    {
+      "path": ".p41-k29-tests/run_acceptance.py",
+      "sha": "c69413add1ee62f9ad40d82ffc76f11c69cec679",
+      "mode": "100644",
+      "size": 7023
+    },
+    {
+      "path": ".p41-k29-tests/source_guard.py",
+      "sha": "dceb20760dd2870552a22f303daf478dd6319de4",
+      "mode": "100644",
+      "size": 6445
+    },
+    {
+      "path": ".p41-k29-tests/sync_browser.py",
+      "sha": "c75d4ec14c594ef6de10e692da24d04b12103bad",
+      "mode": "100644",
+      "size": 23808
+    },
+    {
+      "path": ".p41-k29-tests/sync_contract.cjs",
+      "sha": "f20ecdbd261800cb9256a39b2c554946c7ac6be2",
+      "mode": "100644",
+      "size": 16627
+    },
+    {
+      "path": ".p41-k30-tests/.gitignore",
+      "sha": "2379ef3cba189b5ea983bd6eba2d5f62f64824b9",
+      "mode": "100644",
+      "size": 41
+    },
+    {
+      "path": ".p41-k30-tests/SOURCE_MANIFEST.json",
+      "sha": "10037b4b1d0490d2c9c09129b8ed0c7a36505972",
+      "mode": "100644",
+      "size": 5301
+    },
+    {
+      "path": ".p41-k30-tests/cloud_allowance_contract.cjs",
+      "sha": "a5b80459da38226fd29b040dd762efa3a8a4739f",
+      "mode": "100644",
+      "size": 12419
+    },
+    {
+      "path": ".p41-k30-tests/k30_browser_store.py",
+      "sha": "7a1851ab0afd31e507aa2df13a2e7d8cad130c39",
+      "mode": "100644",
+      "size": 57997
+    },
+    {
+      "path": ".p41-k30-tests/k30_browser_ui.py",
+      "sha": "890ee63c5e4edd3c5333a9e2c0ebd90aaa8a0a18",
+      "mode": "100644",
+      "size": 22960
+    },
+    {
+      "path": ".p41-k30-tests/k30_fixture.py",
+      "sha": "64a15ef53d5a57e8d42af94317da84dcb5aad922",
+      "mode": "100644",
+      "size": 16165
+    },
+    {
+      "path": ".p41-k30-tests/k30_policy_browser_store.py",
+      "sha": "b0401f6997995903405d5b4128d04e7545c3bf84",
+      "mode": "100644",
+      "size": 52565
+    },
+    {
+      "path": ".p41-k30-tests/k30_policy_browser_ui.py",
+      "sha": "837b9868e1cdbd1713ad4c113ccf2cb57517111a",
+      "mode": "100644",
+      "size": 25750
+    },
+    {
+      "path": ".p41-k30-tests/k30_policy_fixture.py",
+      "sha": "ab39b1eee5ec4e23030d565134df2cfc133a3fdb",
+      "mode": "100644",
+      "size": 8823
+    },
+    {
+      "path": ".p41-k30-tests/k30_policy_postgres_guard.py",
+      "sha": "404ccac152d852c4c22f4e5c078187ab9a241a60",
+      "mode": "100644",
+      "size": 28413
+    },
+    {
+      "path": ".p41-k30-tests/postgres_bootstrap.sql",
+      "sha": "d2618842816ad09f3dbd8a0b47062974a37edecb",
+      "mode": "100644",
+      "size": 7065
+    },
+    {
+      "path": ".p41-k30-tests/postgres_guard.py",
+      "sha": "3ee0f67173a656ceed01c8ca9a7f4d37469b88f7",
+      "mode": "100644",
+      "size": 36773
+    },
+    {
+      "path": ".p41-k30-tests/probe_projection.cjs",
+      "sha": "21ff2f943a2c7227c4e615a12ad39b76ca43a4e3",
+      "mode": "100644",
+      "size": 6303
+    },
+    {
+      "path": ".p41-k30-tests/run_acceptance.py",
+      "sha": "4d508575db6edbc62907ff108a3653d2a7a5cf57",
+      "mode": "100644",
+      "size": 7958
+    },
+    {
+      "path": ".p41-k30-tests/source_guard.py",
+      "sha": "4e0088f8afc5b270a8cfb7fb769cbcfa40e927b4",
+      "mode": "100644",
+      "size": 7386
+    },
+    {
+      "path": ".p41-k30-tests/sync_editor_contract.cjs",
+      "sha": "a22bdd46e9ec690f86750e172cafafb250a563eb",
+      "mode": "100644",
+      "size": 17483
+    },
+    {
+      "path": ".p41-k31-formal-tests/README.md",
+      "sha": "afb0d90d3e769ea083c47e89cc8e46c98c62c916",
+      "mode": "100644",
+      "size": 5533
+    },
+    {
+      "path": ".p41-k31-formal-tests/SOURCE_MANIFEST.json",
+      "sha": "dbb936c34ce1761b3628d7798cbc8ba8a200c8bd",
+      "mode": "100644",
+      "size": 4589
+    },
+    {
+      "path": ".p41-k31-formal-tests/formal_assertions.py",
+      "sha": "8b65075e0c3736f4c3fbb0a2a80562ed2ca70a58",
+      "mode": "100644",
+      "size": 4505
+    },
+    {
+      "path": ".p41-k31-formal-tests/run_acceptance.py",
+      "sha": "0b31d8742dc7847f16e6dbf4ad6742ef0e2405f4",
+      "mode": "100644",
+      "size": 2828
+    },
+    {
+      "path": ".p41-k31-formal-tests/source_guard.py",
+      "sha": "9d339c047975ee5054bde1780e7e800a0c2201d9",
+      "mode": "100644",
+      "size": 7649
+    },
+    {
+      "path": ".p41-k31-formal-tests/successor_acceptance.py",
+      "sha": "a0aac09e7e2aea3b1282ff42eab9c64eaf117cc8",
+      "mode": "100644",
+      "size": 18928
+    },
+    {
+      "path": ".p41-k31-tests/README.md",
+      "sha": "162ab7a7e1e17859db1d284ea5b9744d1874e8f0",
+      "mode": "100644",
+      "size": 3260
+    },
+    {
+      "path": ".p41-k31-tests/SOURCE_MANIFEST.json",
+      "sha": "bebe99c98fc3df386a711e3a372592278b91f74b",
+      "mode": "100644",
+      "size": 3242
+    },
+    {
+      "path": ".p41-k31-tests/browser_print.py",
+      "sha": "21a1f29dc300f984dcc6aa58ebc204396029239b",
+      "mode": "100644",
+      "size": 28104
+    },
+    {
+      "path": ".p41-k31-tests/fixture.py",
+      "sha": "88c37f66475ac2c14f1c242ca9706fcbcb0e1ed7",
+      "mode": "100644",
+      "size": 2324
+    },
+    {
+      "path": ".p41-k31-tests/legacy_print_resources.py",
+      "sha": "8d74b67bf36c70cb57ca12354b14d14ee76a5140",
+      "mode": "100644",
+      "size": 2878
+    },
+    {
+      "path": ".p41-k31-tests/probe_print_projection.cjs",
+      "sha": "7fdca32f5fd5205a86bf512995ab1031c5a98445",
+      "mode": "100644",
+      "size": 22068
+    },
+    {
+      "path": ".p41-k31-tests/run_acceptance.py",
+      "sha": "dc527e9b939f870544d3406cde4c66f1613dab10",
+      "mode": "100644",
+      "size": 3164
+    },
+    {
+      "path": ".p41-k31-tests/source_guard.py",
+      "sha": "5bc2e50ac4772f8734c232859a2da45f7b9d2211",
+      "mode": "100644",
+      "size": 6437
+    },
+    {
+      "path": ".p41-k32-tests/README.md",
+      "sha": "b010b6eb39abb9f3759f19e3a4720252ccff0af6",
+      "mode": "100644",
+      "size": 7188
+    },
+    {
+      "path": ".p41-k32-tests/SOURCE_MANIFEST.json",
+      "sha": "bbf4de912d91b4f8e9e023b635d078bd537fac29",
+      "mode": "100644",
+      "size": 5760
+    },
+    {
+      "path": ".p41-k32-tests/acceptance_assertions.py",
+      "sha": "86a8acf183a5d3db34015fde870d1c33a71593fd",
+      "mode": "100644",
+      "size": 7554
+    },
+    {
+      "path": ".p41-k32-tests/acceptance_successor.py",
+      "sha": "b2f20b28e04d3654f4a12f84cccb27bb6e6948fc",
+      "mode": "100644",
+      "size": 4436
+    },
+    {
+      "path": ".p41-k32-tests/owner_previews.py",
+      "sha": "09d3623df87e81c17dccde66e1b2233325510801",
+      "mode": "100644",
+      "size": 12005
+    },
+    {
+      "path": ".p41-k32-tests/payment-terms.cjs",
+      "sha": "a842bd82760ab07ef07ee737daea8dc12606f770",
+      "mode": "100644",
+      "size": 25820
+    },
+    {
+      "path": ".p41-k32-tests/payment-ui.py",
+      "sha": "94fdb0c282295ff81ca747843d987d8f8dd08789",
+      "mode": "100644",
+      "size": 26844
+    },
+    {
+      "path": ".p41-k32-tests/run_acceptance.py",
+      "sha": "efe62d3a7bf43b8c02c5a93cb4463ce48214e7d0",
+      "mode": "100644",
+      "size": 3641
+    },
+    {
+      "path": ".p41-k32-tests/source_guard.py",
+      "sha": "ae4c4672588ed539cca76571922b3be224b1dd68",
+      "mode": "100644",
+      "size": 9905
+    },
+    {
+      "path": ".p41-k32-tests/unbilled-reminder.cjs",
+      "sha": "6fb8bd2dd256c45dbe47b91f9f8cb5bea4e5d032",
+      "mode": "100644",
+      "size": 13912
+    },
+    {
+      "path": ".p41-k33-tests/.gitignore",
+      "sha": "7a60b85e148f80966a550e5ab6a762a907c69ca6",
+      "mode": "100644",
+      "size": 19
+    },
+    {
+      "path": ".p41-k33-tests/README.md",
+      "sha": "1d750ed02731e83267a8b0daea4e9949eff61d97",
+      "mode": "100644",
+      "size": 12105
+    },
+    {
+      "path": ".p41-k33-tests/SOURCE_MANIFEST.json",
+      "sha": "6c42624d138c0961988ba7fb514af09892495eb0",
+      "mode": "100644",
+      "size": 6115
+    },
+    {
+      "path": ".p41-k33-tests/financial_regression.py",
+      "sha": "a47b33767fb44bcc4a991827acb07a67bf750cc6",
+      "mode": "100644",
+      "size": 3070
+    },
+    {
+      "path": ".p41-k33-tests/retention-plans.cjs",
+      "sha": "fbd714cdfb6e1e7c1800c834489677dad3e4e824",
+      "mode": "100644",
+      "size": 29306
+    },
+    {
+      "path": ".p41-k33-tests/retention-ui.py",
+      "sha": "5d0b348a50cdaa3718348dd102fe3b623714b730",
+      "mode": "100644",
+      "size": 41801
+    },
+    {
+      "path": ".p41-k33-tests/retention_ui_fixture.py",
+      "sha": "02ffbc8de6a92707043d4d1e4cc8d53aae0018f5",
+      "mode": "100644",
+      "size": 5532
+    },
+    {
+      "path": ".p41-k33-tests/run_acceptance.py",
+      "sha": "70288e4b35271e444b1615b1b83025d6899fbe3b",
+      "mode": "100644",
+      "size": 4081
+    },
+    {
+      "path": ".p41-k33-tests/source_guard.py",
+      "sha": "c7e9ce93f3b63bf10af1c53740f12b0d2b5a97c0",
+      "mode": "100644",
+      "size": 12928
+    },
+    {
+      "path": ".p41-k34-tests/acceptance.py",
+      "sha": "2ab0fe2d29c19845e7eb9f239f526729f3ae72a7",
+      "mode": "100644",
+      "size": 13472
+    },
+    {
+      "path": ".p41-k34-tests/k343_grouping.py",
+      "sha": "2b1aee0c467a28c900b415d8075fa49ab786f568",
+      "mode": "100644",
+      "size": 9699
+    },
+    {
+      "path": ".p41-k34-tests/k3442_hierarchy.py",
+      "sha": "db0a164245eada8885a77bf6f9f5ec5afc1486d2",
+      "mode": "100644",
+      "size": 11502
+    },
+    {
+      "path": ".p41-k34-tests/k3444_finance_ui.py",
+      "sha": "7ad806e26e3c0455e873b57857ec26db47ae337a",
+      "mode": "100644",
+      "size": 9611
+    },
+    {
+      "path": ".p41-k34-tests/k344_view.py",
+      "sha": "811649c303fcec4bb126f3fb3b91f3a37027238d",
+      "mode": "100644",
+      "size": 6677
+    },
+    {
+      "path": ".p41-k35-tests/.gitignore",
+      "sha": "f154fb1f9ecc5b64df9547b0d31bc6ffb4ecb728",
+      "mode": "100644",
+      "size": 34
+    },
+    {
+      "path": ".p41-k35-tests/BASELINE.json",
+      "sha": "7e558f4a2b51cc40a056cb6639bca8d243712db0",
+      "mode": "100644",
+      "size": 37099
+    },
+    {
+      "path": ".p41-k35-tests/README.md",
+      "sha": "f31f33d165de1d08671668acb4fb407a8823d3c9",
+      "mode": "100644",
+      "size": 2390
+    },
+    {
+      "path": ".p41-k35-tests/interface_acceptance.py",
+      "sha": "09210f5cb10691fc306119295940bbf41d83ff96",
+      "mode": "100644",
+      "size": 27098
+    },
+    {
+      "path": ".p41-k35-tests/interface_fixture.py",
+      "sha": "153d37b8cf0cbf3e20d74964183d6fb89ab01529",
+      "mode": "100644",
+      "size": 5442
+    },
+    {
+      "path": ".p41-k35-tests/legacy_regression.py",
+      "sha": "045f504e3ec5514b4ed2db9cad619006ced87c94",
+      "mode": "100644",
+      "size": 1106
+    },
+    {
+      "path": ".p41-k35-tests/source_guard.py",
+      "sha": "c79ee807aa99367236882fa3216f0763f8b28d47",
+      "mode": "100644",
+      "size": 4698
+    },
+    {
+      "path": ".p41-quote-tests/ISSUE_RECORD.md",
+      "sha": "e60e0ba6d3b35188da1204e2f7268d144e12c492",
+      "mode": "100644",
+      "size": 4846
+    },
+    {
+      "path": ".p41-quote-tests/build_offline_quote.py",
+      "sha": "fc82c3721673ae0324cf431a9cbfd516528e503a",
+      "mode": "100644",
+      "size": 10068
+    },
+    {
+      "path": ".p41-quote-tests/source_guard.py",
+      "sha": "193de404f765244ef11e70e01c1ebf95b2d27988",
+      "mode": "100644",
+      "size": 2142
+    },
+    {
+      "path": ".p41-quote-tests/test_contract_windows.py",
+      "sha": "08ac9ed45d6e00718587a40fe9c8eed5d6f4297a",
+      "mode": "100644",
+      "size": 7339
+    },
+    {
+      "path": ".p41-quote-tests/test_quotation_pagination.py",
+      "sha": "595677a5a5063e1bde4fea926fd5bba50aa6ab0d",
+      "mode": "100644",
+      "size": 58549
+    },
+    {
+      "path": "CHANGELOG_PHASE1.md",
+      "sha": "3f6cf0924c4f42be3eb02964b300c6bbd9a1f5ba",
+      "mode": "100644",
+      "size": 4085
+    },
+    {
+      "path": "QA_REPORT.md",
+      "sha": "93c572db3ac552e2b01a0fb612b65357bc1c436f",
+      "mode": "100644",
+      "size": 2342
+    },
+    {
+      "path": "README.md",
+      "sha": "e217b62897485e9930264d5e807c92b4cb9f92d2",
+      "mode": "100644",
+      "size": 1411
+    },
+    {
+      "path": "assets/css/app.css",
+      "sha": "d132cb3f1c0d1f6727e3dd8064181ea0475e8b68",
+      "mode": "100644",
+      "size": 259865
+    },
+    {
+      "path": "assets/css/banks-scoped.css",
+      "sha": "aeb90d35da66c0969c68b5350ca0e33b9fd09082",
+      "mode": "100644",
+      "size": 10418
+    },
+    {
+      "path": "assets/css/billing-groups.css",
+      "sha": "99c810351445e88e4fe73d8689249beec6e0bcdc",
+      "mode": "100644",
+      "size": 45020
+    },
+    {
+      "path": "assets/css/commissions-scoped.css",
+      "sha": "278f54debedcefe2a215c41aad529462a8b46089",
+      "mode": "100644",
+      "size": 110068
+    },
+    {
+      "path": "assets/css/daily-draft-review.css",
+      "sha": "7d9a05a5eb70c61b2714cf9c53b5cfe6d271b4ca",
+      "mode": "100644",
+      "size": 3525
+    },
+    {
+      "path": "assets/css/daily-pay-compact.css",
+      "sha": "8ade8d8610d241e0e55cd3fa98e0d17fb3fa1e55",
+      "mode": "100644",
+      "size": 21713
+    },
+    {
+      "path": "assets/css/employee-shell.css",
+      "sha": "1bb8eaae3e976f9bd1bf7aec00686bb2a7dcc25d",
+      "mode": "100644",
+      "size": 3129
+    },
+    {
+      "path": "assets/css/employees-scoped.css",
+      "sha": "b8fd0ed0f3aa8220f17b62af52ec5a41fc7869f8",
+      "mode": "100644",
+      "size": 5107
+    },
+    {
+      "path": "assets/css/enterprise-modules-k35.css",
+      "sha": "bf421d308586a482b695a815476dde9ffd961fe8",
+      "mode": "100644",
+      "size": 28053
+    },
+    {
+      "path": "assets/css/enterprise-shell-k35.css",
+      "sha": "dfe238224ff165ff6fa8bea15ffb5175d1d66839",
+      "mode": "100644",
+      "size": 22260
+    },
+    {
+      "path": "assets/css/historical-billing.css",
+      "sha": "bb5fb43477b85e63175cc181df27fc637027f40a",
+      "mode": "100644",
+      "size": 10619
+    },
+    {
+      "path": "assets/css/kpi-navigation.css",
+      "sha": "69d4d0eff1a2a95dbeb691660e71ce99d4b202bc",
+      "mode": "100644",
+      "size": 8650
+    },
+    {
+      "path": "assets/css/materials-scoped.css",
+      "sha": "2797bbabec6c9a358399ef60940ec7b78dcf19ce",
+      "mode": "100644",
+      "size": 16582
+    },
+    {
+      "path": "assets/css/p35-historical-correction.css",
+      "sha": "b4064cf79e5e4e5ee5477b6442626c7bd9296149",
+      "mode": "100644",
+      "size": 3429
+    },
+    {
+      "path": "assets/css/p40-16cd-mint-quotation-billing.css",
+      "sha": "c54ae2f5e95aee43ba450f126d88fdd520e5f383",
+      "mode": "100644",
+      "size": 11574
+    },
+    {
+      "path": "assets/css/p41-commission-correction.css",
+      "sha": "0dddeb98cb0d02924d7621d01dfcd26c33476da5",
+      "mode": "100644",
+      "size": 12824
+    },
+    {
+      "path": "assets/css/p41-k31-formal-documents.css",
+      "sha": "df7381ee95ab94b4a3d9d76f6877b64439e0903a",
+      "mode": "100644",
+      "size": 11039
+    },
+    {
+      "path": "assets/css/p41-quote-pagination.css",
+      "sha": "c4ff35edf192e23bab199798f230461afc318139",
+      "mode": "100644",
+      "size": 16453
+    },
+    {
+      "path": "assets/css/payables-groups.css",
+      "sha": "1f6fa88c92894d0541d53827375a554d7ba6f410",
+      "mode": "100644",
+      "size": 13010
+    },
+    {
+      "path": "assets/css/payroll-actions-notes.css",
+      "sha": "128d9c4130b9fdfa4dc2b49b5757f43932634a74",
+      "mode": "100644",
+      "size": 6107
+    },
+    {
+      "path": "assets/css/payroll-adjustments.css",
+      "sha": "31308c22f88bf4d52814fd64babbe9e246b1a2e0",
+      "mode": "100644",
+      "size": 10636
+    },
+    {
+      "path": "assets/css/payroll-commission-picker.css",
+      "sha": "e5a048187ecacbd4f9aa9b29c7c38248d638de0d",
+      "mode": "100644",
+      "size": 13834
+    },
+    {
+      "path": "assets/css/payroll-scoped.css",
+      "sha": "8f04a91dbf1c02af6da57c00903025ba4fcda9f7",
+      "mode": "100644",
+      "size": 13998
+    },
+    {
+      "path": "assets/css/project-billing-defaults.css",
+      "sha": "f2055121dd10d8920b229a11bd8b678fc410a8e6",
+      "mode": "100644",
+      "size": 4268
+    },
+    {
+      "path": "assets/css/projects-scoped.css",
+      "sha": "e10fa7d68f268eb10fa04ab8af2f09c619f7d151",
+      "mode": "100644",
+      "size": 30481
+    },
+    {
+      "path": "assets/css/receivable-boundaries-k3443.css",
+      "sha": "2b80c9aa664cd47001ed3a452d496f143f343225",
+      "mode": "100644",
+      "size": 3727
+    },
+    {
+      "path": "assets/css/receivable-cheques.css",
+      "sha": "500a001156513fdce1856a6cbe063ef5670a1ea7",
+      "mode": "100644",
+      "size": 10250
+    },
+    {
+      "path": "assets/css/receivable-detail-k342.css",
+      "sha": "0c4b58cc434f54695003cfeed7f958a36efae8bd",
+      "mode": "100644",
+      "size": 7951
+    },
+    {
+      "path": "assets/css/receivable-finance-ui-k3444.css",
+      "sha": "e36d2cb340dc4712714eede14a442398014b4514",
+      "mode": "100644",
+      "size": 6897
+    },
+    {
+      "path": "assets/css/receivable-hierarchy-k3442.css",
+      "sha": "6da2f9b3f1188ae0415cd285a638bb469efe0ec4",
+      "mode": "100644",
+      "size": 6577
+    },
+    {
+      "path": "assets/css/receivable-list-k344.css",
+      "sha": "b56c55cd6e361830d0596f7befa7ae53b6fdb5a0",
+      "mode": "100644",
+      "size": 4775
+    },
+    {
+      "path": "assets/css/receivable-list.css",
+      "sha": "9bdda88d8bcc0f5a478d5eda41c18af1ff53c5ad",
+      "mode": "100644",
+      "size": 7173
+    },
+    {
+      "path": "assets/css/receivable-project-groups-k343.css",
+      "sha": "6b4749fe0cabc92e2e70d900be34d68e283785c5",
+      "mode": "100644",
+      "size": 4259
+    },
+    {
+      "path": "assets/css/receivables-scoped.css",
+      "sha": "038d753a11c75c8098bdd2bf448dd7fc5dccd8be",
+      "mode": "100644",
+      "size": 14541
+    },
+    {
+      "path": "assets/css/reports-scoped.css",
+      "sha": "fe10b8d9ebe04ac7a5525f48e8589fd705a8020c",
+      "mode": "100644",
+      "size": 7032
+    },
+    {
+      "path": "assets/css/retention-claims.css",
+      "sha": "288a8ac5bebf178f0fbaeff492d3524cb1c00fb0",
+      "mode": "100644",
+      "size": 8609
+    },
+    {
+      "path": "assets/css/settings-scoped.css",
+      "sha": "5b81bc89aed4ab5f66cb5c0f07010c7a0ab6e1f4",
+      "mode": "100644",
+      "size": 7999
+    },
+    {
+      "path": "assets/img/kushe-logo.png",
+      "sha": "c7af3763d1d8c387a7a0c3d3c3b2820add0f6c5d",
+      "mode": "100644",
+      "size": 3218
+    },
+    {
+      "path": "assets/js/app.js",
+      "sha": "cae95202947818e29648461f7e156c3166bdc1b1",
+      "mode": "100644",
+      "size": 53392
+    },
+    {
+      "path": "assets/js/auth-gate.js",
+      "sha": "26f321e91a2b053e323bd87334b25343fb5f3359",
+      "mode": "100644",
+      "size": 30823
+    },
+    {
+      "path": "assets/js/banks.js",
+      "sha": "5d733111b73bee61379b99be257d564d6481cb7f",
+      "mode": "100644",
+      "size": 64432
+    },
+    {
+      "path": "assets/js/billing-adjustment-print.js",
+      "sha": "8021fbbf6b634a49821e920ae3fbbd10bd5ab2ea",
+      "mode": "100644",
+      "size": 12451
+    },
+    {
+      "path": "assets/js/billing-allowance-ui.js",
+      "sha": "23a1d779ce84a76601b0c427de32a39efcdf8ab4",
+      "mode": "100644",
+      "size": 33951
+    },
+    {
+      "path": "assets/js/billing-bundle-print.js",
+      "sha": "3288509268e2a882ce56945656f998036a317869",
+      "mode": "100644",
+      "size": 5931
+    },
+    {
+      "path": "assets/js/billing-discount-calculator.js",
+      "sha": "071df754cb59a35c938d0679d86a0056ffb463c9",
+      "mode": "100644",
+      "size": 7479
+    },
+    {
+      "path": "assets/js/billing-discount-preview.js",
+      "sha": "d06e46e6c47af9ed7226b99f1a4327d8ae13149d",
+      "mode": "100644",
+      "size": 13093
+    },
+    {
+      "path": "assets/js/billing-group-discount-preview.js",
+      "sha": "354ec0055d264d54b358968c968f6f7552f3528a",
+      "mode": "100644",
+      "size": 10838
+    },
+    {
+      "path": "assets/js/billing-groups.js",
+      "sha": "2aca04a1172b9cee879ad3a7840a2054edb17bc0",
+      "mode": "100644",
+      "size": 56685
+    },
+    {
+      "path": "assets/js/billing-print.js",
+      "sha": "943e00366b3d728b4a49578aefc107732eae40a2",
+      "mode": "100644",
+      "size": 9734
+    },
+    {
+      "path": "assets/js/billing.js",
+      "sha": "5f887192f76b2a4361b28cf0d8ba529a2861d52c",
+      "mode": "100644",
+      "size": 240120
+    },
+    {
+      "path": "assets/js/cloud-sync.js",
+      "sha": "5dde53a1d760c402b5b553c87582e343e62ce797",
+      "mode": "100644",
+      "size": 137280
+    },
+    {
+      "path": "assets/js/commission-agreement-ui.js",
+      "sha": "42134df2877fc5c19d07080335b322129eb3de59",
+      "mode": "100644",
+      "size": 49205
+    },
+    {
+      "path": "assets/js/commission-history-audit.js",
+      "sha": "8c8f2678f7f858a9d6d0f3811d4d1d735264de4f",
+      "mode": "100644",
+      "size": 11835
+    },
+    {
+      "path": "assets/js/commission-settlement-print.js",
+      "sha": "be378eb19bfc9b03e1508b3fffdedf905d3958e5",
+      "mode": "100644",
+      "size": 2672
+    },
+    {
+      "path": "assets/js/commissions.js",
+      "sha": "216aa3645bf25b1e6ad35e9a7c4159e69ad83417",
+      "mode": "100644",
+      "size": 195160
+    },
+    {
+      "path": "assets/js/config.js",
+      "sha": "54569b9a1c38017206151ce0fd51baf1cd61d83c",
+      "mode": "100644",
+      "size": 1085
+    },
+    {
+      "path": "assets/js/daily-draft-review.js",
+      "sha": "77cba30d1466f5730465df65fe32aa997b4b697e",
+      "mode": "100644",
+      "size": 9566
+    },
+    {
+      "path": "assets/js/daily-pay-compact.js",
+      "sha": "73f5ac419e55c2b9c65d5b293f40e9fcd27d3155",
+      "mode": "100644",
+      "size": 3202
+    },
+    {
+      "path": "assets/js/dashboard.js",
+      "sha": "56876a7391e0e822c03178469b8361c9276b4805",
+      "mode": "100644",
+      "size": 44714
+    },
+    {
+      "path": "assets/js/display-sort.js",
+      "sha": "0ed5eb72283bf7d3c88d576b8da8f1cbf89089f4",
+      "mode": "100644",
+      "size": 2659
+    },
+    {
+      "path": "assets/js/employee-shell.js",
+      "sha": "d9d4eb94561167d518d2d60390494970a1268661",
+      "mode": "100644",
+      "size": 8515
+    },
+    {
+      "path": "assets/js/employees.js",
+      "sha": "80010e0c6edd65d1f4c88bc106ade1806dd2cf6f",
+      "mode": "100644",
+      "size": 19707
+    },
+    {
+      "path": "assets/js/erp-store.js",
+      "sha": "5a8a804f939bd9a53745b1668d29546c54d1a6ab",
+      "mode": "100644",
+      "size": 1122892
+    },
+    {
+      "path": "assets/js/external-billing-invoice-ui.js",
+      "sha": "a125a07efc518f33e753968b4e6274b049e28573",
+      "mode": "100644",
+      "size": 6947
+    },
+    {
+      "path": "assets/js/external-billing-invoice.js",
+      "sha": "73a90b64b5fc7c23cb90106a511253c17014753a",
+      "mode": "100644",
+      "size": 8495
+    },
+    {
+      "path": "assets/js/external-billing-print.js",
+      "sha": "812743a9d964d54df81132be205c8267818afc18",
+      "mode": "100644",
+      "size": 11958
+    },
+    {
+      "path": "assets/js/historical-billing.js",
+      "sha": "974890b9904594a8472ef8a89903946d4affc2d1",
+      "mode": "100644",
+      "size": 13031
+    },
+    {
+      "path": "assets/js/historical-quotation.js",
+      "sha": "fcc462bb4fb8ad37fa12c8c3527cd099db121703",
+      "mode": "100644",
+      "size": 10265
+    },
+    {
+      "path": "assets/js/invoices.js",
+      "sha": "f388bfefe36f1709eae8fb9d722f1433f2f9376c",
+      "mode": "100644",
+      "size": 21377
+    },
+    {
+      "path": "assets/js/kpi-navigation.js",
+      "sha": "5f38cde3656b1716050c5da5d3886e0274d0bf6c",
+      "mode": "100644",
+      "size": 15186
+    },
+    {
+      "path": "assets/js/legacy-adapter.js",
+      "sha": "ee6a7b2ff3d553097ad30c2c88cb8205261c4a56",
+      "mode": "100644",
+      "size": 2188
+    },
+    {
+      "path": "assets/js/lucide.min.js",
+      "sha": "208b353f9f9e119986c9052424a71ff1bec95a99",
+      "mode": "100644",
+      "size": 7520
+    },
+    {
+      "path": "assets/js/materials.js",
+      "sha": "a74a0d56f95183477f640bf8e8da5cbe913e5ef6",
+      "mode": "100644",
+      "size": 36863
+    },
+    {
+      "path": "assets/js/p33-3-historical-commission-preview.js",
+      "sha": "26ea413770a1ecd95cb4f5ad20b5cd0dfab5fa8a",
+      "mode": "100644",
+      "size": 11665
+    },
+    {
+      "path": "assets/js/p35-historical-correction-ui.js",
+      "sha": "d92f710ad52caf3e21e726416223000fa281b76f",
+      "mode": "100644",
+      "size": 10635
+    },
+    {
+      "path": "assets/js/p41-commission-correction-ui.js",
+      "sha": "32cde933f4a045123d6985fc57e74e9b88f5c38c",
+      "mode": "100644",
+      "size": 23492
+    },
+    {
+      "path": "assets/js/p41-quote-pagination.js",
+      "sha": "6b6822aabf90b1e9d1aa75b5afa103617cef4b99",
+      "mode": "100644",
+      "size": 33337
+    },
+    {
+      "path": "assets/js/payables.js",
+      "sha": "d6fad7c4d7c58c9143e10ffa56061a8fc13d9e2b",
+      "mode": "100644",
+      "size": 103135
+    },
+    {
+      "path": "assets/js/payroll-commission-picker.js",
+      "sha": "1794cded29ace6c335455253ceff3285d838c642",
+      "mode": "100644",
+      "size": 13312
+    },
+    {
+      "path": "assets/js/payroll-print.js",
+      "sha": "07c20d17d8489406cbd21354f4fb0f3f9d21687b",
+      "mode": "100644",
+      "size": 6250
+    },
+    {
+      "path": "assets/js/payroll.js",
+      "sha": "5c5e530256ac0e8eb68ba852333b9ec2d2d99b02",
+      "mode": "100644",
+      "size": 46411
+    },
+    {
+      "path": "assets/js/project-billing-defaults.js",
+      "sha": "3427270f801935b6a4e6c3996d3a51b09fcc94a3",
+      "mode": "100644",
+      "size": 8031
+    },
+    {
+      "path": "assets/js/projects.js",
+      "sha": "82688a581d7166b6d3e2cefdec73761a4d85de72",
+      "mode": "100644",
+      "size": 92195
+    },
+    {
+      "path": "assets/js/quotations.js",
+      "sha": "6ace83cd453d167cb5e490da609f07d8251ad763",
+      "mode": "100644",
+      "size": 70168
+    },
+    {
+      "path": "assets/js/receivable-cheques.js",
+      "sha": "217d78b0f5dffa5400c7c821cc3cd146668c7373",
+      "mode": "100644",
+      "size": 25119
+    },
+    {
+      "path": "assets/js/receivable-detail-k342.js",
+      "sha": "162c93960625fe4f1a4bd265b10c0b0bfa5dab7b",
+      "mode": "100644",
+      "size": 6281
+    },
+    {
+      "path": "assets/js/receivable-finance-ui-k3444.js",
+      "sha": "1e65831b4259bc301c8175454692afa366bbfb8f",
+      "mode": "100644",
+      "size": 7786
+    },
+    {
+      "path": "assets/js/receivable-list-k344.js",
+      "sha": "a30b2b739a7f072770cb1edd1c3f180c4f5cfc4f",
+      "mode": "100644",
+      "size": 4274
+    },
+    {
+      "path": "assets/js/receivable-list.js",
+      "sha": "1f220f34f3afb5be2ed31fc4104dd23ae6985b8f",
+      "mode": "100644",
+      "size": 10359
+    },
+    {
+      "path": "assets/js/receivable-project-groups-k343.js",
+      "sha": "b8dee458814ef13932913536dec4fb660247af2b",
+      "mode": "100644",
+      "size": 8959
+    },
+    {
+      "path": "assets/js/recovery.js",
+      "sha": "5f3f23883395d015ee337206b5d0b3bb2f4ecb61",
+      "mode": "100644",
+      "size": 4400
+    },
+    {
+      "path": "assets/js/reports.js",
+      "sha": "c849bb99aaf64213bfadf0180445c01648809133",
+      "mode": "100644",
+      "size": 11781
+    },
+    {
+      "path": "assets/js/retention-claims.js",
+      "sha": "806affd5bf5fb65507b5e08c10e13000e434ed9a",
+      "mode": "100644",
+      "size": 21495
+    },
+    {
+      "path": "assets/js/settings.js",
+      "sha": "9681ae671288503f5a5cc4a1142df28288ffe7fe",
+      "mode": "100644",
+      "size": 15980
+    },
+    {
+      "path": "assets/js/table-scroll.js",
+      "sha": "ed65407ed81b6cacf60b55b70338e562439c6649",
+      "mode": "100644",
+      "size": 2737
+    },
+    {
+      "path": "assets/js/unbilled-work.js",
+      "sha": "2cf0f1384636a41648a357b123cc1e80c46d81c9",
+      "mode": "100644",
+      "size": 15348
+    },
+    {
+      "path": "billing-bundle-print.html",
+      "sha": "9a39f8a0c3a51b31d00b3632a4da27d573a67919",
+      "mode": "100644",
+      "size": 24048
+    },
+    {
+      "path": "billing-print.html",
+      "sha": "d70a9b51cb58f5fe4b6c9b6a216d0c44d23eb446",
+      "mode": "100644",
+      "size": 58500
+    },
+    {
+      "path": "commission-settlement-print.html",
+      "sha": "cf103d441a786de69976862cd70bad05569b63ed",
+      "mode": "100644",
+      "size": 6690
+    },
+    {
+      "path": "enterprise/index.html",
+      "sha": "f7e1653781b14ba3c16ed5e08699144e7a7e38aa",
+      "mode": "100644",
+      "size": 700336
+    },
+    {
+      "path": "external-billing-print.html",
+      "sha": "64c432dbec40e988fd44c67c2420ae262ea4549c",
+      "mode": "100644",
+      "size": 4593
+    },
+    {
+      "path": "index.html",
+      "sha": "bc5ccc28a720c9125d1af02128aa368be0d541e3",
+      "mode": "100644",
+      "size": 36065
+    },
+    {
+      "path": "payroll-print.html",
+      "sha": "416febda40f603e973f061ed9e3b2d0537f86a07",
+      "mode": "100644",
+      "size": 13032
+    },
+    {
+      "path": "supabase/migrations/20261128032204_k30_billing_allowance_guard.sql",
+      "sha": "8636663a822762300a8a17edb3e0711d4813ff72",
+      "mode": "100644",
+      "size": 85784
+    },
+    {
+      "path": "tools/build-snapshot.ps1",
+      "sha": "0434e4e112aae3681f240052ce160bfe6038e00b",
+      "mode": "100644",
+      "size": 73
+    }
+  ]
+}

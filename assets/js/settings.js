@@ -119,12 +119,12 @@
           </article>
 
           <article class="commission-panel settings-card settings-device-security">
-            <header class="settings-card-head"><div><span class="settings-icon" aria-hidden="true"><i data-icon="shield-check"></i></span><div><h2>此裝置資料模式</h2><p>新裝置預設不信任；只有公司信任裝置才允許自動雲端同步與後續自動載入。</p></div></div><span class="settings-device-pill ${device.trusted?'is-trusted':'is-temporary'}">${device.trusted?'公司信任裝置':'臨時／未信任裝置'}</span></header>
+            <header class="settings-card-head"><div><span class="settings-icon" aria-hidden="true"><i data-icon="shield-check"></i></span><div><h2>此裝置資料模式</h2><p>新裝置預設使用臨時模式；設為公司信任裝置後，才啟用本機快取與自動同步。</p></div></div><span class="settings-device-pill ${device.trusted?'is-trusted':'is-temporary'}">${device.trusted?'公司信任裝置':'臨時／未信任裝置'}</span></header>
             <dl class="settings-kv">
-              <div><dt>自動 Cloud → Local</dt><dd>${device.trusted?'允許（仍受版本與衝突保護）':'禁止'}</dd></div>
+              <div><dt>本機快取與自動同步</dt><dd>${device.trusted?'允許（仍受版本與衝突保護）':'不啟用（使用雲端即時模式）'}</dd></div>
               <div><dt>裝置信任</dt><dd>${device.explicit?'已明確設定':'尚未設定，安全預設為臨時裝置'}</dd></div>
             </dl>
-            <p class="settings-device-warning">${device.trusted?'此裝置可保留 ERP 本機快取。若是公司手機／辦公室電腦可維持此模式。':'目前已阻止自動把雲端 ERP 資料下載到此裝置。完整「臨時裝置不落地」模式會在下一階段啟用。'}</p>
+            <p class="settings-device-warning">${device.trusted?'此裝置可保留 ERP 本機快取。若是公司手機／辦公室電腦可維持此模式。':'臨時裝置的 ERP 業務資料僅保留在目前工作階段的記憶體，不寫入本機帳務快取。使用完畢後請登出。'}</p>
             <footer class="settings-actions"><button class="${device.trusted?'commission-secondary':'commission-primary'}" id="settingsDeviceTrust" type="button">${device.trusted?'取消公司信任':'設為公司信任裝置'}</button></footer>
           </article>
 
