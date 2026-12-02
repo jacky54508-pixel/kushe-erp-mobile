@@ -147,7 +147,13 @@ def seed_and_install(context,server,report,device,styles,scripts,body):
                  all(finance.public(page).get(k) for k in ('billings','receivables','receipts','banks',
                         'bankTransactions','employees','payroll','quotations','materials','payables','dailyLogs')))
     page.evaluate(SYNTHETIC_APP_CONTRACT)
-    page.evaluate('html=>{document.body.innerHTML=html;let viewport=document.head.querySelector("meta[name=viewport]");if(!viewport){viewport=document.createElement("meta");viewport.name="viewport";document.head.append(viewport);}viewport.content="width=device-width,initial-scale=1,viewport-fit=cover";}',body)
+    # K30's focused financial fixture sets body[data-route] before app.js exists.
+    # The real index body has no route attribute at startup. Leaving it behind
+    # causes setupNavigation() to bind the whole body as a [data-route] button,
+    # so every bubbling click navigates again and closes dialogs/mobile menus.
+    page.evaluate('html=>{delete document.body.dataset.route;document.body.innerHTML=html;let viewport=document.head.querySelector("meta[name=viewport]");if(!viewport){viewport=document.createElement("meta");viewport.name="viewport";document.head.append(viewport);}viewport.content="width=device-width,initial-scale=1,viewport-fit=cover";}',body)
+    report.check(device+' authentic pre-boot body has no inherited fixture route',
+                 page.evaluate('()=>!document.body.hasAttribute("data-route")') is True)
     page.evaluate(r'''() => {
       window.__k35Events=[];
       const describe=e=>e?{tag:e.tagName,id:e.id,text:(e.innerText||e.getAttribute?.('aria-label')||'').slice(0,70),onclick:typeof e.onclick}:null;
