@@ -59,6 +59,7 @@
     entry.menu.open = false;
     entry.summary.setAttribute('aria-expanded', 'false');
     clearPosition(entry.panel);
+    if (entry.fallbackCell) entry.fallbackCell.removeAttribute('data-k40-menu-cell');
     if (restoreFocus && entry.summary.isConnected) entry.summary.focus({ preventScroll: true });
   }
 
@@ -107,6 +108,13 @@
     if (typeof panel.showPopover === 'function') {
       panel.setAttribute('popover', 'manual');
       try { panel.showPopover(); } catch (_) { panel.removeAttribute('popover'); }
+    }
+    if (!panel.hasAttribute('popover')) {
+      const cell = menu.closest('td');
+      if (cell && window.getComputedStyle(cell).position === 'sticky') {
+        active.fallbackCell = cell;
+        cell.setAttribute('data-k40-menu-cell', '');
+      }
     }
     positionMenu(active);
     if (!active) return;

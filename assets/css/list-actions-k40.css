@@ -88,6 +88,11 @@
     overscroll-behavior: contain;
   }
   #appShell .k40-row-menu:not([open]) > .k40-row-menu-panel { display: none; }
+  /* Fixed fallback stays in its original sticky cell. Lift only the open cell
+     above the table's layers (2–5), retaining its sticky position and offsets. */
+  #appShell :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) td[data-k40-menu-cell] {
+    z-index: 6 !important;
+  }
   #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu-panel[data-k40-floating] {
     position: fixed;
     inset: auto;
