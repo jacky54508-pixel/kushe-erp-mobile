@@ -710,13 +710,13 @@
       document.title = '酷舍 ERP｜待請款施工';
     } else if (isBillings) {
       window.KusheCommissions?.deactivate();window.KusheUnbilledWork?.deactivate();window.KusheBilling?.deactivateDraft();window.KusheReceivables?.deactivate();window.KushePayables?.deactivate();
-      window.KusheBilling?.activate();document.title = '酷舍 ERP｜請款單管理';
+      window.KusheBilling?.activate({searchTargetId:options.searchTargetId,onSearchClose:options.onSearchClose});document.title = '酷舍 ERP｜請款單管理';
     } else if (isBillingDraft) {
       window.KusheCommissions?.deactivate();window.KusheUnbilledWork?.deactivate();window.KusheBilling?.deactivate();window.KusheReceivables?.deactivate();window.KushePayables?.deactivate();
       window.KusheBilling?.activateDraft();document.title = '酷舍 ERP｜建立請款單';
     } else if (isReceivables) {
       window.KusheCommissions?.deactivate();window.KusheUnbilledWork?.deactivate();window.KusheBilling?.deactivate();window.KusheBilling?.deactivateDraft();window.KushePayables?.deactivate();
-      window.KusheReceivables?.activate();document.title = '酷舍 ERP｜應收帳款';
+      window.KusheReceivables?.activate({searchTargetId:options.searchTargetId,onSearchClose:options.onSearchClose});document.title = '酷舍 ERP｜應收帳款';
     } else if (isPayables) {
       window.KusheCommissions?.deactivate();window.KusheUnbilledWork?.deactivate();window.KusheBilling?.deactivate();window.KusheBilling?.deactivateDraft();window.KusheReceivables?.deactivate();
       window.KushePayables?.activate();document.title = '酷舍 ERP｜應付帳款';
@@ -807,17 +807,34 @@
     $('#periodMode').addEventListener('change',(event)=>{const range=event.target.value==='year'?'3':event.target.value==='quarter'?'4':'12';$(`#trendRange [data-range="${range}"]`)?.click()});
   }
   function searchItems() {
+    if(!confirmedCompanyContext())return [];
     const data=window.KuSheERPStore?.getState?.()||{}; const labels=config.moduleLabels||{};
     const modules=Object.entries(labels).filter(([key])=>key!=='dashboard'&&key!=='billing-draft').map(([module,label])=>({module,label,sub:'功能模組'}));
     const projects=(data.projects||[]).map((row)=>({module:'projects',label:row.name||'—',sub:'案場',targetId:row.id}));
     const customers=(data.customers||[]).map((row)=>({module:'customers',label:row.name||'—',sub:'客戶',targetId:row.id}));
-    const docs=[]; (data.billings||[]).forEach((row)=>docs.push({module:'billings',label:row.number||row.sourceNo||'—',sub:row.projectName||'請款單'}));
-    (data.receivables||[]).forEach((row)=>{if(row.invoiceNo||row.sourceNo)docs.push({module:'receivables',label:row.invoiceNo||row.sourceNo,sub:row.projectName||'應收帳款'})});
-    return [...modules,...projects,...customers,...docs].filter((row)=>row.label&&row.label!=='—');
+    const docs=[],documentItem=(module,type,row,label)=>({module,label,targetId:String(row.id),sub:[type,row.date,row.customerName,row.projectName,row.invoiceNo].filter(Boolean).join(' · ')});
+    (data.billings||[]).forEach((row)=>{if(row.id!=null&&String(row.id)!=='')docs.push(documentItem('billings','請款單',row,row.number||row.sourceNo||'—'))});
+    (data.receivables||[]).forEach((row)=>{if(row.id!=null&&String(row.id)!==''&&(row.invoiceNo||row.sourceNo))docs.push(documentItem('receivables','應收帳款',row,row.sourceNo||row.invoiceNo))});
+    return [...modules,...projects,...customers,...docs].filter((row)=>row.label&&row.label!=='—'&&window.KusheAuthGate?.canView?.(row.module));
   }
   function setupSearch() {
     const input=$('#globalSearch'),clear=$('#globalSearchClear'),popover=$('#searchPopover'),syncClear=()=>{clear.hidden=!input.value};
-    function render(){const term=input.value.trim().toLocaleLowerCase('zh-Hant');const rows=searchItems().filter((row)=>!term||`${row.label} ${row.sub}`.toLocaleLowerCase('zh-Hant').includes(term));syncClear();popover.innerHTML=rows.length?rows.map((row)=>`<button class="search-result" type="button" data-search-module="${row.module}"${row.targetId?` data-search-target-id="${escapeText(row.targetId)}"`:''}><span><b>${escapeText(row.label)}</b><small>　${escapeText(row.sub)}</small></span><span>→</span></button>`).join(''):'<div class="popover-empty">找不到相符資料</div>';popover.classList.add('is-open');$$('[data-search-module]',popover).forEach((button)=>button.addEventListener('click',()=>{const module=button.dataset.searchModule,targetId=button.dataset.searchTargetId||'',options=module==='customers'&&targetId?{customerId:targetId}:module==='projects'&&targetId?{projectId:targetId}:{};navigate(module,options)}))}
+    function render(){
+      const term=input.value.trim().toLocaleLowerCase('zh-Hant');const rows=searchItems().filter((row)=>!term||`${row.label} ${row.sub}`.toLocaleLowerCase('zh-Hant').includes(term));syncClear();
+      popover.innerHTML=rows.length?rows.map((row)=>`<button class="search-result" type="button" data-search-module="${row.module}"${row.targetId?` data-search-target-id="${escapeText(row.targetId)}"`:''}><span><b>${escapeText(row.label)}</b><small>　${escapeText(row.sub)}</small></span><span>→</span></button>`).join(''):'<div class="popover-empty">找不到相符資料</div>';
+      popover.classList.add('is-open');
+      $$('[data-search-module]',popover).forEach((button)=>button.addEventListener('click',()=>{
+        const module=button.dataset.searchModule,targetId=button.dataset.searchTargetId||'',origin={route:ui.route,query:input.value,start:input.selectionStart,end:input.selectionEnd,scroll:popover.scrollTop};
+        const restore=()=>{
+          if(!confirmedCompanyContext()||!window.KusheAuthGate?.canView?.(origin.route))return;
+          navigate(origin.route,{instant:true});input.value=origin.query;input.focus({preventScroll:true});input.setSelectionRange(origin.start,origin.end);render();
+          const result=$$('[data-search-module]',popover).find(node=>node.dataset.searchModule===module&&(node.dataset.searchTargetId||'')===targetId);
+          result?.focus({preventScroll:true});popover.scrollTop=origin.scroll;
+        };
+        const options=module==='customers'&&targetId?{customerId:targetId}:module==='projects'&&targetId?{projectId:targetId}:targetId&&(module==='billings'||module==='receivables')?{searchTargetId:targetId,onSearchClose:restore}:{};
+        navigate(module,options);
+      }));
+    }
     input.addEventListener('focus',render);input.addEventListener('input',render);input.addEventListener('keydown',(event)=>{if(event.key==='Escape'){popover.classList.remove('is-open');input.blur()}if(event.key==='Enter'){event.preventDefault();const results=$$('[data-search-module]',popover);if(results.length===1)results[0].click()}});clear.addEventListener('click',()=>{input.value='';render();input.focus()});syncClear();
     document.addEventListener('keydown',(event)=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();input.focus();input.select()}});
   }

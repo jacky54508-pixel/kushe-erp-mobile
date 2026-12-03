@@ -7,7 +7,10 @@
   }
 
   function bindImeSafeSearch(input,commit,refresh,delay=160){
-    if(!input)return;let composing=false,timer=0;
+    if(!input)return;
+    if(window.KusheSearchInput?.bind)return window.KusheSearchInput.bind(input,commit,refresh,
+      {delay,active:()=>active,resolve:()=>document.getElementById(input.id)});
+    let composing=false,timer=0;
     const cancel=()=>{window.clearTimeout(timer);timer=0};
     const run=()=>{cancel();timer=window.setTimeout(()=>{timer=0;refresh()},delay)};
     input.addEventListener('compositionstart',()=>{composing=true;cancel()});
@@ -934,8 +937,7 @@
     bindImeSafeSearch($('#payableQuery'),(value)=>{filters.query=value},()=>{
       render();
       const input=$('#payableQuery');
-      input?.focus();
-      input?.setSelectionRange(input.value.length,input.value.length);
+      if(!window.KusheSearchInput?.bind){input?.focus();input?.setSelectionRange(input.value.length,input.value.length);}
     },140);
     $('#newPayable').onclick = openNewPayable;
     $$('[data-pay]').forEach((button) => { button.onclick = (event) => { event.stopPropagation(); openPayment(button.dataset.pay); }; });
@@ -1075,6 +1077,7 @@
   }
   function deactivate() {
     active = false;
+    window.KusheSearchInput?.cancelWithin($('#payablesApp'));
     if (document.body.dataset.route !== 'payables') hideStickyScrollbar();
   }
   window.addEventListener('kushe:data-updated', () => { if (active) render(); });
