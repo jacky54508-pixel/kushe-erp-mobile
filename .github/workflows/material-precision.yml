@@ -12,25 +12,49 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
-  real-store-precision:
+  source-and-syntax:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify diagnostic scope against accepted K40
+      - name: Verify exact quantity-only scope against accepted K40
+        run: python .material-precision-tests/source_guard.py --output "$RUNNER_TEMP/material-precision-source.json"
+      - name: Verify application and QA syntax
         run: |
-          python - <<'PY'
-          import subprocess
-          base = 'e9f27066efd6df27e4e48f485a8706ef08dd186c'
-          names = subprocess.check_output(['git', 'diff', '--name-only', base, 'HEAD'], text=True).splitlines()
-          allowed = {'.github/workflows/material-precision.yml'}
-          assert names, 'Diagnostic must contain its acceptance files'
-          assert all(name in allowed or name.startswith('.material-precision-tests/') for name in names), names
-          print('Accepted K40 application source remains byte-identical; synthetic diagnostic only.')
-          PY
+          node --check assets/js/erp-store.js
+          node --check assets/js/materials.js
+          node --check assets/js/projects.js
+          python - <<'PYCODE'
+          import ast
+          from pathlib import Path
+          for path in sorted(Path('.material-precision-tests').glob('*.py')):
+              ast.parse(path.read_text(), filename=str(path))
+          PYCODE
+      - name: Preserve source boundary evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: material-precision-source
+          path: ${{ runner.temp }}/material-precision-source.json
+          if-no-files-found: error
+          retention-days: 14
+
+  browser-acceptance:
+    needs: source-and-syntax
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [writer, ui, finance]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
@@ -38,14 +62,23 @@ jobs:
         run: |
           python -m pip install playwright==1.57.0
           python -m playwright install --with-deps chromium
-      - name: Run real Store decimal quantity scenarios with synthetic records
-        run: python .material-precision-tests/real_store_precision.py --output "$RUNNER_TEMP/material-precision"
-      - name: Preserve complete evidence including failed baseline cases
+      - name: Run focused synthetic acceptance
+        env:
+          PRECISION_GROUP: ${{ matrix.group }}
+        run: |
+          if [ "$PRECISION_GROUP" = writer ]; then
+            python .material-precision-tests/real_store_precision.py --phase candidate --output "$RUNNER_TEMP/material-precision-writer"
+          elif [ "$PRECISION_GROUP" = ui ]; then
+            python .material-precision-tests/ui_precision.py --output "$RUNNER_TEMP/material-precision-ui"
+          else
+            python .k38-tests/finance_safety.py --output "$RUNNER_TEMP/material-precision-finance"
+          fi
+      - name: Preserve complete evidence including failed cases
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: material-precision-real-store
-          path: ${{ runner.temp }}/material-precision/
+          name: material-precision-${{ matrix.group }}
+          path: ${{ runner.temp }}/material-precision-${{ matrix.group }}/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
