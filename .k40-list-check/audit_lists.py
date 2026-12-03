@@ -144,6 +144,80 @@ def capture(page, view, module, rows):
         {'rows': rows, 'module': module, 'actions': ACTION_ATTRIBUTES, 'fields': QUOTE_FIELDS})
 
 
+def complete_reference(values,module):
+    """Require every field and every captured original action/handler identity."""
+    if not values or len({v.get('id') for v in values})!=len(values):return False
+    counts={'billings':12,'materials':8,'employees':9,'commissions':8}
+    for row in values:
+        if not row.get('id') or not row.get('actions'):return False
+        fields=row.get('fields')
+        if module=='quotations':
+            if not isinstance(fields,dict) or set(fields)!=set(QUOTE_FIELDS):return False
+            texts=fields.values()
+        else:
+            if not isinstance(fields,list) or len(fields)!=counts[module]:return False
+            texts=fields
+        if not all(isinstance(v,str) for v in texts):return False
+        if not all(set(a)=={'action','id','text','disabled','handler'} and
+                   all(isinstance(a[k],str) for k in ['action','id','text','handler'])
+                   and isinstance(a['disabled'],bool) for a in row['actions']):return False
+    if module=='quotations':
+        rows={v['id']:v for v in values}
+        return all(qid in rows and sorted(a['action'].replace('data-quote-','')
+                   for a in rows[qid]['actions'])==expected
+                   for qid,expected in EXPECTED_ACTIONS.items())
+    return True
+
+
+def cleanup_existing_controls(page):
+    """Failure recovery only, using actual original footer/backdrop controls."""
+    layer=page.locator('#quotationLayer')
+    if not layer.count() or not layer.is_visible():return {'needed':False,'closed':True}
+    attempts=[]
+    for selector in ['footer [data-cancel]','footer .quotation-close',
+                     '.quotation-close','.commission-drawer-backdrop']:
+        for button in layer.locator(selector+':visible').all():
+            try:
+                button.click(trial=True,timeout=500)
+                button.click(timeout=1200)
+                layer.wait_for(state='hidden',timeout=1500)
+                return {'needed':True,'closed':True,'control':selector,'priorAttempts':attempts}
+            except Exception as error:
+                attempts.append({'control':selector,'error':str(error)})
+    return {'needed':True,'closed':False,'attempts':attempts,
+            'recovery':'The owned context closes; the next baseline module opens an independent profile.'}
+
+
+def screenshot_list(page,report,label,view,rows,module):
+    """Normal scrolling only, after interactions/overlays have finished."""
+    if page.locator('#quotationLayer:visible').count():
+        return {'captured':False,'reason':'Existing failed drawer remains open; failure screenshot preserved.'}
+    desktop=page.locator(view+' '+rows+':visible').first
+    mobile_selectors={'quotations':'.mobile-quotations .mobile-record-card',
+       'billings':'.mobile-billing-card','materials':'.material-mobile-card',
+       'employees':'.employee-mobile-card','commissions':'.daily-mobile-card'}
+    anchor=desktop if desktop.count() else page.locator(view+' '+mobile_selectors[module]+':visible').first
+    if not anchor.count():raise RuntimeError('No real row/card to show in list screenshot')
+    result=anchor.evaluate('''row=>{
+      const target=row.closest('table')?.querySelector('thead')||row;
+      for(let p=row.parentElement;p;p=p.parentElement){
+        if(p.scrollWidth>p.clientWidth+1&&/(auto|scroll)/.test(getComputedStyle(p).overflowX))p.scrollLeft=0;
+      }
+      target.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+      const topbar=document.querySelector('.topbar'),bar=topbar?.getBoundingClientRect();
+      const desired=(bar&&bar.width>0?Math.max(0,bar.bottom):0)+12;
+      const delta=target.getBoundingClientRect().top-desired;
+      const frame=target.closest('.page-frame');
+      if(frame)frame.scrollTop+=delta;else window.scrollBy(0,delta);
+      return {method:'Original scroll containers; no CSS or DOM mutation',desiredTop:desired};
+    }''')
+    page.screenshot(path=report.qa/(label+'-list.png'))
+    result.update(captured=True,screenshot='screenshots/'+label+'-list.png',
+        firstRow=anchor.bounding_box())
+    dump(report.output/(label+'-list-position.json'),result)
+    return result
+
+
 def inspect_geometry(page, report, measure, label, view, rows, candidate):
     measured = page.locator(view).evaluate(measure)
     detail = page.locator(view).evaluate(ROW_GEOMETRY, {'rows': rows})
@@ -316,9 +390,11 @@ def quote_cancelled_actions(page, report, ui, label, before):
     dump(report.output/(label+'-actions.json'),outcomes)
 
 
-def run_width(args, ui, k39, browser, server, report, width, assets, baseline):
+def run_width(args, ui, k39, browser, server, report, width, assets, baseline, selected_modules=None):
     suffix='-fallback' if args.fallback else ''
     name=str(width)+suffix
+    selected_modules=selected_modules or MODULES
+    profile=name+('-baseline-'+selected_modules[0][0] if args.mode=='baseline' else '')
     styles,scripts,body=assets
     with browser.new_context(viewport={'width':width,'height':900 if width>820 else 844},
             is_mobile=width<=820,has_touch=width<=820,locale='zh-TW',timezone_id='Asia/Taipei',
@@ -326,14 +402,16 @@ def run_width(args, ui, k39, browser, server, report, width, assets, baseline):
         context.add_init_script(path=str(Path(__file__).with_name('menu_probe.js')))
         if args.fallback:
             context.add_init_script("Object.defineProperty(HTMLElement.prototype,'showPopover',{value:undefined,configurable:true});Object.defineProperty(HTMLElement.prototype,'hidePopover',{value:undefined,configurable:true});")
-        page=ui.seed_and_install(context,server,report,name,styles,scripts,body)
+        page=ui.seed_and_install(context,server,report,profile,styles,scripts,body)
         page.evaluate('''()=>{window.__k40RestoreIdInputs();delete window.__k40RestoreIdInputs}''')
-        before=snapshot(ui,page);dump(report.output/(name+'-storage-before.json'),before)
-        report.data.setdefault('storageEvidence',{})[name]={'before':digest(before)}
+        before=snapshot(ui,page);dump(report.output/(profile+'-storage-before.json'),before)
+        report.data.setdefault('storageEvidence',{})[profile]={'before':digest(before)}
         signatures={};case_count=0
-        for module,view,rows in MODULES:
+        for module,view,rows in selected_modules:
             label=name+'-'+module
-            case={'width':width,'module':module,'complete':False}
+            case={'width':width,'module':module,'complete':False,
+                  'referenceCaptureComplete':False,'interactionComplete':False,
+                  'storageProfile':profile,'storageUnchanged':False}
             try:
                 ui.navigate(page,'mobile' if page.locator('#mobileMenuButton').is_visible() else 'desktop',module)
                 page.locator(view).wait_for(state='visible')
@@ -341,6 +419,8 @@ def run_width(args, ui, k39, browser, server, report, width, assets, baseline):
                 values=capture(page,view,module,rows)
                 report.check(label+' populated original real list',bool(values))
                 signatures[module]={'desktop':values}
+                case['referenceCaptureComplete']=complete_reference(values,module)
+                report.check(label+' complete field/action/handler reference captured',case['referenceCaptureComplete'])
                 if module=='quotations':
                     signatures[module]['mobile']=page.locator(view).evaluate(MOBILE_QUOTES)
                     by_id={v['id']:v for v in values}
@@ -368,7 +448,7 @@ def run_width(args, ui, k39, browser, server, report, width, assets, baseline):
                     page.wait_for_function('id=>!!document.querySelector(`[data-quote-view="${id}"]`)',arg=QUOTE_IDS['draft'])
                 after=snapshot(ui,page)
                 report.check(label+' raw durable and all web storage unchanged',before==after)
-                case['complete']=True;case_count+=1
+                case['complete']=True;case['interactionComplete']=True;case_count+=1
             except Exception as error:
                 case['error']=str(error);report.check(label+' completes',False,str(error))
                 case['exception']=traceback.format_exc()
@@ -380,14 +460,26 @@ def run_width(args, ui, k39, browser, server, report, width, assets, baseline):
                 except Exception as diagnostic_error:
                     case['diagnosticError']=str(diagnostic_error)
                 page.screenshot(path=report.qa/(label+'-failure.png'))
-                close=page.locator('.quotation-close:visible,[data-cancel]:visible').first
-                if close.count():close.click()
+                try:
+                    case['failureCleanup']=cleanup_existing_controls(page)
+                except Exception as cleanup_error:
+                    case['failureCleanup']={'closed':False,'error':str(cleanup_error)}
+            after=snapshot(ui,page)
+            case['storageUnchanged']=before==after
+            report.check(label+' data remains unchanged even after an observed UI failure',before==after)
+            try:
+                case['listScreenshot']=screenshot_list(page,report,label,view,rows,module)
+            except Exception as screenshot_error:
+                case['listScreenshot']={'captured':False,'error':str(screenshot_error)}
+                report.check(label+' post-interaction list screenshot captured',False,str(screenshot_error))
+            if args.mode=='baseline':
+                dump(report.output/(profile+'-storage-after.json'),after)
             report.data['cases'].append(case);report.flush()
-        after=snapshot(ui,page);dump(report.output/(name+'-storage-after.json'),after)
-        report.data['storageEvidence'][name].update(after=digest(after),equal=before==after)
-        report.data.setdefault('signatures',{})[name]=signatures
-        report.check(name+' all five list cases complete',case_count==5)
-        report.check(name+' full read-only session data preservation',before==after)
+        after=snapshot(ui,page);dump(report.output/(profile+'-storage-after.json'),after)
+        report.data['storageEvidence'][profile].update(after=digest(after),equal=before==after)
+        report.data.setdefault('signatures',{}).setdefault(name,{}).update(signatures)
+        report.check(profile+' all scoped list interactions complete',case_count==len(selected_modules))
+        report.check(profile+' full read-only session data preservation',before==after)
 
 
 def main():
@@ -428,8 +520,11 @@ def main():
     try:
         baseline=json.loads(args.baseline_result.read_text()) if args.baseline_result else None
         if args.mode=='candidate' and baseline is None:raise RuntimeError('Candidate requires a completed original baseline RESULT.json')
-        if baseline and (baseline.get('exception') or not all(c['complete'] for c in baseline.get('cases',[]))):
-            raise RuntimeError('Original baseline did not complete; comparison would be vacuous')
+        if baseline and (baseline.get('exception') or len(baseline.get('cases',[]))!=5*len(baseline['widths']) or
+                         not all(c.get('referenceCaptureComplete') and c.get('storageUnchanged') for c in baseline['cases']) or
+                         baseline['externalRequests'] or baseline['pageErrors'] or
+                         not all(s['equal'] for s in baseline.get('storageEvidence',{}).values())):
+            raise RuntimeError('Original reference capture or data isolation incomplete; comparison would be vacuous')
         assets=ui.paths_and_dom()
         report.data['sourceAssets']={p:hashlib.sha256((args.source/p).read_bytes()).hexdigest()
                                     for p in ['index.html']+assets[0]+assets[1]}
@@ -437,7 +532,11 @@ def main():
         with ui.make_server(assets[0],assets[1]) as server,sync_playwright() as p:
             browser=p.chromium.launch();report.data['browserVersion']=browser.version
             for width in report.data['widths']:
-                run_width(args,ui,k39,browser,server,report,width,assets,baseline)
+                if args.mode=='baseline':
+                    for module in MODULES:
+                        run_width(args,ui,k39,browser,server,report,width,assets,baseline,[module])
+                else:
+                    run_width(args,ui,k39,browser,server,report,width,assets,baseline)
             browser.close()
         report.check('No outside-loopback requests attempted',not report.data['externalRequests'],report.data['externalRequests'])
         report.check('No browser page errors',not report.data['pageErrors'],report.data['pageErrors'])

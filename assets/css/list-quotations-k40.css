@@ -103,4 +103,28 @@
     gap: 6px;
     white-space: nowrap;
   }
+
+  /* The original drawer header is a flex row. A long document number must
+     wrap inside its own column, with space reserved for the original close
+     button. Keep the header's natural height so all lines remain visible. */
+  #appShell #quotationLayer .quotation-drawer > header {
+    flex: 0 0 auto;
+    gap: 12px;
+  }
+  #appShell #quotationLayer .quotation-drawer > header > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #appShell #quotationLayer .quotation-drawer > header :is(small, h2) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+  #appShell #quotationLayer .quotation-drawer > header small {
+    display: block;
+  }
+  #appShell #quotationLayer .quotation-drawer > header > .quotation-close {
+    flex: 0 0 auto;
+    align-self: flex-start;
+  }
 }

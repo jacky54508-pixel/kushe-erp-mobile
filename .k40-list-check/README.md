@@ -32,6 +32,9 @@ replaced. The exact released K39 source is commit
   synthetic quote rows must fit within 110px, while long-name, sparse and signed
   large-amount edge rows retain natural heights and are checked for complete
   text separately. No fixed product row height is introduced by the test.
+- After menus/dialogs finish, normal original-container scrolling places the
+  table/card list below the sticky top bar for an actual viewport comparison.
+  These `*-list.png` screenshots do not crop failures or alter layout styles.
 - Full IndexedDB/durable/emergency, public Store and local/session snapshots
   are captured before and after; each module and cancelled action also checks
   equality. Non-loopback requests are blocked by the unchanged K35 fixture.
@@ -49,8 +52,13 @@ existing workflows are protected. All three added CSS files must be screen-only.
 
 The new workflow runs only on the candidate branch, has contents-read permission,
 contains no secrets or deployment job, and uploads original failures as evidence.
-Baseline layout findings may exist; a baseline must still complete all cases
-with unchanged storage and no external/page errors. Candidate failures are gates.
+Baseline UI findings may exist and remain FAIL. Each baseline module runs in an
+independent owned profile. Its complete field/action/handler reference and full
+before/after storage equality are required even if a recorded original control
+cannot be clicked. Interaction completion is recorded separately. Failure
+cleanup tries only existing reachable footer/backdrop controls, then the context
+closes; it never invokes an application handler programmatically. No external or
+page errors are allowed. Candidate interaction failures remain strict gates.
 The unchanged K39 audit and existing financial/interface/commission/permission
 regressions also run on the same candidate head.
 

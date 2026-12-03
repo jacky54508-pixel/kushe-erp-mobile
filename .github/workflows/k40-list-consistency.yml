@@ -77,10 +77,11 @@ jobs:
           from pathlib import Path
           result=json.loads((Path(os.environ['RUNNER_TEMP'])/('k40-'+os.environ['K40_WIDTH'])/'baseline/RESULT.json').read_text())
           assert not result.get('exception'), result.get('exception')
-          assert len(result['cases'])==5 and all(c['complete'] for c in result['cases']), result['failures']
+          assert len(result['cases'])==5 and all(c['referenceCaptureComplete'] and c['storageUnchanged'] for c in result['cases']), result['failures']
+          assert set(result['signatures'][os.environ['K40_WIDTH']])=={'quotations','billings','materials','employees','commissions'}
           assert not result['externalRequests'] and not result['pageErrors']
-          assert all(v['equal'] for v in result['storageEvidence'].values())
-          print('Original findings retained:',result['status'],result['failCount'])
+          assert len(result['storageEvidence'])==5 and all(v['equal'] for v in result['storageEvidence'].values())
+          print('Original UI failures retained; independent field/action references and raw snapshots complete:',result['status'],result['failCount'])
           PY
       - name: Compare candidate real lists and test existing cancelled actions
         run: python .k40-list-check/audit_lists.py --widths "${{ matrix.width }}" --baseline-result "$RUNNER_TEMP/k40-${{ matrix.width }}/baseline/RESULT.json" --output "$RUNNER_TEMP/k40-${{ matrix.width }}/candidate"

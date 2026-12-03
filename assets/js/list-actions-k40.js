@@ -12,6 +12,41 @@
     panel.removeAttribute('data-k40-floating');
   }
 
+  function rememberScrollPosition(entry) {
+    const ancestors = [];
+    for (let node = entry.summary.parentElement; node; node = node.parentElement) {
+      ancestors.push({ node, left: node.scrollLeft, top: node.scrollTop });
+    }
+    const viewport = window.visualViewport;
+    const trigger = entry.summary.getBoundingClientRect();
+    entry.scrollPosition = {
+      ancestors, windowX: window.scrollX, windowY: window.scrollY,
+      viewportX: viewport ? viewport.offsetLeft : 0,
+      viewportY: viewport ? viewport.offsetTop : 0,
+      triggerX: trigger.left, triggerY: trigger.top
+    };
+  }
+
+  function anchorHasMoved(entry) {
+    const initial = entry.scrollPosition;
+    if (!initial) return false;
+    const viewport = window.visualViewport;
+    const trigger = entry.summary.getBoundingClientRect();
+    return window.scrollX !== initial.windowX || window.scrollY !== initial.windowY ||
+      (viewport ? viewport.offsetLeft : 0) !== initial.viewportX ||
+      (viewport ? viewport.offsetTop : 0) !== initial.viewportY ||
+      trigger.left !== initial.triggerX || trigger.top !== initial.triggerY ||
+      initial.ancestors.some(({ node, left, top }) => node.scrollLeft !== left || node.scrollTop !== top);
+  }
+
+  function closeAfterScroll(event) {
+    if (!active || (event.target instanceof Node && active.panel.contains(event.target))) return;
+    /* Scrolling into view can dispatch its scroll event after this menu opens.
+     * Only movement after opening invalidates its position; mirrored scrollbar
+     * notifications and delayed events with unchanged coordinates do not. */
+    if (anchorHasMoved(active)) closeMenu(false);
+  }
+
   function closeMenu(restoreFocus) {
     const entry = active;
     if (!entry) return;
@@ -75,6 +110,7 @@
     }
     positionMenu(active);
     if (!active) return;
+    rememberScrollPosition(active);
     if (!observer) observer = new MutationObserver(() => {
       if (active && (!active.menu.isConnected || !active.summary.getClientRects().length)) closeMenu(false);
     });
@@ -122,11 +158,12 @@
   document.addEventListener('focusin', (event) => {
     if (active && !active.menu.contains(event.target)) closeMenu(false);
   });
-  document.addEventListener('scroll', (event) => {
-    if (active && !active.panel.contains(event.target)) closeMenu(false);
-  }, true);
+  document.addEventListener('scroll', closeAfterScroll, true);
   window.addEventListener('resize', () => closeMenu(false));
   window.addEventListener('hashchange', () => closeMenu(false));
   window.addEventListener('pagehide', () => closeMenu(false));
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => closeMenu(false));
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => closeMenu(false));
+    window.visualViewport.addEventListener('scroll', closeAfterScroll);
+  }
 })();
