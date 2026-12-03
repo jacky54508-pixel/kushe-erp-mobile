@@ -1,0 +1,20 @@
+/* K40 module exceptions for compact desktop operation rows. */
+@media screen and (min-width: 821px) {
+  #appShell #commissionsApp .daily-desktop-table .daily-k40-actions {
+    flex-wrap: wrap;
+    margin: 0;
+  }
+  #appShell #commissionsApp .daily-desktop-table .daily-k40-actions
+    :is([data-daily-view], [data-daily-unbilled]) {
+    margin: 0;
+  }
+  /* Keep every existing lock label visible below the compact controls. */
+  #appShell #commissionsApp .daily-desktop-table .daily-k40-actions > .commission-status {
+    order: 1;
+    flex: 1 0 100%;
+    max-width: 100%;
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

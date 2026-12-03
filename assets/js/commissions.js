@@ -257,8 +257,45 @@
     const canAmend=billingLocked&&batch.billingSummary.unbilledItemCount>0&&!batch.billingSummary.inconsistentItemCount&&!paidDeleteLocked&&!monthPaidLocked;
     return `<button type="button" data-daily-view="${esc(batch.batchId)}">查看內容</button>${canAmend?`<button type="button" data-daily-unbilled="${esc(batch.batchId)}">編輯未請款明細</button>`:''}${actions}`;
   }
+  // K40: rearrange only the already-rendered desktop actions. Lock rules stay in dailyActions.
+  function compactDailyActionMarkup(markup,label) {
+    const template=document.createElement('template');template.innerHTML=markup;
+    const primaries=template.content.querySelectorAll('[data-daily-view]');
+    if(primaries.length!==1||template.content.firstElementChild!==primaries[0])return markup;
+    const primary=primaries[0],items=[],secondaryAttributes=['data-daily-edit','data-daily-delete','data-daily-unbilled','data-view-commission-agreement'];
+    let supported=true;
+    const collect=part=>{
+      if(part.nodeType===Node.TEXT_NODE){if(part.textContent.trim())supported=false;return}
+      if(part.nodeType!==Node.ELEMENT_NODE){supported=false;return}
+      if(part===primary){items.push(part);return}
+      if(part.tagName==='BUTTON'&&secondaryAttributes.filter(attribute=>part.hasAttribute(attribute)).length===1){items.push(part);return}
+      if(part.tagName==='SPAN'&&part.classList.contains('commission-status')&&!part.querySelector('button,input,select,textarea,a,summary')){items.push(part);return}
+      if(part.tagName==='DIV'&&part.className==='commission-row-actions'&&part.attributes.length===1){Array.from(part.childNodes).forEach(collect);return}
+      supported=false;
+    };
+    Array.from(template.content.childNodes).forEach(collect);
+    // An unfamiliar future action or label keeps its original presentation intact.
+    if(!supported)return markup;
+    const holder=document.createElement('div');holder.className='commission-row-actions k40-row-actions daily-k40-actions';
+    const secondary=items.filter(part=>part.tagName==='BUTTON'&&part!==primary);
+    let menu=null,panel=null,menuInserted=false;
+    if(secondary.length){
+      menu=document.createElement('details');menu.className='k40-row-menu';menu.dataset.k40RowMenu='';
+      const summary=document.createElement('summary');summary.textContent='更多';summary.setAttribute('aria-label',String(label||'每日作業')+'：更多操作');
+      panel=document.createElement('div');panel.className='k40-row-menu-panel';panel.dataset.k40RowMenuPanel='';
+      menu.append(summary,panel);
+    }
+    for(const part of items){
+      if(part.tagName==='BUTTON'&&part!==primary){
+        if(!menuInserted){holder.append(menu);menuInserted=true}
+        if(part.hasAttribute('data-daily-delete'))part.dataset.k40Destructive='';
+        panel.append(part);
+      }else holder.append(part);
+    }
+    return holder.outerHTML;
+  }
   function dailySection(state,batches) {
-    return `<section class="commission-panel daily-work-panel"><header><div><h2>每日作業</h2><p>沿用既有每日施工流程；抽成、點工與待請款仍由同一筆來源串聯。</p></div></header><div class="commission-table-wrap daily-desktop-table"><table class="commission-table daily-work-table"><thead><tr><th>日期</th><th>員工</th><th>客戶／案場</th><th>施工項目</th><th class="num">未稅施工額</th><th class="num">抽成</th><th class="num">點工薪資</th><th>請款狀態</th><th>操作</th></tr></thead><tbody>${batches.map((batch)=>{const actions=dailyActions(batch);return `<tr data-daily-batch="${esc(batch.batchId)}"><td>${esc(batch.date)}</td><td><b>${esc(batch.employees.join('、'))}</b></td><td><span class="daily-project-list">${batch.projects.map(esc).join('<br>')}</span></td><td><span class="commission-source">${esc(batch.items.filter(Boolean).slice(0,3).join('、')||'純點工')}${batch.itemCount>3?` 等 ${batch.itemCount} 項`:''}</span></td><td class="num"><b>${money(batch.untaxed)}</b><small>${batch.itemCount} 筆</small></td><td class="num">${dailyCommissionMarkup(batch)}</td><td class="num">${money(batch.work)}</td><td>${dailyBillingBadge(batch.billingSummary)}${dailyBillingCounts(batch.billingSummary)}${dailyBillingAmountText(batch.billingSummary)}</td><td>${actions}</td></tr>`}).join('')||'<tr><td class="commission-empty" colspan="9">此篩選條件下沒有每日作業紀錄。</td></tr>'}</tbody></table></div><div class="daily-mobile-list" aria-label="每日作業清單">${dailyMobileCards(batches)}</div></section>`;
+    return `<section class="commission-panel daily-work-panel"><header><div><h2>每日作業</h2><p>沿用既有每日施工流程；抽成、點工與待請款仍由同一筆來源串聯。</p></div></header><div class="commission-table-wrap daily-desktop-table"><table class="commission-table daily-work-table"><thead><tr><th>日期</th><th>員工</th><th>客戶／案場</th><th>施工項目</th><th class="num">未稅施工額</th><th class="num">抽成</th><th class="num">點工薪資</th><th>請款狀態</th><th>操作</th></tr></thead><tbody>${batches.map((batch)=>{const actions=compactDailyActionMarkup(dailyActions(batch),`${batch.date} ${batch.employees.join('、')}`);return `<tr data-daily-batch="${esc(batch.batchId)}"><td>${esc(batch.date)}</td><td><b>${esc(batch.employees.join('、'))}</b></td><td><span class="daily-project-list">${batch.projects.map(esc).join('<br>')}</span></td><td><span class="commission-source">${esc(batch.items.filter(Boolean).slice(0,3).join('、')||'純點工')}${batch.itemCount>3?` 等 ${batch.itemCount} 項`:''}</span></td><td class="num"><b>${money(batch.untaxed)}</b><small>${batch.itemCount} 筆</small></td><td class="num">${dailyCommissionMarkup(batch)}</td><td class="num">${money(batch.work)}</td><td>${dailyBillingBadge(batch.billingSummary)}${dailyBillingCounts(batch.billingSummary)}${dailyBillingAmountText(batch.billingSummary)}</td><td>${actions}</td></tr>`}).join('')||'<tr><td class="commission-empty" colspan="9">此篩選條件下沒有每日作業紀錄。</td></tr>'}</tbody></table></div><div class="daily-mobile-list" aria-label="每日作業清單">${dailyMobileCards(batches)}</div></section>`;
   }
   function dailyMobileCards(batches) {
     return batches.map((batch)=>`<article class="daily-mobile-card" data-daily-card="${esc(batch.batchId)}"><header><strong>${esc(batch.date)}</strong>${dailyBillingBadge(batch.billingSummary)}</header>${dailyBillingCounts(batch.billingSummary)}<h3>${esc(batch.employees.join('、'))}</h3><p>${esc(batch.projects.join('、'))}</p><p>${esc(batch.items.filter(Boolean).slice(0,3).join('、')||'純點工')}${batch.itemCount>3?` 等 ${batch.itemCount} 項`:''}</p><small>${batch.itemCount} 筆</small><dl>${dailyDetailField('未稅施工額',batch.untaxed,true)}<div><dt>抽成／新約定暫估</dt><dd>${dailyCommissionMarkup(batch)}</dd></div>${dailyDetailField('點工薪資',batch.work,true)}${batch.billingSummary.unbilledItemCount||batch.billingSummary.inconsistentItemCount?dailyDetailField(dailyBillingAmountLabel(batch.billingSummary),batch.billingSummary.remainingAmount,true):''}</dl><footer>${dailyActions(batch)}</footer></article>`).join('')||'<p class="daily-mobile-empty">此篩選條件下沒有每日作業紀錄。</p>';
