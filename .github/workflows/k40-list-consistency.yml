@@ -25,6 +25,7 @@ jobs:
           git diff --check 03deb37b681c15212ca20b05308ef0c6cac46fe9 HEAD
           python .k40-list-check/source_guard.py --output "$RUNNER_TEMP/k40-source.json"
           for file in assets/js/quotations.js assets/js/billing.js assets/js/materials.js assets/js/employees.js assets/js/commissions.js assets/js/list-actions-k40.js; do node --check "$file"; done
+          node --check .k40-list-check/menu_probe.js
           python - <<'PY'
           import ast
           from pathlib import Path

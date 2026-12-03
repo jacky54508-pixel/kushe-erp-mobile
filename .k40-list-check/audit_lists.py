@@ -181,11 +181,16 @@ def menu_interactions(page, report, label, view, module):
     observations=[]
     for index,position in [(0,'first'),(count-1,'last')]:
         menu=menus.nth(index);trigger=menu.locator('summary')
+        menu.evaluate('e=>window.__k40MenuProbe.start(e)')
         trigger.scroll_into_view_if_needed()
-        trigger.focus();trigger.press('Enter')
+        page.evaluate("()=>window.__k40MenuProbe.mark('after-scroll-into-view')")
+        trigger.focus()
+        page.evaluate("()=>window.__k40MenuProbe.mark('after-focus-before-Enter')")
+        trigger.press('Enter')
         menu.locator('.k40-row-menu-panel').wait_for(state='visible')
         page.wait_for_timeout(50)
         state=menu.evaluate(MENU_GEOMETRY);observations.append({'position':position,**state})
+        page.evaluate("()=>window.__k40MenuProbe.mark('original-50ms-gate-snapshot')")
         report.check(label+' '+position+' menu opens by Enter',state['open'])
         expected_path=(not state['apiAvailable'] and not state['activePopover']) if report.data['fallback'] else (
             state['apiAvailable'] and state['popover'] and state['activePopover'])
@@ -195,6 +200,11 @@ def menu_interactions(page, report, label, view, module):
         report.check(label+' '+position+' menu stays within viewport and top layer',
             state['inViewport'] and state['parentPreserved'] and bool(state['buttons']) and
             all(v['reachable'] for v in state['buttons']),state)
+        # Preserve the existing 50ms gates above. Only the diagnostic recording
+        # continues to 100ms; there is no wait inserted before opening the menu.
+        page.wait_for_function('()=>window.__k40MenuProbe.read().finished',timeout=1200)
+        probe=page.evaluate('()=>window.__k40MenuProbe.read()')
+        dump(report.output/(label+'-'+position+'-opening-probe.json'),probe)
         for button in menu.locator('.k40-row-menu-panel button:enabled').all():
             button.click(trial=True,timeout=4000)
         page.screenshot(path=report.qa/(label+'-'+position+'-menu.png'))
@@ -313,6 +323,7 @@ def run_width(args, ui, k39, browser, server, report, width, assets, baseline):
     with browser.new_context(viewport={'width':width,'height':900 if width>820 else 844},
             is_mobile=width<=820,has_touch=width<=820,locale='zh-TW',timezone_id='Asia/Taipei',
             service_workers='block') as context:
+        context.add_init_script(path=str(Path(__file__).with_name('menu_probe.js')))
         if args.fallback:
             context.add_init_script("Object.defineProperty(HTMLElement.prototype,'showPopover',{value:undefined,configurable:true});Object.defineProperty(HTMLElement.prototype,'hidePopover',{value:undefined,configurable:true});")
         page=ui.seed_and_install(context,server,report,name,styles,scripts,body)
@@ -360,6 +371,14 @@ def run_width(args, ui, k39, browser, server, report, width, assets, baseline):
                 case['complete']=True;case_count+=1
             except Exception as error:
                 case['error']=str(error);report.check(label+' completes',False,str(error))
+                case['exception']=traceback.format_exc()
+                try:
+                    diagnostic={'exception':case['exception'],
+                      'originalInteractionDiagnostic':ui.interaction_diagnostic(page),
+                      'menuProbe':page.evaluate('()=>window.__k40MenuProbe?.read()||null')}
+                    dump(report.output/(label+'-failure-diagnostic.json'),diagnostic)
+                except Exception as diagnostic_error:
+                    case['diagnosticError']=str(diagnostic_error)
                 page.screenshot(path=report.qa/(label+'-failure.png'))
                 close=page.locator('.quotation-close:visible,[data-cancel]:visible').first
                 if close.count():close.click()
