@@ -207,7 +207,7 @@ def open_document(page, report, device, module, target, term, witness, scenario)
                      detail.get_attribute('data-search-detail-kind') == module and
                      detail.get_attribute('data-search-detail-id') == target)
         report.check(name+' displays selected record witness', witness in detail.inner_text())
-        geometry = detail.locator('.receipt-history-scroll').evaluate_all('''nodes=>nodes.map(scroller=>{
+        geometry = detail.locator('.receipt-history-scroll,.billing-desktop-detail').evaluate_all('''nodes=>nodes.filter(node=>node.getClientRects().length).map(scroller=>{
           const box=scroller.getBoundingClientRect();
           return {noHorizontalScroll:scroller.scrollWidth<=scroller.clientWidth+1,
             cells:[...scroller.querySelectorAll('th,td')].map(cell=>{
