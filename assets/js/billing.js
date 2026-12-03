@@ -9,11 +9,10 @@
   function bindImeSafeSearch(input,commit,refresh,delay=160){
     if(!input)return;
     if(window.KusheSearchInput?.bind){
-      const host=input.closest('#billingsApp,#receivablesApp');
-      const position=host?Array.from(host.querySelectorAll('input[type="search"]')).indexOf(input):-1;
+      const billingSearch=Boolean(input.closest('#billingsApp'));
       return window.KusheSearchInput.bind(input,commit,refresh,{delay,
-        active:()=>host?.id==='billingsApp'?billingActive:receivableActive,
-        resolve:()=>input.id?document.getElementById(input.id):host?.querySelectorAll('input[type="search"]')[position]});
+        active:()=>billingSearch?billingActive:receivableActive,
+        resolve:()=>input.id?document.getElementById(input.id):document.querySelector('#receivablesApp .mobile-filter-bar input[type="search"]')});
     }
     let composing=false,timer=0;
     const cancel=()=>{window.clearTimeout(timer);timer=0};
@@ -1014,6 +1013,8 @@
     }
     const overlay=document.createElement('div');overlay.className='erp-detail-overlay k42-search-detail-overlay';overlay.dataset.searchDetailKind=kind;overlay.dataset.searchDetailId=String(id);
     overlay.innerHTML='<section class="erp-detail-card" role="dialog" aria-modal="true" aria-labelledby="searchDocumentTitle"><header><div><span>'+label+' · 唯讀明細</span><h2 id="searchDocumentTitle">'+esc(number||'未編號')+'</h2><p>'+esc(row.customerName||'—')+'｜'+esc(row.projectName||'—')+'</p></div><button type="button" data-close-search-document aria-label="關閉並返回搜尋結果">×</button></header><div class="erp-detail-body"><div class="billing-detail-meta"><span>日期<b>'+esc(source.date||'—')+'</b></span><span>發票號碼<b>'+esc(source.invoiceNo||'—')+'</b></span></div>'+content+(source.note?'<h3>備註</h3><p>'+esc(source.note)+'</p>':'')+'</div><footer><button type="button" class="commission-secondary" data-close-search-document>返回搜尋結果</button></footer></section>';
+    // These compact read-only tables live outside the list's scoped responsive styles.
+    $$('.receipt-detail-table',overlay).forEach(table=>{table.style.minWidth='0';$$('th,td',table).forEach(cell=>{cell.style.whiteSpace='normal';cell.style.overflowWrap='anywhere';cell.style.fontSize='13px'})});
     const shell=document.querySelector('#appShell'),wasInert=shell?.inert;
     if(shell)shell.inert=true;document.body.appendChild(overlay);
     let closed=false;

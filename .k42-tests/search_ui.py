@@ -28,6 +28,20 @@ MODULES = [
     ('payables', '#payableQuery'),
 ]
 VIEWPORTS = [('desktop', 1440, 1000), ('mobile', 390, 844)]
+RESULT_ROWS = {
+    'projects': ('#projectsApp [data-open-project]', '#projectsApp .project-mobile-card'),
+    'quotations': ('#quotationsApp .quotation-desktop-list [data-quote-view]',
+        '#quotationsApp .mobile-quotations [data-quote-view]'),
+    'billings': ('#billingsApp .billing-desktop-list [data-billing-detail]',
+        '#billingsApp .mobile-billings [data-billing-detail]'),
+    # Original account nodes remain in their real grouped list even when a
+    # project group is collapsed; legacy duplicate desktop/mobile rows are
+    # intentionally excluded from this result count.
+    'receivables': ('#receivablesApp .ar-list .ar-record', '#receivablesApp .ar-list .ar-record'),
+    'materials': ('#materialsApp .materials-desktop-table [data-edit-material-master]',
+        '#materialsApp .materials-mobile-list [data-edit-material-master]'),
+    'payables': ('#payablesApp .payable-vendor-card', '#payablesApp .payable-vendor-card'),
+}
 SOURCE_FILES = ['assets/js/search-input.js', 'assets/js/projects.js',
     'assets/js/quotations.js', 'assets/js/billing.js', 'assets/js/materials.js',
     'assets/js/payables.js', 'assets/js/invoices.js', 'assets/js/app.js',
@@ -82,6 +96,34 @@ def search_case(page, ui, report, device, module, selector, candidate):
     if candidate:
         report.check(label + ' uses the real shared search binding',
             search.evaluate('e=>window.KusheSearchInput?.isBound(e)===true'))
+
+    # A bound field that merely accepts text is insufficient: its callback
+    # must actually update the real results. This also covers inputs bound
+    # before their mobile filter bar is attached to the module root.
+    view = page.locator('#' + module + 'View')
+    row_selector = RESULT_ROWS[module][1 if device == 'mobile' else 0]
+    before_count = page.locator(row_selector).count()
+    before_results = view.inner_text()
+    report.check(label + ' starts from populated synthetic result rows', before_count > 0,
+        {'selector': row_selector, 'count': before_count})
+    search.fill('SYN-K42-NO-MATCH-746193')
+    settle(page)
+    after_results = view.inner_text()
+    empty_count = page.locator(row_selector).count()
+    result_change = {'beforeSha256': hashlib.sha256(before_results.encode()).hexdigest(),
+        'afterSha256': hashlib.sha256(after_results.encode()).hexdigest(),
+        'selector': row_selector, 'beforeCount': before_count, 'unmatchedCount': empty_count,
+        'changed': before_results != after_results,
+        'emptyFeedback': '沒有' in after_results or '尚無' in after_results}
+    record['realFiltering'] = result_change
+    report.check(label + ' updates actual rendered results for an unmatched query',
+        before_count > 0 and empty_count == 0 and result_change['changed']
+        and result_change['emptyFeedback'], result_change)
+    reset(page, selector)
+    restored_count = page.locator(row_selector).count()
+    result_change['restoredCount'] = restored_count
+    report.check(label + ' clearing search restores every original result row',
+        before_count > 0 and restored_count == before_count, result_change)
 
     # Ordinary physical key events pause after each letter, exposing the old
     # bug that a completed filter removes keyboard focus after the first key.

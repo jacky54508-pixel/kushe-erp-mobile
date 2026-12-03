@@ -89,6 +89,8 @@ def build_fixture(base):
             row['id'] = 'SYN-K42-DUPLICATE-' + kind
             row['number' if kind == 'billings' else 'sourceNo'] = 'SYN-K42-DUPLICATE-' + tag
             row['note'] = 'DUPLICATE-' + tag
+            row['customerName'] = '重複 ID 拒絕對照客戶 ' + tag
+            row['projectName'] = '重複 ID 拒絕對照案場 ' + tag
             if kind == 'billings':
                 row['receivableId'] = ''
             else:
@@ -205,6 +207,19 @@ def open_document(page, report, device, module, target, term, witness, scenario)
                      detail.get_attribute('data-search-detail-kind') == module and
                      detail.get_attribute('data-search-detail-id') == target)
         report.check(name+' displays selected record witness', witness in detail.inner_text())
+        geometry = detail.locator('.receipt-history-scroll').evaluate_all('''nodes=>nodes.map(scroller=>{
+          const box=scroller.getBoundingClientRect();
+          return {noHorizontalScroll:scroller.scrollWidth<=scroller.clientWidth+1,
+            cells:[...scroller.querySelectorAll('th,td')].map(cell=>{
+              const r=cell.getBoundingClientRect();
+              return {text:cell.textContent,left:r.left,right:r.right,
+                inside:r.left>=box.left-1&&r.right<=box.right+1,
+                uncut:cell.scrollWidth<=cell.clientWidth+1,
+                readable:parseFloat(getComputedStyle(cell).fontSize)>=12};})};})''')
+        report.check(name+' financial values fit the read-only card without horizontal scrolling',
+                     bool(geometry) and all(item['noHorizontalScroll'] and item['cells'] and
+                         all(cell['inside'] and cell['uncut'] and cell['readable'] for cell in item['cells'])
+                         for item in geometry), geometry)
         report.check(name+' has no form, editable field or business action',
                      detail.locator('form,input,select,textarea,[contenteditable=true]').count() == 0 and
                      detail.locator('button:not([data-close-search-document])').count() == 0)
