@@ -1,0 +1,130 @@
+/* K40 quotation list: group the existing display fields into five columns.
+ * Screen-only presentation; the existing mobile cards, editors, accounting
+ * values, status permissions and quotation export views are unchanged.
+ */
+@media screen {
+  #appShell #quotationsApp .quotation-table.quotation-table-k40 {
+    width: 100%;
+    min-width: 920px;
+    table-layout: fixed;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-col-document { width: 24%; }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-col-party { width: 22%; }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-col-money { width: 24%; }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-col-state { width: 13%; }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-col-actions { width: 17%; }
+
+  #appShell #quotationsApp .quotation-table-k40 > thead > tr > th,
+  #appShell #quotationsApp .quotation-table-k40 > tbody > .quotation-list-row > td {
+    padding: 12px;
+    vertical-align: middle;
+  }
+  #appShell #quotationsApp .quotation-table-k40 > thead > tr > th {
+    font-size: var(--k39-font-size-meta, .8125rem);
+    font-weight: 600;
+    line-height: 1.5;
+  }
+  #appShell #quotationsApp .quotation-table-k40 > tbody > .quotation-list-row > td {
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-list-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-document-number {
+    font-size: var(--k39-font-size-body, .875rem);
+    font-weight: 650;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-party-customer {
+    font-weight: 500;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-list-secondary,
+  #appShell #quotationsApp .quotation-table-k40 .quotation-list-money-line {
+    color: var(--k35-muted, #62748a);
+    font-size: var(--k39-font-size-meta, .8125rem);
+    font-weight: 400;
+    line-height: 1.5;
+  }
+  #appShell #quotationsApp .quotation-table-k40 :is(.quotation-document-date,
+    .quotation-document-expiry, .quotation-list-money) {
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-list-money {
+    align-items: stretch;
+    text-align: right;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-list-total {
+    font-size: var(--k39-font-size-primary, 1rem);
+    font-weight: 650;
+    line-height: 1.5;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-list-money-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-state-cell .quote-status {
+    padding: 3px 7px;
+    border-radius: 4px;
+    font-size: var(--k39-font-size-meta, .8125rem);
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  #appShell #quotationsApp .quotation-table-k40 .quotation-state-cell .quotation-pricing-badge {
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--k35-muted, #62748a);
+    font-size: var(--k39-font-size-meta, .8125rem);
+    font-weight: 400;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  /* K39's legacy action selector permits wrapping. This more-specific list
+     selector keeps only View and the shared native-details trigger in a row. */
+  #appShell #quotationsApp .quotation-row-actions.quotation-row-actions-k40 {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  /* The original drawer header is a flex row. A long document number must
+     wrap inside its own column, with space reserved for the original close
+     button. Keep the header's natural height so all lines remain visible. */
+  #appShell #quotationLayer .quotation-drawer > header {
+    flex: 0 0 auto;
+    gap: 12px;
+  }
+  #appShell #quotationLayer .quotation-drawer > header > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #appShell #quotationLayer .quotation-drawer > header :is(small, h2) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+  #appShell #quotationLayer .quotation-drawer > header small {
+    display: block;
+  }
+  #appShell #quotationLayer .quotation-drawer > header > .quotation-close {
+    flex: 0 0 auto;
+    align-self: flex-start;
+  }
+}

@@ -1,0 +1,140 @@
+/* K40 shared compact list controls. Screen presentation only. */
+@media screen {
+  #appShell :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-actions {
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-actions > button,
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu > summary {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    height: auto;
+    min-height: 36px;
+    margin: 0;
+    padding: 7px 11px;
+    border: 1px solid var(--k35-line, #dbe3ec);
+    border-radius: 6px;
+    background: var(--k35-surface, #fff);
+    color: var(--k35-primary, #185d87);
+    font: inherit;
+    font-size: .875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-align: center;
+    box-shadow: none;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu {
+    position: relative;
+    flex: 0 0 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu > summary {
+    list-style: none;
+    border-color: transparent;
+    background: transparent;
+  }
+  #appShell .k40-row-menu > summary::-webkit-details-marker { display: none; }
+  #appShell .k40-row-menu > summary::after {
+    content: '';
+    display: block;
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-actions > button:hover,
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu > summary:hover,
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu[open] > summary {
+    background: var(--k35-primary-soft, #eaf3f8);
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu-panel {
+    position: absolute;
+    inset: calc(100% + 6px) 0 auto auto;
+    z-index: 220;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    width: max-content;
+    min-width: 160px;
+    max-width: min(320px, calc(100vw - 16px));
+    margin: 0;
+    padding: 5px;
+    border: 1px solid var(--k35-line, #dbe3ec);
+    border-radius: 8px;
+    background: var(--k35-surface, #fff);
+    color: var(--k35-ink, #17324d);
+    box-shadow: 0 6px 22px rgb(16 40 63 / 14%);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #appShell .k40-row-menu:not([open]) > .k40-row-menu-panel { display: none; }
+  /* Fixed fallback stays in its original sticky cell. Lift only the open cell
+     above the table's layers (2–5), retaining its sticky position and offsets. */
+  #appShell :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) td[data-k40-menu-cell] {
+    z-index: 6 !important;
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu-panel[data-k40-floating] {
+    position: fixed;
+    inset: auto;
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu-panel > button,
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu-panel > a {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 36px;
+    margin: 0;
+    padding: 8px 11px;
+    border: 0;
+    border-radius: 4px;
+    background: var(--k35-surface, #fff);
+    color: var(--k35-ink, #17324d);
+    font-size: .875rem;
+    font-weight: 500;
+    line-height: 1.45;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    text-decoration: none;
+    box-shadow: none;
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu-panel > :is(button, a):hover {
+    background: var(--k35-primary-soft, #eaf3f8);
+  }
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu-panel > :is(.danger, .is-danger, [data-k40-destructive]) {
+    color: var(--k35-danger, #b42318);
+  }
+}
+
+@media screen and (max-width: 820px), screen and (pointer: coarse) {
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-actions > button,
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu > summary,
+  #appShell .app-view.commissions-view :is(#quotationsApp, #billingsApp, #commissionsApp, #materialsApp, #employeesApp) .k40-row-menu-panel > :is(button, a) {
+    min-height: 44px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}
