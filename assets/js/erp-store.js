@@ -7211,16 +7211,74 @@
     persist(`${existing?'修改':'新增'}材料廠商 ${row.name}`,{vendorId:row.id});
     return row;
   }
+  // Material quantities keep the existing Number/JSON format. Decimal arithmetic
+  // is local to new inventory operations; loaded history is never rounded.
+  function inventoryQuantityError(precision=false) {
+    return Object.assign(new Error(precision?'材料數量超出可完整保存的精度，請調整數量後再試':'請輸入有效的材料數量'),{code:precision?'INVENTORY_QUANTITY_PRECISION':'INVALID_INVENTORY_QUANTITY'});
+  }
+  function inventoryDecimalParts(value) {
+    const match=String(value).trim().match(/^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i);
+    if(!match)throw inventoryQuantityError();
+    const fraction=match[3]??match[4]??'';
+    let digits=((match[2]||'0')+fraction).replace(/^0+/,''),exponent=Number(match[5]||0)-fraction.length;
+    if(!digits)return {digits:'0',exponent:0};
+    const trailing=digits.match(/0+$/)?.[0].length||0;
+    if(trailing){digits=digits.slice(0,-trailing);exponent+=trailing;}
+    if(!Number.isSafeInteger(exponent))throw inventoryQuantityError(true);
+    return {digits:(match[1]==='-'?'-':'')+digits,exponent};
+  }
+  function sameInventoryDecimal(left,right) {
+    return left.digits===right.digits&&left.exponent===right.exponent;
+  }
+  function inventoryQuantityInput(value) {
+    if(!['string','number'].includes(typeof value)||typeof value==='string'&&!value.trim())throw inventoryQuantityError();
+    const number=Number(value);
+    if(!Number.isFinite(number))throw inventoryQuantityError();
+    if(!sameInventoryDecimal(inventoryDecimalParts(value),inventoryDecimalParts(number)))throw inventoryQuantityError(true);
+    return number===0?0:number;
+  }
+  function inventoryQuantityTotal(values,requireExact=true) {
+    if(!values.length)return 0;
+    const parts=values.map((value)=>{
+      if(typeof value!=='number'||!Number.isFinite(value))throw inventoryQuantityError();
+      return inventoryDecimalParts(value);
+    }),exponent=parts.reduce((least,part)=>Math.min(least,part.exponent),Infinity);
+    const coefficient=parts.reduce((sum,part)=>sum+BigInt(part.digits)*10n**BigInt(part.exponent-exponent),0n);
+    const exact=inventoryDecimalParts(coefficient.toString()+'e'+exponent),number=Number(exact.digits+'e'+exact.exponent);
+    if(!Number.isFinite(number)||requireExact&&!sameInventoryDecimal(exact,inventoryDecimalParts(number)))throw inventoryQuantityError(true);
+    return number===0?0:number;
+  }
+  function materialUsageInventoryPlan(material,quantity,existing=null) {
+    const oldMaterial=existing?state.materials.find((row)=>String(row.id)===String(existing.material||'')):null,existingWasDeducted=Boolean(existing?.inventoryDeductedAt);
+    // Editing continues to restore quantity; deletion retains its distinct
+    // inventoryQuantity fallback below. Do not reinterpret historical records.
+    const oldQuantity=existingWasDeducted?Math.max(0,num(existing.quantity)):0;
+    const oldAvailable=oldMaterial?inventoryQuantityTotal([Math.max(0,num(oldMaterial.stock)),oldQuantity]):0;
+    const sameMaterial=existingWasDeducted&&oldMaterial&&String(oldMaterial.id)===String(material.id);
+    const newAvailable=sameMaterial?oldAvailable:Math.max(0,num(material.stock)),insufficient=newAvailable<quantity;
+    const afterStock=insufficient?null:inventoryQuantityTotal([newAvailable,-quantity]);
+    return {oldMaterial,existingWasDeducted,oldAvailable,newAvailable,afterStock,insufficient};
+  }
+  function materialUsageInventoryPreview(materialId,rawQuantity,usageId='') {
+    const material=state.materials.find((row)=>String(row.id)===String(materialId||''));
+    if(!material)return {found:false,initialized:false,available:0,afterStock:null,insufficient:false};
+    const hasQuantity=rawQuantity!==undefined&&rawQuantity!==null&&String(rawQuantity).trim()!=='',quantity=hasQuantity?inventoryQuantityInput(rawQuantity):0;
+    if(hasQuantity&&quantity<=0)throw new Error('數量必須大於 0');
+    const existing=usageId?state.materialUsages.find((row)=>String(row.id)===String(usageId)):null,plan=materialUsageInventoryPlan(material,quantity,existing);
+    return {found:true,initialized:Boolean(material.inventoryInitializedAt),available:plan.newAvailable,afterStock:plan.afterStock,insufficient:plan.insufficient};
+  }
   function materialInventorySummary(materialId) {
     const id=String(materialId||''),material=state.materials.find((row)=>String(row.id)===id);
     if(!material)return {materialId:id,openingStock:0,received:0,stock:0,initialized:false,receipts:[]};
     const receipts=(state.inventoryReceipts||[]).filter((row)=>String(row.material||row.materialId||'')===id).sort((a,b)=>String(b.date||b.createdAt||'').localeCompare(String(a.date||a.createdAt||'')));
-    const openingStock=Math.max(0,num(material.openingStock??(material.inventoryInitializedAt?0:material.stock))),received=receipts.reduce((sum,row)=>sum+Math.max(0,num(row.quantity)),0),stock=Math.max(0,num(material.stock));
+    // This aggregate is read-only. Individual saved receipt quantities remain
+    // unchanged, including legacy values that exceed aggregate Number precision.
+    const openingStock=Math.max(0,num(material.openingStock??(material.inventoryInitializedAt?0:material.stock))),received=inventoryQuantityTotal(receipts.map((row)=>Math.max(0,num(row.quantity))),false),stock=Math.max(0,num(material.stock));
     return {materialId:id,openingStock,received,stock,initialized:Boolean(material.inventoryInitializedAt),receipts};
   }
   async function setMaterialOpeningStock(materialId, quantity) {
     requireStoreTransactionDraft();
-    const material=state.materials.find((row)=>String(row.id)===String(materialId||'')),value=Number(quantity);
+    const material=state.materials.find((row)=>String(row.id)===String(materialId||'')),value=inventoryQuantityInput(quantity);
     if(!material)throw new Error('找不到材料');
     if(material.inventoryInitializedAt||(state.inventoryReceipts||[]).some((row)=>String(row.material||row.materialId||'')===String(material.id)))throw new Error('此材料已建立庫存基準或已有入庫紀錄，期初庫存不可再次覆寫');
     if(!Number.isFinite(value)||value<0)throw new Error('期初庫存必須是 0 以上的有效數量');
@@ -7268,7 +7326,7 @@
   }
   async function addInventoryReceipt(values) {
     requireStoreTransactionDraft();
-    const material=state.materials.find((row)=>String(row.id)===String(values.material||values.materialId||'')),quantity=Number(values.quantity),requestKey=clean(values.idempotencyKey);
+    const material=state.materials.find((row)=>String(row.id)===String(values.material||values.materialId||'')),quantity=inventoryQuantityInput(values.quantity),requestKey=clean(values.idempotencyKey);
     if(!material)throw new Error('請選擇有效材料');
     if(!material.inventoryInitializedAt)throw new Error('請先設定此材料的期初庫存，再新增入庫');
     if(!Number.isFinite(quantity)||quantity<=0)throw new Error('入庫數量必須大於 0');
@@ -7282,7 +7340,7 @@
       if(replays.length!==1||receipt.requestFingerprint!==requestFingerprint||!payable||payable.sourceType!=='inventory-receipt'||payable.sourceId!==receipt.id||num(payable.amount)!==num(receipt.amount))throw new Error('入庫重送內容或應付關聯不同，請重新核對');
       return receipt;
     }
-    const beforeStock=Math.max(0,num(material.stock)),afterStock=beforeStock+quantity;
+    const beforeStock=Math.max(0,num(material.stock)),afterStock=inventoryQuantityTotal([beforeStock,quantity]);
     if(!Number.isFinite(afterStock)||afterStock>Number.MAX_SAFE_INTEGER)throw new Error('入庫後庫存超出有效範圍');
     const receipt={id:uid(),date,material:material.id,materialId:material.id,materialName:material.name||'',vendor:vendor.id,vendorName:vendor.name||'',unit:material.unit||'',model:material.model||'',quantity,beforeStock,afterStock,note,idempotencyKey:requestKey,requestFingerprint,createdAt:now,updatedAt:now};
     const payable=createInventoryReceiptPayable(receipt,price,vendor,now);
@@ -7301,7 +7359,7 @@
     if(!id){
       mode=clean(values.inventoryMode);
       const openingRaw=values.openingStock;
-      opening=openingRaw===undefined||openingRaw===null||String(openingRaw).trim()===''?0:Number(openingRaw);
+      opening=openingRaw===undefined||openingRaw===null||String(openingRaw).trim()===''?0:inventoryQuantityInput(openingRaw);
       if(!Number.isFinite(opening)||opening<0||opening>Number.MAX_SAFE_INTEGER)throw new Error('期初庫存必須是有效的非負數量');
       // Old cached forms must not silently treat a new purchase as opening stock.
       if(!mode&&opening>0)throw new Error('請重新整理材料頁，選擇「新購進貨」或「原有期初庫存」後再儲存');
@@ -7309,7 +7367,7 @@
       if(!['purchase','opening'].includes(mode))throw new Error('請選擇材料建立方式');
       requestKey=clean(values.idempotencyKey);
       if(mode==='purchase'){
-        quantity=Number(values.purchaseQuantity);date=clean(values.purchaseDate);
+        quantity=inventoryQuantityInput(values.purchaseQuantity);date=clean(values.purchaseDate);
         if(opening!==0)throw new Error('新購進貨不可同時填入期初庫存');
         if(!Number.isFinite(quantity)||quantity<=0||quantity>Number.MAX_SAFE_INTEGER)throw new Error('進貨數量必須大於 0 且在有效範圍內');
         inventoryPurchasePrice(quantity,values.unitPrice);
@@ -7356,7 +7414,7 @@
   async function saveMaterialUsage(values, id = '') {
     requireStoreTransactionDraft();
     const existing=state.materialUsages.find((row)=>row.id===id),project=state.projects.find((row)=>row.id===values.project),material=state.materials.find((row)=>row.id===values.material),vendor=state.vendors.find((row)=>row.id===(values.vendor||material?.vendor));
-    const employeeId=String(values.employee||existing?.employee||''),employee=state.employees.find((row)=>String(row.id)===employeeId),quantity=num(values.quantity),unitPrice=num(values.unitPrice);
+    const employeeId=String(values.employee||existing?.employee||''),employee=state.employees.find((row)=>String(row.id)===employeeId),quantity=inventoryQuantityInput(values.quantity),unitPrice=num(values.unitPrice);
     if(!project)throw new Error('找不到案場'); if(!material)throw new Error('請選擇既有材料'); if(!vendor)throw new Error('請選擇材料廠商'); if(!existing&&!employee)throw new Error('請選擇補料員工'); if(existing?.employee&&!employee)throw new Error('原補料員工不存在，請重新選擇員工'); if(quantity<=0)throw new Error('數量必須大於 0'); if(unitPrice<0)throw new Error('單價不可小於 0');
     const now=new Date().toISOString(),oldPayable=existing?payableForUsage(existing):null;
     if(existing?.payableId&&!oldPayable)throw new Error('此歷史材料的應付關聯不完整，已停止修改');
@@ -7372,13 +7430,12 @@
     }
     if(existing)requirePayableSourceChange(oldPayable,'此材料來源','修改',sourceBlockers);
     if(!material.inventoryInitializedAt)throw new Error('此材料尚未建立期初庫存，禁止新增材料使用');
-    const oldMaterial=existing?state.materials.find((row)=>String(row.id)===String(existing.material||'')):null,existingWasDeducted=Boolean(existing?.inventoryDeductedAt);
-    const oldQuantity=existingWasDeducted?Math.max(0,num(existing.quantity)):0,oldAvailable=oldMaterial?Math.max(0,num(oldMaterial.stock))+oldQuantity:0,newAvailable=Math.max(0,num(material.stock))+(existingWasDeducted&&oldMaterial&&String(oldMaterial.id)===String(material.id)?oldQuantity:0);
-    if(newAvailable<quantity)throw new Error(`庫存不足，禁止送出。目前可用 ${newAvailable} ${material.unit||''}，本次需要 ${quantity} ${material.unit||''}`);
+    const {oldMaterial,existingWasDeducted,oldAvailable,newAvailable,afterStock,insufficient}=materialUsageInventoryPlan(material,quantity,existing);
+    if(insufficient)throw new Error(`庫存不足，禁止送出。目前可用 ${newAvailable} ${material.unit||''}，本次需要 ${quantity} ${material.unit||''}`);
     if(existingWasDeducted&&oldMaterial){
       oldMaterial.stock=oldAvailable;oldMaterial.inventoryUpdatedAt=now;oldMaterial.updatedAt=now;
     }
-    material.stock=Math.max(0,num(material.stock))-quantity;material.inventoryUpdatedAt=now;material.updatedAt=now;
+    material.stock=afterStock;material.inventoryUpdatedAt=now;material.updatedAt=now;
     const row=existing||{id:uid(),createdAt:now,status:'已領料'};
     if(existing&&oldPayable){oldPayable.usageIds=(oldPayable.usageIds||[]).filter((usageId)=>String(usageId)!==String(existing.id));}
     Object.assign(row,{date:values.date||businessDate(new Date(now)),employee:employee?.id||row.employee||'',employeeName:employee?.name||row.employeeName||'',project:project.id,projectName:project.name,material:material.id,materialName:material.name||'',vendor:vendor.id,vendorName:vendor.name||'',quantity,unitPrice,amount:Math.round(quantity*unitPrice),unit:material.unit||'',model:material.model||'',note:clean(values.note),updatedAt:now,payableId:'',inventoryDeductedAt:now,inventoryQuantity:quantity,inventoryMaterialId:material.id});
@@ -7403,7 +7460,7 @@
     const payable=payableForUsage(row);requirePayableSourceChange(payable,'此材料來源','刪除');
     const material=state.materials.find((item)=>String(item.id)===String(row.material||row.inventoryMaterialId||''));
     if(row.inventoryDeductedAt&&material){
-      material.stock=Math.max(0,num(material.stock))+Math.max(0,num(row.inventoryQuantity??row.quantity));material.inventoryUpdatedAt=new Date().toISOString();material.updatedAt=material.inventoryUpdatedAt;
+      material.stock=inventoryQuantityTotal([Math.max(0,num(material.stock)),Math.max(0,num(row.inventoryQuantity??row.quantity))]);material.inventoryUpdatedAt=new Date().toISOString();material.updatedAt=material.inventoryUpdatedAt;
     }
     state.materialUsages=state.materialUsages.filter((item)=>item.id!==id);
     if(payable){payable.usageIds=(payable.usageIds||[]).filter((usageId)=>String(usageId)!==String(id));syncMaterialPayable(payable)}
@@ -8928,6 +8985,7 @@
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;
+  rawStore.materialUsageInventoryPreview=materialUsageInventoryPreview;
   const publicStore={
     getState:()=>publishedState,
     storeTransactionDiagnostic,
