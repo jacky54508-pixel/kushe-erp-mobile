@@ -1,0 +1,122 @@
+name: K42 search and document navigation candidate
+
+on:
+  push:
+    branches: [codex/k42-search-navigation-20261203]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify presentation and navigation boundaries against accepted K41
+        run: |
+          git diff --check 3459e4bb97138743f6b35935d4c9fba8c0040f7a HEAD
+          python .k42-tests/source_guard.py --output "$RUNNER_TEMP/k42-source.json"
+          for file in app billing invoices materials payables projects quotations search-input; do node --check "assets/js/$file.js"; done
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          for path in sorted(Path('.k42-tests').glob('*.py')):
+              ast.parse(path.read_text(), filename=str(path))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k42-source
+          path: ${{ runner.temp }}/k42-source.json
+          if-no-files-found: error
+          retention-days: 14
+
+  focused-browser:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [search, navigation, quotation]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated browser and Chinese fonts
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Prepare the exact accepted K41 source
+        run: git worktree add --detach "$RUNNER_TEMP/k42-baseline" 3459e4bb97138743f6b35935d4c9fba8c0040f7a
+      - name: Reproduce original defects and verify the candidate
+        env:
+          K42_GROUP: ${{ matrix.group }}
+        run: |
+          case "$K42_GROUP" in
+            search) K42_TEST_FILE=.k42-tests/search_ui.py ;;
+            navigation) K42_TEST_FILE=.k42-tests/navigation_invoices_ui.py ;;
+            quotation) K42_TEST_FILE=.k42-tests/quotation_editor_ui.py ;;
+            *) exit 2 ;;
+          esac
+          python "$K42_TEST_FILE" --source "$RUNNER_TEMP/k42-baseline" --mode baseline --output "$RUNNER_TEMP/k42-$K42_GROUP/baseline"
+          python .k42-tests/verify_reports.py --mode baseline --result "$RUNNER_TEMP/k42-$K42_GROUP/baseline/RESULT.json" --expected-head 3459e4bb97138743f6b35935d4c9fba8c0040f7a
+          if [ "$K42_GROUP" = quotation ]; then
+            python "$K42_TEST_FILE" --mode candidate --baseline-result "$RUNNER_TEMP/k42-$K42_GROUP/baseline/RESULT.json" --output "$RUNNER_TEMP/k42-$K42_GROUP/candidate"
+          else
+            python "$K42_TEST_FILE" --mode candidate --output "$RUNNER_TEMP/k42-$K42_GROUP/candidate"
+          fi
+          python .k42-tests/verify_reports.py --mode candidate --result "$RUNNER_TEMP/k42-$K42_GROUP/candidate/RESULT.json" --expected-head "$GITHUB_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k42-${{ matrix.group }}
+          path: ${{ runner.temp }}/k42-${{ matrix.group }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  released-regressions:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated browser and Chinese fonts
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Preserve original whole-interface navigation and cancellation checks
+        run: python .p41-k35-tests/interface_acceptance.py --output "$RUNNER_TEMP/k42-released/interface"
+      - name: Preserve original receivable financial and retention checks
+        run: python .p41-k34-tests/acceptance.py --output "$RUNNER_TEMP/k42-released/receivables"
+      - name: Preserve accepted K41 real material forms
+        run: python .material-precision-tests/ui_precision.py --output "$RUNNER_TEMP/k42-released/material-precision"
+      - name: Preserve original P35 and P36 permission assertions
+        run: python .k38-tests/legacy_permission_acceptance.py --output "$RUNNER_TEMP/k42-released/permission"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k42-released-regressions
+          path: ${{ runner.temp }}/k42-released/
+          if-no-files-found: error
+          retention-days: 14

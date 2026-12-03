@@ -7,7 +7,15 @@
   }
 
   function bindImeSafeSearch(input,commit,refresh,delay=160){
-    if(!input)return;let composing=false,timer=0;
+    if(!input)return;
+    if(window.KusheSearchInput?.bind){
+      const host=input.closest('#billingsApp,#receivablesApp');
+      const position=host?Array.from(host.querySelectorAll('input[type="search"]')).indexOf(input):-1;
+      return window.KusheSearchInput.bind(input,commit,refresh,{delay,
+        active:()=>host?.id==='billingsApp'?billingActive:receivableActive,
+        resolve:()=>input.id?document.getElementById(input.id):host?.querySelectorAll('input[type="search"]')[position]});
+    }
+    let composing=false,timer=0;
     const cancel=()=>{window.clearTimeout(timer);timer=0};
     const run=()=>{cancel();timer=window.setTimeout(()=>{timer=0;refresh()},delay)};
     input.addEventListener('compositionstart',()=>{composing=true;cancel()});
@@ -260,9 +268,9 @@
     window.KusheHistoricalBilling?.mount(overlay,sourceRow,documentInfo,()=>{closeOverlay();renderBillingList();openBillingDetail(id)});
 
   }
-  async function activateBilling(){billingActive=true;draftActive=false;if(!ready){await store.load();ready=true}renderBillingList()}
+  async function activateBilling(options={}){billingActive=true;draftActive=false;if(!ready){await store.load();ready=true}if(!billingActive)return;renderBillingList();if(options.searchTargetId)openSearchDocument('billings',options.searchTargetId,options)}
   async function activateDraft(){draftActive=true;billingActive=false;if(!ready){await store.load();ready=true}if(!draft){window.KushePhase1.toast('請先從待請款施工選擇案場');window.KushePhase1.navigate('unbilled-work');return}renderDraft()}
-  function deactivateBilling(){billingActive=false;clearBillingSelection(false)}function deactivateDraft(){draftActive=false}
+  function deactivateBilling(){if(document.querySelector('.k42-search-detail-overlay[data-search-detail-kind="billings"]'))closeSearchDocument?.(false);billingActive=false;window.KusheSearchInput?.cancelWithin($('#billingsApp'));clearBillingSelection(false)}function deactivateDraft(){draftActive=false}
 
   let receivableActive=false,pendingReceivableId='';const receivableFilters={view:'outstanding',month:'',receiptMonth:'',customer:'',project:'',status:'',overdue:'',invoice:'',query:''},openReceiptHistories=new Set();
   function receivableRows(){const state=store.getState(),q=receivableFilters.query.toLocaleLowerCase('zh-Hant');return state.receivables.filter((row)=>{const status=store.num(row.received)>=store.num(row.amount)&&store.num(row.amount)>0?'已收':store.num(row.received)>0?'部分收款':'未收';return(!receivableFilters.month||monthOf(row.date)===receivableFilters.month)&&(!receivableFilters.status||status===receivableFilters.status)&&(!q||`${row.sourceNo||''} ${row.customerName||''} ${row.projectName||''} ${row.invoiceNo||''}`.toLocaleLowerCase('zh-Hant').includes(q))}).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))}
@@ -985,7 +993,39 @@
     }
     return result;
   };
-  async function activateReceivables(){receivableActive=true;if(!ready){await store.load();ready=true}renderReceivables()}function deactivateReceivables(){closeReceivableMore();receivableActive=false}
+  let closeSearchDocument=null;
+  function openSearchDocument(kind,id,options={}){
+    const identity=()=>{const gate=window.KusheAuthGate,user=gate?.user?.(),context=gate?.companyContext?.();return user?.id&&String(context?.userId||'')===String(user.id)&&context?.companyId&&context?.status==='active'&&context?.shadowVerified===true?JSON.stringify([user.id,context.userId,context.companyId,context.role,context.status]):''},binding=identity();
+    const allowed=()=>Boolean(binding)&&identity()===binding&&window.KusheAuthGate?.canView?.(kind)&&!(document.querySelector('#appShell')?.hidden)&&(kind==='billings'?billingActive:receivableActive);
+    if(!allowed())return;
+    const state=store.getState(),matches=(state[kind]||[]).filter(row=>String(row.id)===String(id));
+    if(matches.length!==1){window.KushePhase1.toast('找不到唯一對應單據，請重新搜尋');options.onSearchClose?.();return}
+    closeSearchDocument?.(false);
+    const source=matches[0],isBilling=kind==='billings',row=isBilling?buildBillingPresentation(source,state):receivableView(source,state),label=isBilling?'請款單':'應收帳款',number=isBilling?row.number||row.sourceNo:row.sourceNo||row.invoiceNo;
+    let content='';
+    if(isBilling){
+      const values=[['調整後請款金額',row.grossAmount],['本期應收',row.receivableAmount],['本期已沖銷',row.receipt.received],['本期未收',row.receipt.unreceived],['保留款待收',row.retentionOutstanding]];
+      content='<h3>帳務摘要</h3><div class="receipt-history-scroll"><table class="receipt-detail-table receivable-detail-summary"><tbody>'+values.map(([name,value])=>'<tr><th scope="row">'+esc(name)+'</th><td class="num">'+detailMoney(value)+'</td></tr>').join('')+'</tbody></table></div><h3>請款明細</h3><div class="commission-table-wrap billing-desktop-detail"><table class="commission-table"><thead><tr><th>戶別</th><th>施工項目</th><th>單位</th><th class="num">數量</th><th class="num">小計</th></tr></thead><tbody>'+row.lines.map(line=>'<tr><td>'+esc(line.house||'—')+'</td><td>'+esc(line.item||'—')+'</td><td>'+esc(line.unit||'—')+'</td><td class="num">'+esc(line.qty??'—')+'</td><td class="num">'+detailMoney(line.subtotal)+'</td></tr>').join('')+'</tbody></table></div>'+renderMobileBillingDetail(row);
+      if(row.financial?.valid===false)content='<p role="alert">帳款資料待核對，金額以核對結果為準。</p>'+content;
+    }else{
+      const {history,payments,retentions}=receivableHistoryPresentation(state,source.id);
+      content=receivableDetailSummary(source,row,row.billing,history,row.retention>0||retentions.length>0);
+      if(payments.length)content+='<h3>本期收款紀錄</h3><div class="receipt-history-scroll"><table class="receipt-detail-table"><thead><tr><th>日期</th><th class="num">實際匯款</th><th class="num">本次沖銷</th></tr></thead><tbody>'+payments.map(payment=>'<tr><td>'+esc(payment.values[0])+'</td><td class="num">'+esc(payment.values[1])+'</td><td class="num">'+esc(payment.values[3])+'</td></tr>').join('')+'</tbody></table></div>';
+    }
+    const overlay=document.createElement('div');overlay.className='erp-detail-overlay k42-search-detail-overlay';overlay.dataset.searchDetailKind=kind;overlay.dataset.searchDetailId=String(id);
+    overlay.innerHTML='<section class="erp-detail-card" role="dialog" aria-modal="true" aria-labelledby="searchDocumentTitle"><header><div><span>'+label+' · 唯讀明細</span><h2 id="searchDocumentTitle">'+esc(number||'未編號')+'</h2><p>'+esc(row.customerName||'—')+'｜'+esc(row.projectName||'—')+'</p></div><button type="button" data-close-search-document aria-label="關閉並返回搜尋結果">×</button></header><div class="erp-detail-body"><div class="billing-detail-meta"><span>日期<b>'+esc(source.date||'—')+'</b></span><span>發票號碼<b>'+esc(source.invoiceNo||'—')+'</b></span></div>'+content+(source.note?'<h3>備註</h3><p>'+esc(source.note)+'</p>':'')+'</div><footer><button type="button" class="commission-secondary" data-close-search-document>返回搜尋結果</button></footer></section>';
+    const shell=document.querySelector('#appShell'),wasInert=shell?.inert;
+    if(shell)shell.inert=true;document.body.appendChild(overlay);
+    let closed=false;
+    const observer=new MutationObserver(()=>{if(!overlay.isConnected||!allowed())close(false)}),close=(restore=true)=>{if(closed)return;closed=true;observer.disconnect();window.removeEventListener('kushe:data-updated',invalidate);overlay.remove();if(shell)shell.inert=wasInert;if(closeSearchDocument===close)closeSearchDocument=null;if(restore)options.onSearchClose?.()},invalidate=()=>close(false);
+    closeSearchDocument=close;
+    if(shell)observer.observe(shell,{attributes:true,attributeFilter:['hidden']});observer.observe(document.body,{attributes:true,attributeFilter:['data-route'],childList:true});window.addEventListener('kushe:data-updated',invalidate);
+    $$('[data-close-search-document]',overlay).forEach(button=>button.onclick=()=>close());
+    overlay.onclick=event=>{if(event.target===overlay)close()};
+    overlay.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}else if(event.key==='Tab'){const buttons=$$('[data-close-search-document]',overlay),first=buttons[0],last=buttons.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}}};
+    $('[data-close-search-document]',overlay).focus({preventScroll:true});
+  }
+  async function activateReceivables(options={}){receivableActive=true;if(!ready){await store.load();ready=true}if(!receivableActive)return;renderReceivables();if(options.searchTargetId)openSearchDocument('receivables',options.searchTargetId,options)}function deactivateReceivables(){if(document.querySelector('.k42-search-detail-overlay[data-search-detail-kind="receivables"]'))closeSearchDocument?.(false);closeReceivableMore();receivableActive=false;window.KusheSearchInput?.cancelWithin($('#receivablesApp'))}
   window.addEventListener('kushe:data-updated',()=>{if(billingActive)renderBillingList();if(receivableActive)renderReceivables()});
   window.addEventListener('kushe:billing-groups-ready',()=>{if(document.querySelector('.erp-detail-overlay'))return;if(billingActive)renderBillingList();if(receivableActive)renderReceivables()});
   window.KusheBilling={activate:activateBilling,deactivate:deactivateBilling,activateDraft,deactivateDraft,startDraft,render:renderBillingList,openDetail:openBillingDetail};
