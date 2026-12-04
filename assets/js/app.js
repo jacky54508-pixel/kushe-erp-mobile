@@ -803,6 +803,13 @@
     const select=$('#dashboardMonth'); const data=window.KuSheERPStore?.getState?.()||window.KuSheLegacyData?.getState?.()||{}; const current=businessMonth(); const keys=dateKeys(data); const latest=[current,...keys].sort().at(-1); const cursor=new Date(`${latest}-01T00:00:00`); const options=[];
     for(let i=0;i<24;i+=1){const d=new Date(cursor.getFullYear(),cursor.getMonth()-i,1);const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;options.push(`<option value="${key}" ${key===current?'selected':''}>${d.getFullYear()}年${d.getMonth()+1}月</option>`)}
     select.innerHTML=options.join(''); if(!options.some((html)=>html.includes(`value="${current}"`)))select.value=latest;
+    select.setAttribute('aria-label','首頁統計月份');
+    select.setAttribute('title','只影響首頁月度統計與趨勢；其他頁面請使用各頁的月份篩選。');
+    select.setAttribute('aria-describedby','dashboardPeriodHint');
+    const period=$('#periodMode');
+    period.setAttribute('aria-label','首頁營業額趨勢單位');
+    period.setAttribute('title','只切換營業額趨勢圖的月、季、年；首頁金額仍依所選月份顯示。');
+    Array.from(period.options).forEach(option=>{option.textContent=({month:'月趨勢',quarter:'季趨勢',year:'年趨勢'})[option.value]||option.textContent});
     select.addEventListener('change',()=>window.KusheDashboard.refresh());
     $('#periodMode').addEventListener('change',(event)=>{const range=event.target.value==='year'?'3':event.target.value==='quarter'?'4':'12';$(`#trendRange [data-range="${range}"]`)?.click()});
   }
@@ -841,7 +848,10 @@
   function escapeText(value){return String(value??'').replace(/[&<>"']/g,(char)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))}
   function setupHeader() {
     const now=new Date(); const hour=now.getHours(); $('#welcomeTitle').innerHTML=`${hour<11?'早安':hour<18?'午安':'晚安'}！<span>👋</span>`;
-    $('#todayLabel').textContent=new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'}).format(now);
+    $('#todayLabel').textContent='首頁統計月份';
+    $('#todayLabel').title='今天：'+new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'}).format(now);
+    const periodHint=$('#welcomeTitle').parentElement.querySelector('p');
+    if(periodHint){periodHint.id='dashboardPeriodHint';periodHint.textContent='首頁月份只套用首頁；各頁請使用自己的篩選。'}
     $('#sidebarToggle').addEventListener('click',()=>{ui.collapsed=!ui.collapsed;saveUi();setShell();hideNavTooltip();setTimeout(()=>window.dispatchEvent(new Event('resize')),220)});
     $('#mobileMenuButton').addEventListener('click',()=>{ui.mobileOpen=!ui.mobileOpen;setShell()});
     $('#mobileNavBackdrop').addEventListener('click',()=>{ui.mobileOpen=false;setShell()});
