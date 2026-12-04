@@ -212,9 +212,17 @@
   function closeControl(record) {
     return Array.from(record.dialog.querySelectorAll(closeSelector)).find(node => usable(node));
   }
+  function retainFocus(record) {
+    if (active !== record || !usable(record.dialog) || record.dialog.contains(document.activeElement)) return;
+    // A pointer on a non-focusable backdrop blurs the input before click/confirm.
+    // Retain this dialog's last live field; never steal focus from a child dialog.
+    if (foreignDialogAbove(record)) return;
+    if (usable(record.lastFocused) && record.dialog.contains(record.lastFocused)) focus(record.lastFocused);
+    else initialFocus(record);
+  }
   function requestClose(record, event) {
     cancelEvent(event);
-    if (!allowClose(record)) return;
+    if (!allowClose(record)) { retainFocus(record); return; }
     const button = closeControl(record);
     if (!button) return;
     bypassClose = button;
@@ -239,12 +247,37 @@
     const record = records.get(event.target);
     if (record) record.submitted = true;
   }, true);
+  // The quotation editor closes its own unit list on outside scroll/resize.
+  // Capture that exact transition before its listener runs. The next Escape
+  // from the same focused field can then finish the unit interaction safely.
+  function noteUnitViewportChange(event) {
+    if (active?.form.id !== 'quotationForm') return;
+    const input = document.activeElement;
+    if (!input?.matches('input.quote-unit') || input.form !== active.form) return;
+    const menu = active.form.querySelector('#quotationUnitMenu');
+    if (menu && !menu.hidden && !(event.target instanceof Node && menu.contains(event.target))) {
+      active.unitViewportEscape = input;
+    }
+  }
+  window.addEventListener('scroll', noteUnitViewportChange, {capture: true, passive: true});
+  window.addEventListener('resize', noteUnitViewportChange, {capture: true, passive: true});
+  for (const type of ['pointerdown', 'focusout', 'input']) {
+    document.addEventListener(type, () => { if (active?.unitViewportEscape) active.unitViewportEscape = null; }, true);
+  }
   document.addEventListener('keydown', event => {
     // The quick-project child's original Escape handler runs at the layer.
     if (active?.form.id === 'dailyQuickProjectForm' && event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) requestClose(active, event);
   }, true);
   document.addEventListener('keydown', event => {
-    if (!active || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (!active || event.isComposing || event.keyCode === 229) return;
+    const unit = active.unitViewportEscape;
+    if (unit) {
+      active.unitViewportEscape = null;
+      if (event.key === 'Escape' && event.target === unit && document.activeElement === unit) {
+        event.preventDefault(); return;
+      }
+    }
+    if (event.defaultPrevented) return;
     if (event.key === 'Escape') { requestClose(active, event); return; }
     if (event.key !== 'Tab') return;
     const stops = tabStops(active), first = stops[0], last = stops[stops.length - 1];
@@ -257,7 +290,9 @@
     }
   });
   document.addEventListener('focusin', event => {
-    if (!focusing && active && !active.dialog.contains(event.target)) initialFocus(active);
+    if (!active) return;
+    if (active.dialog.contains(event.target)) active.lastFocused = event.target;
+    else if (!focusing) retainFocus(active);
   });
   window.addEventListener('beforeunload', event => {
     if (Array.from(records.values()).some(record => visible(record.form) && dirty(record))) {

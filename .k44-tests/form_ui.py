@@ -380,17 +380,54 @@ def quotation_popup_and_rows(ui, page, report, device, all_storage, replies):
     dump(report.output / (label + '-before.json'), before)
     form, dialog = open_form(page, '#addQuotation', '#quotationForm')
     unit = form.locator('.quote-unit').first
+    # Observe actual user-input event order without replacing or cancelling any
+    # handler. Capture at window before the existing document/input listeners.
+    page.evaluate('''()=>{
+      const entries=[];
+      const record=(kind,event)=>{
+        const form=document.querySelector('#quotationForm'),layer=form?.closest('#quotationLayer');
+        const menu=form?.querySelector('#quotationUnitMenu'),target=event?.target,active=document.activeElement;
+        if(!form&&event)return;
+        const box=form?.querySelector('#addQuoteLine')?.getBoundingClientRect();
+        entries.push({kind,time:performance.now(),target:target?.id||target?.className||target?.nodeName||'',
+          active:active?.id||active?.className||active?.nodeName||'',trusted:event?.isTrusted??null,
+          menuOpen:!!menu&&!menu.hidden,layerOpen:!!layer?.classList.contains('is-open'),
+          formPresent:!!form,scrollTop:target?.scrollTop??null,addLineBox:box?{left:box.left,top:box.top,width:box.width,height:box.height}:null});
+      };
+      const listen=e=>{if(e.type!=='keydown'||e.key==='Escape')record(e.type,e)};
+      const events=['scroll','resize','keydown','click','focusin'];
+      for(const type of events)window.addEventListener(type,listen,{capture:true,passive:true});
+      window.__k44QuoteProbe={entries,mark:kind=>record(kind),stop:()=>{
+        for(const type of events)window.removeEventListener(type,listen,true);
+      }};
+    }''')
+
+    def save_trace(stage):
+        entries = page.evaluate('(stage)=>{__k44QuoteProbe.mark(stage);return __k44QuoteProbe.entries}', stage)
+        dump(report.output / (label + '-event-trace.json'), entries)
+        return entries
+
     unit.click()
     page.locator('#quotationUnitMenu').wait_for(state='visible')
     fields = form.evaluate(FIELDS)
     replies.reset(False)
     unit.press('Escape')
-    settle(page)
+    # closeLayer first slides away, then removes the form after 120ms. A simple
+    # is_visible() during that interval can incorrectly certify a closing form.
+    settle(page, 240)
+    trace = save_trace('after-first-unit-escape')
+    still_open = form.is_visible() and page.locator('#quotationLayer.is-open').count() == 1
     report.check(label + ' first Escape closes only the original unit popup',
-                 form.is_visible() and not page.locator('#quotationUnitMenu').is_visible() and replies.items == [], replies.items)
+                 still_open and not page.locator('#quotationUnitMenu').is_visible() and replies.items == [],
+                 {'dialogs': replies.items, 'events': trace[-12:]})
+    if not still_open:
+        raise RuntimeError(label + ': first unit Escape closed the original parent form')
     report.check(label + ' dismissing unit choices preserves all fields', form.evaluate(FIELDS) == fields)
     # Only append a blank original row; do not blur a new unit or save a preset.
-    form.locator('#addQuoteLine').click()
+    try:
+        form.locator('#addQuoteLine').click()
+    finally:
+        save_trace('after-real-add-line-click')
     report.check(label + ' actual original add-row handler appends a line', form.locator('.quotation-line').count() == 2)
     changed = form.evaluate(FIELDS)
     replies.reset(False)
@@ -398,6 +435,58 @@ def quotation_popup_and_rows(ui, page, report, device, all_storage, replies):
     report.check('U07: ' + label + ' an added blank row is protected as a changed draft',
                  len(replies.items) == 1 and form.is_visible() and form.evaluate(FIELDS) == changed, replies.items)
     force_original_close(page, '#quotationForm', replies)
+
+    if device == 'mobile':
+        # Reproduce the mobile race deterministically: a real browser wheel
+        # scroll closes its original suggestions while the input retains focus.
+        # The next Escape belongs to that unit interaction; only the following
+        # Escape may dismiss the untouched parent drawer.
+        form, dialog = open_form(page, '#addQuotation', '#quotationForm')
+        unit = form.locator('.quote-unit').first
+        unit.scroll_into_view_if_needed()
+        settle(page, 150)
+        unit.click()
+        menu = page.locator('#quotationUnitMenu')
+        menu.wait_for(state='visible')
+        fields = form.evaluate(FIELDS)
+        scroll = unit.evaluate_handle('''input=>{
+          for(let node=input.parentElement;node;node=node.parentElement){
+            if(/^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowY)&&node.scrollHeight>node.clientHeight+3)return node;
+          }
+          return document.scrollingElement;
+        }''')
+        top = scroll.evaluate('e=>e.scrollTop')
+        room = scroll.evaluate('e=>e.scrollHeight-e.clientHeight-e.scrollTop')
+        center = unit.evaluate('e=>{const b=e.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}}')
+        page.mouse.move(center['x'], center['y'])
+        wheel_start = save_trace('before-native-wheel')
+        report.check(label + ' original unit menu is open immediately before the explicit scroll',
+                     wheel_start[-1]['menuOpen'] and wheel_start[-1]['layerOpen'], wheel_start[-1])
+        page.mouse.wheel(0, 120 if room > 8 else -120)
+        page.wait_for_function('([node,top])=>Math.abs(node.scrollTop-top)>1', arg=[scroll, top])
+        menu.wait_for(state='hidden')
+        settle(page, 100)
+        trace = save_trace('after-native-wheel')
+        report.check(label + ' actual mobile scroll dismisses suggestions while focused input stays active',
+                     abs(scroll.evaluate('e=>e.scrollTop') - top) > 1 and
+                     any(e['kind'] == 'scroll' and e['trusted'] for e in trace[len(wheel_start):]) and
+                     unit.evaluate('e=>e===document.activeElement') and form.is_visible(), trace[-12:])
+        replies.reset(False)
+        page.keyboard.press('Escape')
+        settle(page, 240)
+        trace = save_trace('after-auto-dismiss-first-escape')
+        kept = form.is_visible() and page.locator('#quotationLayer.is-open').count() == 1
+        report.check(label + ' first Escape after real scroll auto-dismiss preserves the original parent',
+                     kept and form.evaluate(FIELDS) == fields and not replies.items, trace[-12:])
+        if not kept:
+            raise RuntimeError(label + ': scroll auto-dismiss consumed the parent on the first Escape')
+        page.keyboard.press('Escape')
+        settle(page, 240)
+        trace = save_trace('after-auto-dismiss-second-escape')
+        report.check('U02: ' + label + ' second Escape closes the original pristine parent without confirmation',
+                     not form.is_visible() and not replies.items, trace[-12:])
+        force_original_close(page, '#quotationForm', replies)
+    page.evaluate('()=>__k44QuoteProbe.stop()')
     record_storage(ui, page, report, all_storage, before, label)
 
 
