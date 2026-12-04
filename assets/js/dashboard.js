@@ -327,9 +327,9 @@
 
   function renderKpis(vm) {
     const cards = [
-      ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], ['本月營業額', vm.revenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
-      ['本月已收', vm.collected, 'collected', 'receivables', 'blue', 'arrow-down-to-line'], ['未收帳款', vm.outstandingAR, 'ar', 'receivables', 'orange', 'circle-dollar-sign'],
-      ['應付帳款', vm.outstandingAP, 'ap', 'payables', 'red', 'arrow-up-from-line'], ['本月淨現金流', vm.cash, 'cash', 'banks', 'teal', 'wallet']
+      ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], [`${vm.month} 營業額`, vm.revenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
+      [`${vm.month} 已收本金`, vm.collected, 'collected', 'receivables', 'blue', 'arrow-down-to-line'], ['目前未收帳款', vm.outstandingAR, 'ar', 'receivables', 'orange', 'circle-dollar-sign'],
+      ['目前應付帳款', vm.outstandingAP, 'ap', 'payables', 'red', 'arrow-up-from-line'], [`${vm.month} 淨現金流`, vm.cash, 'cash', 'banks', 'teal', 'wallet']
     ];
     $('#kpiGrid').innerHTML = cards.map(([label, value, key, module, tone, icon]) => `<button class="kpi-card tone-${tone}" type="button" data-module="${module}"><div class="kpi-top"><span class="kpi-icon"><i data-icon="${icon}"></i></span><div><span class="kpi-label">${label}</span><strong class="kpi-value">${money(value)}</strong></div></div><div class="kpi-meta"><span>${key === 'bank' ? '資料狀態' : '較上月'}</span><em class="${vm.deltas[key].className}">${vm.deltas[key].text}</em></div></button>`).join('');
   }
@@ -415,6 +415,12 @@
   }
   function render(vm) {
     activeVm = vm; renderKpis(vm); renderStructure(vm); renderProjects(vm); renderAttention(vm); renderPayroll(vm);
+    // Scope captions describe the existing calculations; no date filter or value changes here.
+    $('#todayLabel').textContent=`首頁月份 ${vm.month}`;
+    const trendLabel=$('#trendCurrent').parentElement.firstChild;
+    if(trendLabel?.nodeType===Node.TEXT_NODE)trendLabel.nodeValue=`${vm.month} 營業額 `;
+    $('#dashboard .structure-panel .panel-header h2').textContent=`${vm.month} 應收結算結構`;
+    $('#dashboard .payroll-panel .panel-header h2').textContent=`${vm.month} 人事成本概況`;
     $('#trendCurrent').textContent = money(vm.revenue); const d = vm.deltas.revenue; $('#trendDelta').textContent = d.text; $('#trendDelta').className = d.className;
     renderChart(); window.KusheIcons?.render(document);
     const count=dashboardScore(vm.data),updatedAt=vm.data?.meta?.updatedAt||'';
