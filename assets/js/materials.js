@@ -19,6 +19,7 @@
     }).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.source.createdAt||'').localeCompare(String(a.source.createdAt||'')));
   }
   function receiptAccountingMarkup(row){
+    if(row.payable?.sourceType==='material-monthly')return '<span class="material-receipt-linked">'+esc(row.payable.settlementMonth)+' 月結 · '+esc(row.payable.payableNo)+'</span>';
     if(row.payable)return '<span class="material-receipt-linked">'+esc(row.payable.payableNo||'已建立應付')+'</span>';
     if(row.preview.allowed)return '<button type="button" class="commission-secondary compact" data-receipt-payable="'+esc(row.id)+'">補登應付</button>';
     return '<span class="material-receipt-review">'+esc(row.preview.reason||'需核對')+'</span>';
@@ -111,6 +112,10 @@
     const modal=overlay(markup);
     $('#materialOpeningForm',modal.node).onsubmit=async(event)=>{event.preventDefault();const button=event.submitter;button.disabled=true;try{await store.setMaterialOpeningStock(material.id,event.target.elements.quantity.value);modal.close();render();window.KushePhase1.toast('期初庫存已建立')}catch(error){button.disabled=false;window.KushePhase1.toast(error.message)}};
   }
+  function settlementField(forNewMaterial=false){
+    return `<label class="wide" ${forNewMaterial?'data-new-material-purchase':''}><span>廠商結帳方式</span><select name="settlementMode"><option value="monthly-tax">月結（整月未稅合計另加 5%）</option><option value="">逐筆應付（依本次未稅金額）</option></select></label>`;
+  }
+  const monthlyReceiptHint='入庫先記未稅金額。月底到「應付帳款」展開廠商，核對全月進貨後加計 5% 並結帳。';
   function openInventoryReceipt(materialId,receiptId=''){
     const data=state(),receipt=receiptId?(data.inventoryReceipts||[]).find((row)=>String(row.id)===String(receiptId)):null,preview=receiptId?store.inventoryReceiptPayablePreview(receiptId):null;
     if(receiptId&&(!receipt||!preview.allowed))return window.KushePhase1.toast(preview?.reason||'找不到入庫紀錄');
@@ -118,8 +123,12 @@
     const summary=store.materialInventorySummary(material.id);
     if(!receipt&&!summary.initialized)return window.KushePhase1.toast('請先設定期初庫存');
     const todayValue=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Taipei'}),suggestedPrice=store.num(material.unitPrice),requestKey=crypto.randomUUID();
-    const markup=`<section class="erp-detail-card project-master-modal materials-master-modal" role="dialog" aria-modal="true"><header><div><span>材料採購</span><h2>${receipt?'補登入庫應付':'新增入庫'}</h2><p>${esc(receipt?.materialName||material.name||'—')}｜${esc(preview?.vendorName||vendorName(material,data))}</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="materialReceiptForm"><div class="erp-detail-body"><p class="material-receipt-note">${receipt?'依原入庫建立應付，庫存不變。舊入庫未保存成交單價，請核對下方參考價格。':'確認後同時增加庫存及建立廠商應付；入庫本身不扣銀行餘額。'}</p><div class="project-form-grid"><label><span>入庫日期</span><input name="date" type="date" value="${esc(receipt?.date||todayValue)}" ${receipt?'readonly':''} required></label><label><span>入庫數量（${esc(material.unit||'單位')}）</span><input name="quantity" type="number" min="0" step="any" value="${receipt?esc(receipt.quantity):''}" ${receipt?'readonly':''} required></label><label><span>進貨單價（未稅）</span><input name="unitPrice" type="number" min="0.01" step="0.01" value="${suggestedPrice>0?suggestedPrice:''}" required></label><label><span>應付金額（未稅）</span><input id="materialReceiptTotal" value="—" readonly></label><label class="wide"><span>備註</span><textarea name="note" rows="3" ${receipt?'readonly':''} placeholder="進貨單號、批次或其他說明">${esc(receipt?.note||'')}</textarea></label></div>${receipt?'<label class="material-receipt-confirm"><input name="confirmed" type="checkbox" required><span>已確認成交單價，且此筆採購尚未記入其他應付</span></label>':''}</div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">${receipt?'確認補登應付':'確認入庫並建立應付'}</button></footer></form></section>`;
+    const markup=`<section class="erp-detail-card project-master-modal materials-master-modal" role="dialog" aria-modal="true"><header><div><span>材料採購</span><h2>${receipt?'補登入庫應付':'新增入庫'}</h2><p>${esc(receipt?.materialName||material.name||'—')}｜${esc(preview?.vendorName||vendorName(material,data))}</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="materialReceiptForm"><div class="erp-detail-body"><p class="material-receipt-note" data-receipt-hint>${receipt?'依原入庫建立應付，庫存不變。舊入庫未保存成交單價，請核對下方參考價格。':'確認後同時增加庫存及建立廠商應付；入庫本身不扣銀行餘額。'}</p><div class="project-form-grid"><label><span>入庫日期</span><input name="date" type="date" value="${esc(receipt?.date||todayValue)}" ${receipt?'readonly':''} required></label><label><span>入庫數量（${esc(material.unit||'單位')}）</span><input name="quantity" type="number" min="0" step="any" value="${receipt?esc(receipt.quantity):''}" ${receipt?'readonly':''} required></label><label><span>進貨單價（未稅）</span><input name="unitPrice" type="number" min="0.01" step="0.01" value="${suggestedPrice>0?suggestedPrice:''}" required></label><label><span>應付金額（未稅）</span><input id="materialReceiptTotal" value="—" readonly></label>${receipt?'':settlementField()}<label class="wide"><span>備註</span><textarea name="note" rows="3" ${receipt?'readonly':''} placeholder="進貨單號、批次或其他說明">${esc(receipt?.note||'')}</textarea></label></div>${receipt?'<label class="material-receipt-confirm"><input name="confirmed" type="checkbox" required><span>已確認成交單價，且此筆採購尚未記入其他應付</span></label>':''}</div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">${receipt?'確認補登應付':'確認入庫並建立應付'}</button></footer></form></section>`;
     const modal=overlay(markup),form=$('#materialReceiptForm',modal.node),syncTotal=()=>{$('#materialReceiptTotal',modal.node).value=money(store.num(form.elements.quantity.value)*store.num(form.elements.unitPrice.value))};
+    if(!receipt){
+      const syncHint=()=>{$('[data-receipt-hint]',form).textContent=form.elements.settlementMode.value==='monthly-tax'?monthlyReceiptHint:'本次進貨會獨立建立一筆未稅應付。'};
+      form.elements.settlementMode.onchange=syncHint;syncHint();
+    }
     form.elements.quantity.oninput=syncTotal;form.elements.unitPrice.oninput=syncTotal;syncTotal();let submitting=false;
     form.onsubmit=async(event)=>{
       event.preventDefault();if(submitting)return;submitting=true;const button=event.submitter||$('button[type="submit"]',form);button.disabled=true;
@@ -127,7 +136,7 @@
         const values=Object.fromEntries(new FormData(form));
         if(receipt)await store.recordInventoryReceiptPayable(receipt.id,{unitPrice:values.unitPrice,confirmed:form.elements.confirmed.checked});
         else await store.addInventoryReceipt({...values,material:material.id,idempotencyKey:requestKey});
-        modal.close();render();window.KushePhase1.toast(receipt?'應付已補登，庫存未變動':'材料已入庫，廠商應付已建立');
+        modal.close();render();window.KushePhase1.toast(receipt?'應付已補登，庫存未變動':values.settlementMode==='monthly-tax'?'材料已入庫，金額已列入廠商月結':'材料已入庫，廠商應付已建立');
       }catch(error){submitting=false;button.disabled=false;window.KushePhase1.toast(error.message)}
     };
   }
@@ -143,23 +152,24 @@
       <label data-new-material-purchase><span>進貨日期</span><input name="purchaseDate" type="date" value="${esc(todayValue)}" required></label>
       <label data-new-material-purchase><span>本次進貨數量</span><input name="purchaseQuantity" type="number" min="0" step="any" required></label>
       <label class="wide" data-new-material-purchase><span>本次應付金額（未稅）</span><input id="newMaterialPurchaseTotal" value="—" readonly></label>
+      ${settlementField(true)}
       <label class="wide" data-new-material-opening hidden style="display:none"><span>原有期初庫存數量</span><input name="openingStock" type="number" min="0" step="any" value="0" disabled></label>`;
     const modal=overlay(`<section class="erp-detail-card project-master-modal materials-master-modal" role="dialog" aria-modal="true"><header><div><span>材料主檔</span><h2>${id?'編輯材料':'新增材料'}</h2><p>${id?'材料價格供案場材料使用自動帶入；單次使用改價不回寫主檔。':'新購材料會同時建立庫存及廠商應付。'}</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="materialMasterForm" autocomplete="off"><div class="erp-detail-body"><div class="project-form-grid"><label><span>材料名稱</span><input name="materialName" id="materialNameInput" list="materialNameSuggestions" value="${esc(row.name||'')}" autocomplete="off" autocapitalize="off" spellcheck="false" required><datalist id="materialNameSuggestions">${nameSuggestions.map((name)=>`<option value="${esc(name)}"></option>`).join('')}</datalist></label><label><span>材料代碼</span><input name="code" value="${esc(row.code||'')}"></label><label class="material-vendor-field"><span>廠商</span><div class="material-vendor-select-row"><select name="vendor" required>${optionRows(vendors,row.vendor,'請選擇既有廠商')}</select><button type="button" class="commission-secondary compact" id="quickAddMaterialVendor">＋ 新增廠商</button></div></label><label><span>單位</span><input name="unit" value="${esc(row.unit||'')}" required></label><label><span id="materialUnitPriceLabel">${id?'單價':'進貨單價（未稅）'}</span><input name="unitPrice" type="number" min="${id?'0':'0.01'}" step="0.01" value="${store.num(row.unitPrice)}" required></label><label><span>規格／型號</span><input name="model" value="${esc(row.model||'')}"></label>${inventoryFields}<label class="wide"><span>備註</span><textarea name="note" rows="3">${esc(row.note||'')}</textarea></label></div>${id?'':'<p id="newMaterialInventoryHint" class="material-receipt-note" role="status"></p>'}</div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">${id?'儲存材料':'儲存並建立應付'}</button></footer></form></section>`);
     const form=$('#materialMasterForm',modal.node),submitButton=$('button[type="submit"]',form);
     if(!id){
       const updateInventoryMode=()=>{
         const purchase=form.elements.inventoryMode.value==='purchase';
-        $$('[data-new-material-purchase]',form).forEach((group)=>{group.hidden=!purchase;group.style.display=purchase?'':'none';$$('input',group).forEach((input)=>{input.disabled=!purchase;if(!input.readOnly)input.required=purchase})});
+        $$('[data-new-material-purchase]',form).forEach((group)=>{group.hidden=!purchase;group.style.display=purchase?'':'none';$$('input,select',group).forEach((input)=>{input.disabled=!purchase;if(input.tagName==='INPUT'&&!input.readOnly)input.required=purchase})});
         const openingGroup=$('[data-new-material-opening]',form);openingGroup.hidden=purchase;openingGroup.style.display=purchase?'none':'';
         form.elements.openingStock.disabled=purchase;form.elements.openingStock.required=!purchase;
         form.elements.unitPrice.min=purchase?'0.01':'0';
         $('#materialUnitPriceLabel',form).textContent=purchase?'進貨單價（未稅）':'材料參考單價';
         const quantity=Number(form.elements.purchaseQuantity.value),price=Number(form.elements.unitPrice.value),amount=Math.round(quantity*price);
         $('#newMaterialPurchaseTotal',form).value=quantity>0&&price>0&&Number.isSafeInteger(amount)&&amount>0?money(amount):'—';
-        $('#newMaterialInventoryHint',form).textContent=purchase?'儲存後同時增加本次進貨庫存並建立廠商應付；不會直接扣銀行餘額。':'只建立原有庫存，不建立應付。若是新買進的材料，請改選「新購進貨」；僅建檔可填 0。';
+        $('#newMaterialInventoryHint',form).textContent=purchase?(form.elements.settlementMode.value==='monthly-tax'?monthlyReceiptHint:'儲存後會增加本次進貨庫存，並建立一筆未稅應付。'):'只建立原有庫存，不建立應付。若是新買進的材料，請改選「新購進貨」；僅建檔可填 0。';
         submitButton.textContent=purchase?'儲存並建立應付':'儲存期初／材料主檔';
       };
-      form.elements.inventoryMode.onchange=updateInventoryMode;form.elements.purchaseQuantity.oninput=updateInventoryMode;form.elements.unitPrice.oninput=updateInventoryMode;updateInventoryMode();
+      form.elements.settlementMode.onchange=updateInventoryMode;form.elements.inventoryMode.onchange=updateInventoryMode;form.elements.purchaseQuantity.oninput=updateInventoryMode;form.elements.unitPrice.oninput=updateInventoryMode;updateInventoryMode();
     }
     $('#quickAddMaterialVendor',modal.node).onclick=()=>openVendorForm('',(saved)=>{
       const select=$('[name="vendor"]',modal.node),vendors=store.materialVendorOptions();
@@ -173,7 +183,7 @@
         const values=Object.fromEntries(new FormData(form));values.name=values.materialName;delete values.materialName;
         if(!id)values.idempotencyKey=requestKey;
         await store.saveMaterial(values,id);modal.close();render();
-        window.KushePhase1.toast(!id&&values.inventoryMode==='purchase'?'材料已新增、庫存及廠商應付已建立':id?'材料主檔已更新':'期初／材料主檔已儲存，未建立應付');
+        window.KushePhase1.toast(!id&&values.inventoryMode==='purchase'?(values.settlementMode==='monthly-tax'?'材料已新增並入庫，金額已列入廠商月結':'材料已新增、庫存及廠商應付已建立'):id?'材料主檔已更新':'期初／材料主檔已儲存，未建立應付');
       }catch(error){submitting=false;submitButton.disabled=false;window.KushePhase1.toast(error.message)}
     };
   }
