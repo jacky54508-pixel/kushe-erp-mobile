@@ -212,6 +212,8 @@ def main():
     parser.add_argument('--browser', type=Path)
     args = parser.parse_args()
     report = Report(args.output.resolve(), args.mode)
+    # The shared K43 report's repository-wide test-change flag does not describe this suite.
+    report.data.pop('originalTestsModified', None)
     report.data.update(schema='k45-settlement-labels-v1', baseCommit=BASE, widths=[1440,390], profiles=list(PROFILES))
     try:
         source = args.source.resolve()
