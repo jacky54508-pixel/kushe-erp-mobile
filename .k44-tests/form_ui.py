@@ -5,6 +5,9 @@ The same runner records the fixed K43 defects and verifies the candidate.
 All profiles are disposable loopback contexts with the immutable K35/K30
 synthetic auth/seed. No production site, real data or external request is used.
 Cancel/discard cases compare every storage layer and the full public Store.
+Before each measured profile, original Store writers create a two-item synthetic
+batch and bill only its first item, so the specialist partial-billing editor has
+an eligible source. These setup commits precede every snapshot and commit counter.
 One explicit synthetic employee save verifies the original save path survives.
 """
 import argparse
@@ -474,26 +477,86 @@ def daily_quantity_child(ui, page, report, device, all_storage, replies):
     record_storage(ui, page, report, all_storage, before, label)
 
 
-def existing_unbilled_editor(ui, page, report, device, all_storage, replies):
+def prepare_unbilled_witness(ui, page, report, device):
+    """Create the real specialist editor's required state before measurement.
+
+    The untouched K35 NEW_WORK is wholly unbilled. The production list only
+    offers its specialist editor for a partially billed batch, so a separate
+    synthetic batch must be prepared through the original Store transaction APIs.
+    """
+    label = device + '-partial-unbilled-fixture'
+    owned = page.evaluate('''()=>location.hostname==='127.0.0.1' &&
+        window.__k28Seeded===true && KuSheERPStore.getState().meta.k35Synthetic===true &&
+        !Object.prototype.hasOwnProperty.call(window,'__k44Commits')''')
+    report.check(label + ' is prepared only in the fresh synthetic profile before measurement', owned)
+    if not owned:
+        raise RuntimeError('Partial-billing fixture is outside the pre-measurement synthetic boundary')
+    values = json.loads(json.dumps(ui.NEW_WORK))
+    values['note'] = 'SYN-K44 partial-billing specialist editor witness ' + device
+    template = values['lines'][0]
+    values['lines'] = [dict(template, house='SYN-K44-BILLED',
+                            item='SYN-K44 billed source', itemName='SYN-K44 billed source',
+                            workItemId=''),
+                       dict(template, house='SYN-K44-UNBILLED',
+                            item='SYN-K44 unbilled source', itemName='SYN-K44 unbilled source',
+                            workItemId='')]
+    saved = ui.finance.call(page, 'saveDailyBatch', values)
+    report.check(label + ' original Store saves the separate two-item batch', saved['ok'], saved)
+    if not saved['ok']:
+        raise RuntimeError('Original Store could not prepare the two-item synthetic batch')
+    batch = saved['result']
+    logs = [row for row in ui.finance.public(page)['dailyLogs'] if row.get('batchId') == batch]
+    report.check(label + ' created exactly one employee source with two distinct work items',
+                 len(logs) == 1 and len(logs[0].get('items', [])) == 2 and
+                 len({row.get('workItemId') for row in logs[0]['items']}) == 2)
+    if len(logs) != 1 or len(logs[0].get('items', [])) != 2:
+        raise RuntimeError('Synthetic batch has unexpected source identities')
+    log = logs[0]
+    item = log['items'][0]
+    ref = {'sourceType': 'daily-log', 'sourceGroupKey': log['groupId'],
+           'workItemId': item['workItemId']}
+    billed = ui.finance.call(page, 'createBilling', {
+        'date': values['date'], 'project': log['project'], 'customer': log['customer'],
+        'taxMode': '未稅', 'invoiceStatus': 'invoice_pending', 'retentionMode': 'none',
+        'sourceItemRefs': [ref], 'sourceContractRefs': [],
+        'lines': [{'house': item['house'], 'item': item['item'], 'unit': item['unit'],
+                   'qty': item['qty'], 'price': item['inputPrice'], 'sourceRefs': [ref]}],
+        'note': values['note']})
+    report.check(label + ' original billing writer bills only the first synthetic item', billed['ok'], billed)
+    if not billed['ok']:
+        raise RuntimeError('Original Store could not partially bill the synthetic batch')
+    answer = ui.finance.call(page, 'dailyUnbilledEditPreview', batch)
+    preview = answer.get('result') or {}
+    groups = preview.get('groups', [])
+    eligible = (answer['ok'] and preview.get('safe') and len(groups) == 1 and groups[0]['safe']
+                and sum(bool(row['editable']) for row in groups[0]['rows']) == 1
+                and sum(bool(row['item'].get('billingId')) for row in groups[0]['rows']) == 1)
+    report.check(label + ' real preview confirms one billed item and one editable item', eligible, answer)
+    if not eligible:
+        raise RuntimeError('Synthetic partial-billing source is not eligible for the original editor')
+    witness = {'device': device, 'batchId': batch, 'month': values['date'][:7],
+               'setupOperations': ['saveDailyBatch', 'createBilling'],
+               'billedWorkItemId': item['workItemId'],
+               'editableWorkItemId': next(row['workItemId'] for row in groups[0]['rows'] if row['editable']),
+               'preview': preview}
+    report.data['setupWitnesses'].append(witness)
+    dump(report.output / (label + '.json'), witness)
+    settle(page, 150)
+    return witness
+
+
+def existing_unbilled_editor(ui, page, report, device, all_storage, replies, witness):
     label = device + '-original-unbilled-editor-exclusion'
     ui.navigate(page, device, 'commissions')
-    page.locator('#commissionMonthFilter').fill('2026-10')
+    page.locator('#commissionMonthFilter').fill(witness['month'])
     page.locator('#commissionMonthFilter').dispatch_event('change')
     page.locator('[data-workforce-tab="daily"]').click()
     settle(page, 150)
-    current = ui.finance.public(page)
-    witness = next(r for r in current['dailyLogs'] if r.get('note') == ui.NEW_WORK['note'])
     batch = witness['batchId']
-    buttons = page.locator('[data-daily-unbilled="' + batch + '"]')
-    trigger = None
-    for index in range(buttons.count()):
-        button = buttons.nth(index)
-        rendered_row = button.evaluate('e=>{const r=e.closest("tr,article")||e.parentElement;return !!r.getClientRects().length&&getComputedStyle(r).display!=="none"}')
-        if rendered_row:
-            trigger = button
-            break
-    if trigger is None:
-        raise RuntimeError('Original unbilled action not found on synthetic current-month witness')
+    row_selector = '.daily-desktop-table [data-daily-batch]' if device == 'desktop' else '.daily-mobile-list [data-daily-card]'
+    row = page.locator(row_selector).filter(has=page.locator('[data-daily-unbilled="' + batch + '"]'))
+    row.wait_for(state='visible')
+    trigger = row.locator('[data-daily-unbilled="' + batch + '"]')
     menu = trigger.locator('xpath=ancestor::details[1]')
     if menu.count() and not menu.evaluate('e=>e.open'):
         menu.locator(':scope > summary').click()
@@ -563,6 +626,9 @@ def run_device(ui, browser, server, report, device, assets, all_storage):
         # its genuine late readiness event before any snapshot or form action.
         page.evaluate('()=>document.dispatchEvent(new Event("DOMContentLoaded"))')
         settle(page, 150)
+        # Setup writers finish before any measured snapshot or commit listener.
+        # Never clear an existing counter to conceal a commit from a UI scenario.
+        unbilled_witness = prepare_unbilled_witness(ui, page, report, device)
         page.evaluate('''()=>{
           window.__k44Commits=0;window.addEventListener('kushe:data-updated',()=>__k44Commits++);
           window.__k44ShellInertChanges=[];
@@ -580,7 +646,7 @@ def run_device(ui, browser, server, report, device, assets, all_storage):
         quotation_popup_and_rows(ui, page, report, device, all_storage, replies)
         daily_quick_project(ui, page, report, device, all_storage, replies)
         daily_quantity_child(ui, page, report, device, all_storage, replies)
-        existing_unbilled_editor(ui, page, report, device, all_storage, replies)
+        existing_unbilled_editor(ui, page, report, device, all_storage, replies, unbilled_witness)
         successful_save(ui, page, report, device, all_storage, replies)
         shell_changes = page.evaluate('()=>__k44ShellInertChanges')
         report.check(device + ' original appShell security lock is never rewritten by form UI',
@@ -607,7 +673,7 @@ def main():
         raise RuntimeError('Wrong source tree used by immutable fixture')
     report = ui.Report(args.output.resolve(), baseline=args.mode == 'baseline')
     report.data.update(schema='k44-original-form-guard-ui-v1', acceptedBase=BASE,
-        beforeFiles={}, storageEvidence=[], saveEvidence=[], backdropRoutes=[],
+        beforeFiles={}, storageEvidence=[], saveEvidence=[], backdropRoutes=[], setupWitnesses=[],
         source=str(args.source), syntheticOnly=True, completedDevices=[],
         originalBusinessHandlersReplaced=False, originalTestsModified=False,
         testSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

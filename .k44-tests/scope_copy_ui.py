@@ -183,6 +183,8 @@ def run_profile(browser, server, report, device, styles, scripts, body, accepted
                              value == accepted['observations'][device]['employeeForms'][row['basis']])
             if row['basis'] == 'taxIncluded':
                 page.screenshot(path=report.qa / (device + '-employee-existing-basis.png'), full_page=True)
+                page.locator('#employeeForm [name="commissionBasis"]').locator('xpath=ancestor::label[1]').scroll_into_view_if_needed()
+                page.screenshot(path=report.qa / (device + '-employee-existing-basis-help.png'), full_page=True)
             page.locator('#employeeForm [data-close-employee]').click()
             page.locator('#employeeForm').wait_for(state='hidden')
         page.locator('#newEmployee').click()
