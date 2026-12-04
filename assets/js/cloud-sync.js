@@ -517,7 +517,7 @@
     'cancelQuotationConfirmation','createQuotationRevision','saveQuotationTemplate',
     // Explicit normal UI writers only. Recovery, imports and historical repair
     // tools must not release an editor merely because they committed data.
-    'addInventoryReceipt','recordInventoryReceiptPayable','setMaterialOpeningStock',
+    'addInventoryReceipt','recordInventoryReceiptPayable','setMaterialOpeningStock','closeMaterialMonthlySettlement',
     'saveReceivableCheque','clearReceivableCheque','cancelReceivableCheque',
     'saveExternalBillingDocument','archiveExternalBillingDocument',
     'postBillingAllowance','reverseBillingAllowance',

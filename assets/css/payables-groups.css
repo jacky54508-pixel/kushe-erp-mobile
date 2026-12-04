@@ -24,13 +24,13 @@
 #payablesApp .payable-account-card { padding: 16px 0; min-width: 0; border-bottom: 1px solid #dce5ee; }
 #payablesApp .payable-account-caption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; color: #64778b; font-size: 12px; overflow-wrap: anywhere; }
 #payablesApp .payable-account-caption .commission-status { font-size: 11px; }
-#payablesApp .payable-account-lines { display: grid; gap: 10px; }
-#payablesApp .payable-material-line { display: grid; grid-template-columns: minmax(150px,1fr) repeat(3,minmax(75px,.23fr)); gap: 16px; align-items: start; padding: 8px 0; }
-#payablesApp .payable-line-description { display: grid; gap: 4px; min-width: 0; }
-#payablesApp .payable-line-description strong { color: #173b60; font-size: 15px; overflow-wrap: anywhere; }
-#payablesApp .payable-line-description > span { color: #64778b; font-size: 12px; overflow-wrap: anywhere; }
-#payablesApp .payable-line-value { display: grid; gap: 4px; text-align: right; color: #173b60; font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-#payablesApp .payable-line-value small { color: #64778b; font-size: 11px; }
+:is(#payablesApp,#materialMonthlySettlement) .payable-account-lines { display: grid; gap: 10px; }
+:is(#payablesApp,#materialMonthlySettlement) .payable-material-line { display: grid; grid-template-columns: minmax(150px,1fr) repeat(3,minmax(75px,.23fr)); gap: 16px; align-items: start; padding: 8px 0; }
+:is(#payablesApp,#materialMonthlySettlement) .payable-line-description { display: grid; gap: 4px; min-width: 0; }
+:is(#payablesApp,#materialMonthlySettlement) .payable-line-description strong { color: #173b60; font-size: 15px; overflow-wrap: anywhere; }
+:is(#payablesApp,#materialMonthlySettlement) .payable-line-description > span { color: #64778b; font-size: 12px; overflow-wrap: anywhere; }
+:is(#payablesApp,#materialMonthlySettlement) .payable-line-value { display: grid; gap: 4px; text-align: right; color: #173b60; font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+:is(#payablesApp,#materialMonthlySettlement) .payable-line-value small { color: #64778b; font-size: 11px; }
 #payablesApp .payable-account-expense { display: grid; gap: 5px; color: #173b60; font-size: 15px; overflow-wrap: anywhere; }
 #payablesApp .payable-account-expense > span, #payablesApp .payable-account-expense p { margin: 0; color: #64778b; font-size: 12px; white-space: pre-wrap; }
 #payablesApp .payable-account-warning { margin: 10px 0; padding: 10px; border-radius: 8px; color: #9b4f13; background: #fff1dc; font-size: 12px; }
@@ -118,12 +118,18 @@
   #payablesApp .payable-account-actions .payable-more-toggle { width: 44px; height: 44px; }
 }
 @media (max-width: 560px) {
-  #payablesApp .payable-material-line { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px 8px; }
-  #payablesApp .payable-line-description { grid-column: 1 / -1; }
-  #payablesApp .payable-line-value { text-align: left; }
+  :is(#payablesApp,#materialMonthlySettlement) .payable-material-line { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px 8px; }
+  :is(#payablesApp,#materialMonthlySettlement) .payable-line-description { grid-column: 1 / -1; }
+  :is(#payablesApp,#materialMonthlySettlement) .payable-line-value { text-align: left; }
   #payablesApp .payable-vendor-toggle { padding: 12px; }
   #payablesApp .payable-vendor-due strong { font-size: 20px; }
   #payablesApp .payable-account-actions { width: 100%; }
   #payablesApp .payable-account-history { padding: 10px; }
   #payablesApp .payable-vendor-card .payable-tax-payment-groups { grid-template-columns: 1fr; }
+}
+
+#materialMonthlySettlement .billing-detail-summary {
+  grid-template-columns: repeat(auto-fit,minmax(min(135px,100%),1fr));
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
 }

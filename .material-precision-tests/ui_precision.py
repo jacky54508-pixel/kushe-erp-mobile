@@ -236,6 +236,10 @@ def purchase(page, report, name, flow):
     form.locator('[name=unit]').fill('桶')
     form.locator('[name=unitPrice]').fill(flow['unitPrice'])
     form.locator('[name=inventoryMode]').select_option('purchase')
+    # This regression follows the individual receipt payable through stock usage.
+    settlement = form.locator('[name=settlementMode]')
+    if settlement.count():
+        settlement.select_option('')
     form.locator('[name=purchaseDate]').fill(DATE)
     form.locator('[name=purchaseQuantity]').fill(flow['purchase'])
     form.locator('[name=note]').fill('SYN-G01 isolated UI only')
