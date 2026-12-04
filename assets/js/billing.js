@@ -424,8 +424,9 @@
       row.replaceChildren(billingInfo,party,amount,progress,retention,status,actions)
     })
   }
+  const receivableViewTabs = [['outstanding', '待收款'], ['settled', '已沖銷完'], ['all', '全部']];
   const renderReceivablesWithViewTabs=renderReceivables;
-  renderReceivables=function(){renderReceivablesWithViewTabs();if(!receivableActive)return;const panel=$('#receivablesApp .commission-filters');if(!panel)return;panel.insertAdjacentHTML('afterbegin',`<div class="receivable-view-switch" role="group" aria-label="應收帳款查帳篩選">${[['outstanding','待收款'],['settled','已收完'],['all','全部']].map(([value,label])=>`<button type="button" class="${receivableFilters.view===value?'is-active':''}" data-receivable-view="${value}" aria-pressed="${receivableFilters.view===value}">${label}</button>`).join('')}</div>`);const receivableMonth=$('#receivableMonth',panel),monthLabel=receivableMonth?.closest('label');if(monthLabel){const label=$('span',monthLabel);if(label)label.textContent='應收月份';monthLabel.insertAdjacentHTML('afterend',`<label><span>收款月份</span><input id="receivableReceiptMonth" type="month" value="${esc(receivableFilters.receiptMonth)}"></label>`)}const receiptMonth=$('#receivableReceiptMonth',panel);if(receiptMonth)receiptMonth.onchange=(event)=>{receivableFilters.receiptMonth=event.target.value;renderReceivables()};panel.insertAdjacentHTML('beforeend','<p class="receivable-filter-note" style="margin:10px 0 0;color:#718096;font-size:12px">應收月份＝請款／應收建立月份｜收款月份＝實際收款月份</p>');$$('[data-receivable-view]',panel).forEach((button)=>button.onclick=()=>{const value=button.dataset.receivableView;if(receivableFilters.view===value)return;receivableFilters.view=value;renderReceivables()});compactReceivableTable()};
+  renderReceivables=function(){renderReceivablesWithViewTabs();if(!receivableActive)return;const panel=$('#receivablesApp .commission-filters');if(!panel)return;panel.insertAdjacentHTML('afterbegin',`<div class="receivable-view-switch" role="group" aria-label="應收帳款查帳篩選">${receivableViewTabs.map(([value,label])=>`<button type="button" class="${receivableFilters.view===value?'is-active':''}" data-receivable-view="${value}" aria-pressed="${receivableFilters.view===value}">${label}</button>`).join('')}</div>`);const receivableMonth=$('#receivableMonth',panel),monthLabel=receivableMonth?.closest('label');if(monthLabel){const label=$('span',monthLabel);if(label)label.textContent='應收月份';monthLabel.insertAdjacentHTML('afterend',`<label><span>收款月份</span><input id="receivableReceiptMonth" type="month" value="${esc(receivableFilters.receiptMonth)}"></label>`)}const receiptMonth=$('#receivableReceiptMonth',panel);if(receiptMonth)receiptMonth.onchange=(event)=>{receivableFilters.receiptMonth=event.target.value;renderReceivables()};panel.insertAdjacentHTML('beforeend','<p class="receivable-filter-note" style="margin:10px 0 0;color:#718096;font-size:12px">應收月份＝請款／應收建立月份｜收款月份＝實際收款月份</p>');$$('[data-receivable-view]',panel).forEach((button)=>button.onclick=()=>{const value=button.dataset.receivableView;if(receivableFilters.view===value)return;receivableFilters.view=value;renderReceivables()});compactReceivableTable()};
   const customerDeductionCategories=store.CUSTOMER_DEDUCTION_CATEGORIES||['垃圾清運費','清潔費','修繕／缺失扣款','管理費／水電','工安／罰款','代墊／代扣','其他扣款'];
   function deductionOptions(selected){return customerDeductionCategories.map((value)=>'<option '+(value===selected?'selected':'')+'>'+esc(value)+'</option>').join('')}
   function deductionRowMarkup(row={}){return '<div class="customer-deduction-row" data-deduction-id="'+esc(row.id||'')+'"><label><span>類別</span><select name="deductionCategory">'+deductionOptions(row.category||customerDeductionCategories[0])+'</select></label><label><span>金額</span><input name="deductionAmount" type="number" min="1" step="1" value="'+(store.num(row.amount)||'')+'" placeholder="0"></label><label class="customer-deduction-note"><span>說明／備註</span><input name="deductionNote" value="'+esc(row.note||'')+'" placeholder="扣款原因或說明"></label><button type="button" class="customer-deduction-remove" aria-label="刪除此扣款">刪除</button></div>'}
@@ -603,7 +604,6 @@
     const cards=$$('.receivable-kpis article');if(cards[1])$('span',cards[1]).textContent='本月實際匯款';if(cards[2])$('span',cards[2]).textContent='未沖銷應收';
     const header=$('#receivablesApp .billing-list-panel > .commission-table-wrap > .receivable-table > thead > tr');if(header?.children[3])header.children[3].textContent='應收沖銷';
     $$('.receivable-progress').forEach((progress)=>{const strong=$('strong',progress),small=$('small',progress),badge=$('.receivable-paid-badge',progress);if(strong&&strong.textContent.startsWith('未收 '))strong.textContent=strong.textContent.replace(/^未收 /,'未沖銷 ');if(small&&small.textContent.startsWith('已收 '))small.textContent=small.textContent.replace(/^已收 /,'已沖銷 ');if(badge)badge.textContent='已沖銷完成'});
-    $$('.receivable-view-switch button').forEach((button)=>{if(button.textContent==='已收完')button.textContent='已沖銷完'});
     $$('#receivableStatus option').forEach((option)=>{if(option.value)option.textContent=receivableStatusText(option.value)});
     $$('#receivablesApp .commission-status').forEach((badge)=>{badge.textContent=receivableStatusText(badge.textContent)});
   }
@@ -670,7 +670,7 @@
   function clarifyBillingSettlementLabels(){
     const cards=$$('#billingsApp .billing-kpis article');if(cards[1]){$('span',cards[1]).textContent='本月請款已沖銷';$('small',cards[1]).textContent='依本月請款之應收結算'}if(cards[2])$('span',cards[2]).textContent='本月請款未沖銷';
     const headers=$$('#billingsApp .billing-list-table thead th');if(headers[8])headers[8].textContent='已沖銷';if(headers[9])headers[9].textContent='未沖銷';
-    $$('#billingsApp .billing-list-table .commission-status').forEach((badge)=>{if(badge.textContent==='已收')badge.textContent='已沖銷';else if(badge.textContent==='部分收款')badge.textContent='部分沖銷'});
+    $$('#billingsApp :is(.billing-list-table, .mobile-billing-card) .commission-status').forEach((badge)=>{if(badge.textContent==='已收')badge.textContent='已沖銷';else if(badge.textContent==='部分收款')badge.textContent='部分沖銷'});
   }
   const renderBillingListWithSettlementLabels=renderBillingList;
   renderBillingList=function(){const result=renderBillingListWithSettlementLabels();if(billingActive)clarifyBillingSettlementLabels();return result};
@@ -788,7 +788,7 @@
     };
     bar.append(control('搜尋','query','input'));
     const views=mobileReceivableNode('div','mobile-filter-views');
-    [['outstanding','待收款'],['settled','已收完'],['all','全部']].forEach(([value,label])=>{
+    receivableViewTabs.forEach(([value,label])=>{
       const button=mobileReceivableNode('button',receivableFilters.view===value?'is-active':'',label);
       button.type='button';button.setAttribute('aria-pressed',String(receivableFilters.view===value));
       button.onclick=()=>{if(receivableFilters.view===value)return;receivableFilters.view=value;renderReceivables()};

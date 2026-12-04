@@ -10,6 +10,7 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import traceback
@@ -407,7 +408,12 @@ def profile(browser, server, report, device, styles, scripts, body):
                      page.locator('#billingMonthFilter').input_value()=='2099-01' and
                      page.locator('#billingReceiptFilter').input_value()=='已收')
         app.navigate(page,device,'receivables')
-        (page.locator('#receivablesApp .mobile-filter-views').get_by_role('button',name='已收完',exact=True) if device=='mobile' else page.locator('#receivablesApp [data-receivable-view="settled"]:visible')).click()
+        if device == 'mobile':
+            # K42 can run against either the historical or current mobile label.
+            settled = page.locator('#receivablesApp .mobile-filter-views').get_by_role('button', name=re.compile(r'^(已收完|已沖銷完)$'))
+        else:
+            settled = page.locator('#receivablesApp [data-receivable-view="settled"]:visible')
+        settled.click()
         for tag in ('A','B'):
             open_document(page,report,device,'receivables','SYN-K42-AR-'+tag,SHARED,
                           '唯一應收來源 '+tag,'receivable-settled-filter-'+tag)

@@ -779,7 +779,7 @@ html,body,.app-shell{max-width:100%;overflow-x:hidden}
   #receivablesApp .mobile-filter-control input,#receivablesApp .mobile-filter-control select{width:100%;min-width:0;max-width:100%;min-height:40px}
   #receivablesApp .mobile-filter-views,#receivablesApp .mobile-filter-common{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-width:0}
   #receivablesApp .mobile-filter-views{grid-template-columns:repeat(3,minmax(0,1fr))}
-  #receivablesApp .mobile-filter-views button{min-width:0;min-height:38px;border:1px solid #d7e3ee;border-radius:7px;background:#fff;font-size:10px;white-space:normal}
+  #receivablesApp .mobile-filter-views button{min-width:0;min-height:44px;border:1px solid #d7e3ee;border-radius:7px;background:#fff;font-size:10px;white-space:normal}
   #receivablesApp .mobile-filter-views button.is-active{background:#075bd8;color:#fff}
   #receivablesApp .mobile-filter-more{display:grid;gap:8px;min-width:0}
   #receivablesApp .mobile-filter-more>summary{cursor:pointer;color:#376386;font-size:11px;font-weight:850}
