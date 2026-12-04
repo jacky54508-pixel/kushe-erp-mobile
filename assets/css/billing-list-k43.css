@@ -1,0 +1,260 @@
+/* K43: fit the billing list to its actual available width.
+ * Preserve the original 13 cells, headers, financial text, selection controls,
+ * action nodes and grouping hooks. Only screen presentation changes.
+ * The direct-child selectors deliberately exclude nested four-column originals,
+ * invoice cross-checks, dialogs, PDF pages and the existing mobile cards.
+ */
+@media screen and (min-width: 821px) {
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap {
+    container-type: inline-size;
+    container-name: k43-billing-list;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: visible;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table {
+    display: block;
+    position: relative;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    margin: 0;
+    table-layout: auto;
+  }
+  /* Keep all native header text for table semantics and the group renderer.
+     Field labels for the five monetary values appear beside the actual values. */
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > thead {
+    position: absolute;
+    display: block;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) {
+    display: grid;
+    grid-template-columns: 28px repeat(3, minmax(0, 1fr));
+    gap: 6px 16px;
+    align-items: start;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 16px;
+    border: 0;
+    border-bottom: 1px solid var(--k35-line, #dbe3ec);
+    background: var(--k35-surface, #fff);
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])):last-child { border-bottom: 0; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])):hover { background: #f7fafc; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td {
+    display: block;
+    grid-column: var(--k43-column);
+    grid-row: var(--k43-row);
+    align-self: start;
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+    box-sizing: border-box;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: var(--k35-ink, #17324d);
+    font-size: var(--k39-font-size-body, .875rem);
+    line-height: 1.55;
+    text-align: left;
+    white-space: normal !important;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    text-overflow: clip;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(1) { --k43-column: 1; --k43-row: 1 / 7; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(2) { --k43-column: 2; --k43-row: 1; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(3) { --k43-column: 2; --k43-row: 2; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(4) { --k43-column: 3; --k43-row: 2 / 4; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(5) { --k43-column: 3; --k43-row: 1; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(6) { --k43-column: 2; --k43-row: 4; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(7) { --k43-column: 2; --k43-row: 5 / 7; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(8) { --k43-column: 3; --k43-row: 4; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(9) { --k43-column: 3; --k43-row: 5; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(10) { --k43-column: 3; --k43-row: 6; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(11) { --k43-column: 4; --k43-row: 1 / 4; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(12) { --k43-column: 2; --k43-row: 3; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(13) { --k43-column: 4; --k43-row: 4 / 7; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(1) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding-top: 2px !important;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(1) input[type="checkbox"] {
+    flex: none;
+    margin: 3px 0;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(1) .bg-membership {
+    margin: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(2) > b {
+    font-size: var(--k39-font-size-body, .875rem);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(3),
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(4) {
+    color: var(--k35-muted, #60768c);
+    font-size: var(--k39-font-size-meta, .8125rem);
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(5),
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(5) .bg-inline-project {
+    font-size: var(--k39-font-size-primary, 1rem);
+    font-weight: 700;
+    max-width: 100%;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td.num {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 2px 8px;
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+    white-space: nowrap !important;
+    overflow-wrap: normal;
+    font-weight: 600;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td.num::before {
+    flex: 0 0 auto;
+    margin-right: auto;
+    color: var(--k35-muted, #60768c);
+    font-size: var(--k39-font-size-meta, .8125rem);
+    font-weight: 400;
+    line-height: 1.55;
+    white-space: nowrap;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(6)::before { content: '請款金額'; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(7)::before { content: '保留款'; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(8)::before { content: '應收金額'; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(9)::before { content: '已沖銷'; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(10)::before { content: '未沖銷'; }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(10) {
+    color: var(--k35-primary, #185d87);
+    font-weight: 750;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(11) :is(.invoice-list-cell, .bg-invoice-progress),
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(3) :is(.bg-document-date, .bg-document-date-value, .bg-document-stamp) {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(11) .invoice-list-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(11) :is(small, .invoice-status-badge),
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(12) :is(.commission-status, .bg-inline-state) {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(11) .bg-invoice-progress {
+    display: block;
+    margin-top: 5px;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(13) :is(.billing-row-actions, .bg-inline-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: 100%;
+    min-width: 0;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(13) .bg-inline-actions button {
+    min-height: 36px;
+    max-width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--k35-line, #dbe3ec);
+    border-radius: 6px;
+    background: var(--k35-surface, #fff);
+    font-size: var(--k39-font-size-body, .875rem);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Colspan rows are the original empty state or expandable group content.
+     A hidden group remains hidden; its nested tables retain their own styles. */
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):has(> td[colspan]),
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]) > td[colspan] {
+    display: block;
+    box-sizing: border-box;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+  #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr[hidden] { display: none !important; }
+
+  @container k43-billing-list (min-width: 1050px) {
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) {
+      grid-template-columns: 28px minmax(0, 1.35fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr) 130px;
+    }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(1) { --k43-column: 1; --k43-row: 1 / 4; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(6) { --k43-column: 4; --k43-row: 1; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(7) { --k43-column: 4; --k43-row: 2 / 4; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(8) { --k43-column: 5; --k43-row: 1; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(9) { --k43-column: 5; --k43-row: 2; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(10) { --k43-column: 5; --k43-row: 3; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(11) { --k43-column: 6; --k43-row: 1 / 4; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(13) { --k43-column: 7; --k43-row: 1 / 4; }
+  }
+  @container k43-billing-list (max-width: 699px) {
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) {
+      grid-template-columns: 28px repeat(2, minmax(0, 1fr));
+      gap: 7px 12px;
+      padding: 14px 12px;
+    }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(1) { --k43-column: 1; --k43-row: 1 / 8; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(6) { --k43-column: 2; --k43-row: 4; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(7) { --k43-column: 3; --k43-row: 4; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(8) { --k43-column: 2; --k43-row: 5; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(9) { --k43-column: 3; --k43-row: 5; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(10) { --k43-column: 2; --k43-row: 6; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(11) { --k43-column: 2 / 4; --k43-row: 7; }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:nth-child(13) { --k43-column: 3; --k43-row: 6; }
+  }
+  @container k43-billing-list (max-width: 459px) {
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) {
+      grid-template-columns: 24px minmax(0, 1fr);
+      column-gap: 10px;
+    }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:not(:first-child) {
+      --k43-column: 2;
+      --k43-row: auto;
+    }
+    #appShell #billingsApp > .billing-desktop-list > .commission-table-wrap > .billing-list-table > tbody > tr:not([hidden]):not(:has(> td[colspan])) > td:first-child { --k43-column: 1; --k43-row: 1 / span 12; }
+  }
+}
