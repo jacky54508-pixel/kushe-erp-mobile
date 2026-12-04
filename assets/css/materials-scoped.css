@@ -3,6 +3,26 @@ body[data-route="materials"] #materialsApp .materials-mobile-list {
   display: none;
 }
 
+/* The card is capped to the viewport. Keep the fields scrollable between its header and actions. */
+.materials-master-modal > form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.materials-master-modal > form > .erp-detail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.materials-master-modal > header,
+.materials-master-modal > form > footer {
+  flex: 0 0 auto;
+}
+
 @media (max-width: 820px) {
   body[data-route="materials"] #materialsApp .materials-desktop-table { display: none; }
   body[data-route="materials"] #materialsApp .materials-mobile-list { display: grid; gap: 12px; }
@@ -33,10 +53,6 @@ body[data-route="materials"] #materialsApp .materials-mobile-list {
   body[data-route="materials"] .materials-master-modal { max-width: 100%; min-width: 0; box-sizing: border-box; }
   /* Leave room for the existing overlay padding; only the form body scrolls. */
   body[data-route="materials"] .materials-master-modal { max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); }
-  body[data-route="materials"] .materials-master-modal #materialMasterForm { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; }
-  body[data-route="materials"] .materials-master-modal .erp-detail-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
-  body[data-route="materials"] .materials-master-modal > header,
-  body[data-route="materials"] .materials-master-modal #materialMasterForm > footer { flex: 0 0 auto; }
   body[data-route="materials"] .materials-master-modal .project-form-grid,
   body[data-route="materials"] .materials-master-modal .project-form-grid label { min-width: 0; }
   body[data-route="materials"] .materials-master-modal :is(input, select, textarea) { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
