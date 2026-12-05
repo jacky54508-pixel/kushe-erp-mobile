@@ -27,6 +27,7 @@ async function run(){
  assert.deepEqual(record(changed.paymentCalendar),cfg);
  const oldProject=c.state().projects.find(x=>x.id===project.id);
  assert.equal(oldProject.paymentCalendarMode,undefined,'existing projects must not be backfilled');
+ assert.equal(cal.effective(oldProject,c.state().customers.find(x=>x.id===customer.id)),null,'old project must stay unconfigured');
  assert.deepEqual(c.state().billings,billings,'customer update must not rewrite billing');
  assert.deepEqual(c.state().receivables,receivables,'customer update must not rewrite AR');
  const saved=await c.call('saveProject',{...project,paymentCalendarMode:'inherit'},project.id);
