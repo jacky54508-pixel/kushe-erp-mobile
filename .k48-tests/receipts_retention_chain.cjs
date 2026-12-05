@@ -52,7 +52,13 @@ async function main(){
   await assert.rejects(c.call('addRetentionReceipt',{...retentionArg,amount:99999,idempotencyKey:'SYN-K48-RETENTION-OVER'}));
   same(c.state(),beforeOver,'over-retention rejects without changes');
 
-  for (const key of ['billings','payables','payments','salaryPayments','commissions','invoices','materials','inventoryReceipts']) {
+  const beforeBilling=get(initial.billings,BILL),afterBilling=get(c.state().billings,BILL);
+  assert.equal(afterBilling.retentionReceived,500,'only the matching billing retention progress is updated');
+  for (const row of initial.billings.filter(x=>x.id!==BILL)) {
+    same(get(c.state().billings,row.id),row,'unrelated billing must remain unchanged');
+  }
+  // Receipt/retention bookkeeping legitimately updates the linked billing.
+  for (const key of ['payables','payments','salaryPayments','commissions','invoices','materials','inventoryReceipts']) {
     same(c.state()[key],initial[key],key+' must remain untouched by AR receipt and retention');
   }
   const after=c.state();
