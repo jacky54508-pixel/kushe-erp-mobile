@@ -6796,6 +6796,17 @@
     const now = new Date().toISOString();
     const row = state.customers.find((item) => item.id === id) || {id:uid(),createdAt:now};
     Object.assign(row,{name,taxId:clean(values.taxId),contact:clean(values.contact),phone:clean(values.phone),email:clean(values.email),address:clean(values.address),note:clean(values.note),updatedAt:now});
+    // K50: payment terms exist only when explicitly set; never backfill legacy customers.
+    if (hasOwn(values,'paymentCalendarMode')) {
+      const mode=String(values.paymentCalendarMode||'disabled');
+      if (!['disabled','override'].includes(mode))throw new Error('建設公司請款週期設定無效');
+      if (mode==='override') {
+        const calendar=values.paymentCalendar;
+        if (!calendar||calendar.schema!=='kushe-payment-calendar-v1'||calendar.enabled!==true)
+          throw new Error('建設公司請款週期資料待核對');
+        row.paymentCalendar=storeStateClone(calendar);
+      } else delete row.paymentCalendar;
+    }
     if (!id) state.customers.unshift(row);
     state.projects.filter((project) => project.customer === row.id).forEach((project) => { project.customerName=row.name; });
     persist(`${id?'修改':'新增'}客戶 ${row.name}`); return row;
@@ -7238,6 +7249,17 @@
     Object.assign(customer,{projectDefaultsConfigured:true,defaultRetentionMode:row.defaultRetentionMode,defaultRetentionRate:row.defaultRetentionRate,defaultRetentionBase:row.defaultRetentionBase,defaultInvoiceChoice:row.defaultInvoiceChoice,defaultTaxMode:row.defaultTaxMode,defaultPricingMode:row.defaultPricingMode,defaultCommissionBasis:row.defaultCommissionBasis,projectDefaultsUpdatedAt:now,updatedAt:now});
     Object.assign(row,collectionDefaults);
     Object.assign(customer,collectionDefaults);
+    // K50: no retroactive edits to old projects or their already-issued documents.
+    if (hasOwn(values,'paymentCalendarMode')) {
+      const calendarMode=String(values.paymentCalendarMode);
+      if (!['inherit','override','disabled'].includes(calendarMode))throw new Error('案場付款週期設定無效');
+      if(calendarMode==='override'){
+        if(!values.paymentCalendar||values.paymentCalendar.schema!=='kushe-payment-calendar-v1'||values.paymentCalendar.enabled!==true)
+          throw new Error('案場付款週期資料待核對');
+        row.paymentCalendar=storeStateClone(values.paymentCalendar);
+      } else delete row.paymentCalendar;
+      row.paymentCalendarMode=calendarMode;
+    }
     if(!id)state.projects.unshift(row); persist(`${id?'修改':'新增'}案場 ${row.name}｜同步公司預設`); return row;
   }
   function employeeUsage(id) {
