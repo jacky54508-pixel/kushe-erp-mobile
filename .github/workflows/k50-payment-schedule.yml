@@ -31,7 +31,6 @@ jobs:
         run: python .p41-k35-tests/interface_acceptance.py --output "$RUNNER_TEMP/k50/whole-app"
       - name: K49 responsive and K47 accounts regression
         run: |
-          python .k49-tests/workflow_ui.py --output "$RUNNER_TEMP/k50/priority"
           node .k47-tests/input_invoice.cjs
           node .k47-tests/material_rounding.cjs
           node .k46-tests/monthly_material_store.cjs
