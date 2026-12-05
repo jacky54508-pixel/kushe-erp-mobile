@@ -49,12 +49,14 @@ def main():
           }""",args[0])
           report.data['diagnosis']=result
           (target/'diagnosis.json').write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          result['cssDiagnostics']=page.evaluate('''(batchId)=>[...document.querySelectorAll('[data-daily-unbilled="'+batchId+'"]')].map(el=>({visible:getComputedStyle(el).visibility,display:getComputedStyle(el).display,rects:el.getClientRects().length,parents:[...function*(x){for(let i=0;x&&i<9;i++,x=x.parentElement)yield {tag:x.tagName,id:x.id,cls:x.className,display:getComputedStyle(x).display,visibility:getComputedStyle(x).visibility,hidden:x.hidden}}(el)]}))''',args[0])
           target_count=result['targetCount']
+          (target/'diagnosis.json').write_text(json.dumps(result,ensure_ascii=False,indent=2))
           report.check('fixture preview safe',bool(result['preview'].get('safe')),result['preview'])
           report.check('batch row in DOM',any(e['batch']==args[0] for e in result['entries']),result['entries'])
           if target_count:
             el=page.locator('[data-daily-unbilled="'+args[0]+'"]:visible').first
-            report.check('unbilled button visible',el.is_visible())
+            report.check('unbilled button visible',el.is_visible(),result['cssDiagnostics'])
             el.click()
             report.check('edit form opens',page.locator('#dailyWorkForm').is_visible())
             result['classification']='BUTTON_PRESENT'
