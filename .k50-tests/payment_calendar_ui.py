@@ -13,6 +13,8 @@ def check(browser,server,report,device,styles,scripts,body):
  with browser.new_context(viewport={'width':w,'height':h},locale='zh-TW',timezone_id='Asia/Taipei',
   is_mobile=device=='mobile',has_touch=device=='mobile',service_workers='block') as context:
   page=app.seed_and_install(context,server,report,device,styles,scripts,body)
+  # Existing ERP asks confirmation when cancelling a modified form; accept discard in this synthetic test.
+  page.on('dialog',lambda dialog:dialog.accept())
   initial=finance.raw(page)
   app.navigate(page,device,'projects')
   page.locator('#newCustomer').click()
