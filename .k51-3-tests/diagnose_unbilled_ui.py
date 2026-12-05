@@ -55,8 +55,14 @@ def main():
           report.check('fixture preview safe',bool(result['preview'].get('safe')),result['preview'])
           report.check('batch row in DOM',any(e['batch']==args[0] for e in result['entries']),result['entries'])
           if target_count:
-            el=page.locator('[data-daily-unbilled="'+args[0]+'"]:visible').first
-            report.check('unbilled button visible',el.is_visible(),result['cssDiagnostics'])
+            row=page.locator('[data-daily-batch="'+args[0]+'"]').first
+            menu=row.locator('details.k40-row-menu')
+            report.check('desktop K40 more-actions menu exists',menu.count()==1)
+            report.check('menu starts closed',menu.get_attribute('open') is None)
+            menu.locator('summary').click()
+            report.check('menu expanded',menu.get_attribute('open') is not None)
+            el=row.locator('[data-daily-unbilled="'+args[0]+'"]')
+            report.check('unbilled button visible after more menu opens',el.is_visible(),result['cssDiagnostics'])
             el.click()
             report.check('edit form opens',page.locator('#dailyWorkForm').is_visible())
             result['classification']='BUTTON_PRESENT'
