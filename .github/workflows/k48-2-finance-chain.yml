@@ -25,6 +25,8 @@ jobs:
           sudo apt-get install -y fonts-noto-cjk
       - name: Merged billing and allowance admission safety
         run: node .k48-tests/merged_allowance_readonly.cjs
+      - name: Synthetic commission and salary banking controls
+        run: node .k48-tests/payroll_commission_bank.cjs
       - name: Re-run K47 input invoice materials monthly and payment controls
         run: |
           node .k47-tests/input_invoice.cjs
