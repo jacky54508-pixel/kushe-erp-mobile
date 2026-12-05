@@ -35,8 +35,10 @@ jobs:
           fi
       - name: Verify issued invoice prevents dangerous cost/material mutations
         run: python .k51-2-tests/finance_source_guard.py --output "$RUNNER_TEMP/k51-finance"
-      - name: Verify cloud sync editor contract with synthetic event data
-        run: node .p41-k30-tests/sync_editor_contract.cjs --mode candidate --output "$RUNNER_TEMP/k51-sync.json"
+      - name: Verify current cloud-sync allowance and CAS safety in synthetic VM
+        run: node .p41-k30-tests/cloud_allowance_contract.cjs --output "$RUNNER_TEMP/k51-sync.json"
+      - name: Verify real browser cloud-sync editor paths with synthetic records
+        run: python .p41-k29-tests/sync_browser.py --mode candidate --output "$RUNNER_TEMP/k51-sync-browser"
       - name: Preserve result artifacts including failures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -45,5 +47,6 @@ jobs:
           path: |
             ${{ runner.temp }}/k51-finance/
             ${{ runner.temp }}/k51-sync.json
+            ${{ runner.temp }}/k51-sync-browser/
           if-no-files-found: warn
           retention-days: 14
