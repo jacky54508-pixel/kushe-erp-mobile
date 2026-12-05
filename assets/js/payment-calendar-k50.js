@@ -56,9 +56,11 @@
       note:String(input.note||'').trim().slice(0,500)};
   }
   function effective(project,customer){
-    if(project?.paymentCalendarMode==='override')return normalize(project.paymentCalendar);
-    if(project?.paymentCalendarMode==='disabled')return null;
-    return normalize(customer?.paymentCalendar);
+    // Legacy projects with no explicitly saved K50 choice must remain unconfigured.
+    if(!project || !Object.prototype.hasOwnProperty.call(project,'paymentCalendarMode'))return null;
+    if(project.paymentCalendarMode==='override')return normalize(project.paymentCalendar);
+    if(project.paymentCalendarMode==='inherit')return normalize(customer?.paymentCalendar);
+    return null;
   }
   function entries(config,month){
     const value=normalize(config);
