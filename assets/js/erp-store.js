@@ -1358,7 +1358,7 @@
       return {id:payment.id,payableId:payment.payableId||'',amount:num(payment.amount),legacy:Boolean(payment.legacy),payableMatchCount:payableMatches.length,bankTransactionIds:bankMatches.map((row)=>row.id),orphanPayment,ambiguousPayment,missingBank,duplicateBank,duplicatePayment,amountMismatch,netAmountMismatch,repairClassification:orphanPayment||ambiguousPayment||duplicateBank||duplicatePayment?repair.MANUAL:missingBank||amountMismatch||netAmountMismatch?repair.SEMANTIC:null};
     });
     const payableAudit=payables.map((payable)=>{
-      const payablePayments=payments.filter((payment)=>financialAuditText(payment.payableId)===financialAuditText(payable.id)),inputInvoices=invoices.filter((invoice)=>(invoice.invoiceType==='input'||/進項/u.test(financialAuditText(invoice.type)))&&(financialAuditText(invoice.payableId||invoice.sourceId)===financialAuditText(payable.id)||legacyInvoicePayable(invoice)===payable)),usageIds=new Set((payable.usageIds||[]).map(financialAuditText).filter(Boolean)),linkedMaterials=materialUsages.filter((usage)=>financialAuditText(usage.payableId)===financialAuditText(payable.id)||usageIds.has(financialAuditText(usage.id))||financialAuditText(payable.sourceId)&&financialAuditText(usage.id)===financialAuditText(payable.sourceId)),sourceType=financialAuditText(payable.sourceType),expectsMaterial=/material|inventory|usage/i.test(sourceType)||/材料/u.test(financialAuditText(payable.category)),linkedInventory=inventoryReceipts.filter((receipt)=>financialAuditText(receipt.payableId)===financialAuditText(payable.id)),inventorySource=sourceType==='inventory-receipt',inventoryLinkMatch=linkedInventory.length===1&&financialAuditText(linkedInventory[0].id)===financialAuditText(payable.sourceId)&&financialAuditMoneyEqual(linkedInventory[0].amount,payable.amount)&&financialAuditMoneyEqual(linkedInventory[0].amount,Math.round(num(linkedInventory[0].quantity)*num(linkedInventory[0].unitPrice)));
+      const payablePayments=payments.filter((payment)=>financialAuditText(payment.payableId)===financialAuditText(payable.id)),inputInvoices=invoices.filter((invoice)=>(invoice.invoiceType==='input'||/進項/u.test(financialAuditText(invoice.type)))&&(financialAuditText(invoice.payableId||invoice.sourceId)===financialAuditText(payable.id)||legacyInvoicePayable(invoice)===payable)),usageIds=new Set((payable.usageIds||[]).map(financialAuditText).filter(Boolean)),linkedMaterials=materialUsages.filter((usage)=>financialAuditText(usage.payableId)===financialAuditText(payable.id)||usageIds.has(financialAuditText(usage.id))||financialAuditText(payable.sourceId)&&financialAuditText(usage.id)===financialAuditText(payable.sourceId)),sourceType=financialAuditText(payable.sourceType),expectsMaterial=/material|inventory|usage/i.test(sourceType)||/材料/u.test(financialAuditText(payable.category)),linkedInventory=inventoryReceipts.filter((receipt)=>financialAuditText(receipt.payableId)===financialAuditText(payable.id)),inventorySource=sourceType==='inventory-receipt',inventoryLinkMatch=linkedInventory.length===1&&financialAuditText(linkedInventory[0].id)===financialAuditText(payable.sourceId)&&financialAuditMoneyEqual(linkedInventory[0].amount,payable.amount)&&inventoryReceiptAmountMatches(linkedInventory[0],financialAuditMoneyEqual);
       let materialLinkMismatch=inventorySource?!inventoryLinkMatch:expectsMaterial&&!linkedMaterials.length||usageIds.size>linkedMaterials.filter((usage)=>usageIds.has(financialAuditText(usage.id))).length;
       if(sourceType==='material-monthly'){
         try{materialMonthlySettlementPreview(payable.id);materialLinkMismatch=false}
@@ -3623,7 +3623,8 @@
   function invoiceRows() {
     const rows=state.invoices.map(normalizedInvoice),keys=new Set(rows.filter((row)=>row.sourceId).map((row)=>`${row.sourceType}:${row.sourceId}`));
     state.billings.forEach((billing)=>{if(billingInvoiceStatus(billing)==='no_invoice')return;const key=`billing:${billing.id}`;if(keys.has(key))return;rows.push(normalizedInvoice({id:`pending-${billing.id}`,invoiceType:'output',invoiceNumber:billing.invoiceNo||'',invoiceDate:billing.invoiceDate||billing.date,customerId:billing.customer,projectId:billing.project,party:billing.customerName,projectName:billing.projectName,sourceType:'billing',sourceId:billing.id,billingId:billing.id,sourceNo:billing.number,taxMode:billing.taxMode,netAmount:billing.preTaxAmount??billing.amount,taxAmount:billing.taxAmount??billing.tax,grossAmount:billing.taxIncludedAmount??billing.grossTotal,status:billingInvoiceStatus(billing)==='invoiced'?'issued':'pending',note:billing.note||'',virtual:true}));keys.add(key)});
-    state.payables.filter((payable)=>!/salary|payroll/i.test(String(payable.sourceType||''))).forEach((payable)=>{const key=`payable:${payable.id}`;if(keys.has(key))return;if(payable.sourceType==='material-monthly'&&payable.settlementStatus!=='closed')return;
+    const availableInputs=new Set(inputInvoiceSourceIds());
+    state.payables.filter(payable=>availableInputs.has(clean(payable.id))).forEach((payable)=>{const key=`payable:${payable.id}`;if(keys.has(key))return;
       const amounts=payable.sourceType==='material-monthly'?{taxMode:'含稅',netAmount:payable.settlementNetAmount,taxAmount:payable.settlementTaxAmount,grossAmount:payable.settlementGrossAmount}:invoiceAmounts('未稅',payable.amount);
       rows.push(normalizedInvoice({id:`pending-${payable.id}`,invoiceType:'input',invoiceDate:businessDate(),vendorId:payable.vendor,projectId:payable.project,party:payable.vendorName,projectName:payable.projectName,sourceType:'payable',sourceId:payable.id,payableId:payable.id,sourceNo:payable.payableNo||payable.sourceNo,taxMode:amounts.taxMode,...amounts,status:'pending',note:payable.note||'',virtual:true}));keys.add(key)});
     return rows.map(row=>{
@@ -3632,6 +3633,39 @@
       if(!financial.valid)return {...row,financialIssue:financial.issues.join('；'),allowanceBlocked:true};
       return {...row,originalAmounts:{...financial.original},hasAllowance:financial.hasAllowance,netAmount:financial.effective.untaxed,taxAmount:financial.effective.tax,grossAmount:financial.effective.grossTotal,amount:financial.effective.untaxed,tax:financial.effective.tax,total:financial.effective.grossTotal,expectedFinancialSnapshot:financial.snapshot};
     });
+  }
+  function inputInvoiceSelection(editId) {
+    const key=clean(editId);
+    const matches=key ? state.invoices.filter(row=>clean(row.id||row.invoiceId)===key) : [];
+    if(key && matches.length!==1)return {existing:null,sourceIds:[]};
+    const existing=matches[0]||null,claimed=new Set();
+    let original='';
+    for(const row of state.invoices){
+      const isInput=row.invoiceType ? row.invoiceType==='input' : /進項/.test(String(row.type||''));
+      if(!isInput && row.sourceType!=='payable' && !row.payableId)continue;
+      const source=clean(row.sourceId),payable=clean(row.payableId);
+      // An explicit pair retains its identity even if a separately entered invoice
+      // amount differs from the payable. Legacy records use the existing matcher.
+      const paired=row.sourceType==='payable' && source && source===payable;
+      const linked=paired ? source : clean(legacyInvoicePayable(row)?.id);
+      if(row===existing){
+        if(isInput && !(source && payable && source!==payable))original=linked;
+      }else{
+        if(payable)claimed.add(payable);
+        if(source && (isInput || row.sourceType==='payable'))claimed.add(source);
+        if(linked)claimed.add(linked);
+      }
+    }
+    const sourceIds=state.payables.filter(row=>{
+      const id=clean(row.id);
+      return id && (!existing || id===original) && !claimed.has(id)
+        && !/salary|payroll/i.test(String(row.sourceType||''))
+        && (row.sourceType!=='material-monthly' || row.settlementStatus==='closed');
+    }).map(row=>clean(row.id));
+    return {existing,sourceIds};
+  }
+  function inputInvoiceSourceIds(editId='') {
+    return inputInvoiceSelection(editId).sourceIds;
   }
   async function saveInvoice(values,id='') {
     requireStoreTransactionDraft();const now=new Date().toISOString(),type=values.invoiceType==='input'?'input':'output',status=invoiceStatus(values.status,values.invoiceNumber),number=String(values.invoiceNumber||'').trim();
@@ -3643,15 +3677,19 @@
       const receivable=state.receivables.find((row)=>row.id===billing.receivableId||row.billingId===billing.id);if(receivable){receivable.invoiceNo=billing.invoiceNo;receivable.invoiceStatus=billing.invoiceStatus;receivable.updatedAt=now}
       const invoice=syncBillingInvoiceRecord(billing,now,{invoiceNumber:number,invoiceDate:values.invoiceDate||billing.date,status,note:values.note});if(status==='void')invoice.status='void';persist(`更新銷項發票 ${billing.number}`);return invoice;
     }
-    const payable=state.payables.find((row)=>String(row.id)===String(values.sourceId||values.payableId));if(!payable)throw new Error('找不到來源應付帳款');
-    const existing=state.invoices.find((row)=>String(row.id)===String(id))||state.invoices.find((row)=>String(row.sourceType||'')==='payable'&&String(row.sourceId||row.payableId||'')===String(payable.id));
-    const previousMonthly=existing&&state.payables.some(candidate=>candidate.sourceType==='material-monthly'&&(candidate.id===existing.payableId||candidate.id===existing.sourceId));
-    if(previousMonthly&&(existing.payableId!==payable.id||existing.sourceId!==payable.id))throw new Error('月結進項發票不能改連其他應付');
+    const sourceId=clean(values.sourceId||values.payableId);
+    if(values.sourceId && values.payableId && clean(values.sourceId)!==clean(values.payableId))throw new Error('進項發票的應付來源不一致');
+    const payables=state.payables.filter(row=>clean(row.id)===sourceId);
+    if(!sourceId || payables.length!==1)throw new Error('無法核對唯一的來源應付帳款');
+    const payable=payables[0];
+    const {existing,sourceIds}=inputInvoiceSelection(id);
+    if(!sourceIds.includes(sourceId))throw new Error(id
+      ? '發票或原應付來源已變動，請重新開啟原發票核對。'
+      : '此應付無法新增進項發票。已有發票請從原列編輯，廠商月結請先完成結帳。');
     const row=existing||{id:uid(),invoiceId:'',createdAt:now};
     let amounts;
     if(payable.sourceType==='material-monthly'){
       requireClosedMonthlyMaterialPayable(payable);
-      if(values.sourceId&&values.payableId&&values.sourceId!==values.payableId)throw new Error('進項發票應付來源不一致');
       const linked=state.invoices.filter(item=>item.payableId===payable.id||item.sourceType==='payable'&&item.sourceId===payable.id);
       if(id?linked.length!==1||linked[0]!==existing||existing.id!==id:linked.length!==0)throw new Error('月結已有發票或來源已變動，請重新開啟這筆發票核對');
       const taxMode=values.taxMode;
@@ -7317,9 +7355,35 @@
     persist('設定材料期初庫存 '+(material.name||'')+'｜'+value+' '+(material.unit||''),{materialId:material.id,openingStock:value});
     return materialInventorySummary(material.id);
   }
+  // Multiply the decimal values that can actually be stored, then round once.
+  // BigInt arithmetic also preserves half dollars near the safe-integer limit.
+  function materialLineAmount(rawQuantity, rawPrice, usageId='') {
+    let quantity,unitPrice;
+    try {
+      quantity=inventoryQuantityInput(rawQuantity);
+      unitPrice=inventoryQuantityInput(rawPrice);
+    } catch (_) { return null; }
+    if(quantity<=0||unitPrice<0)return null;
+    const prior=usageId&&state.materialUsages.find(row=>row.id===usageId);
+    if(prior&&Number(prior.quantity)===quantity&&Number(prior.unitPrice)===unitPrice
+      &&prior.amount!=null&&clean(prior.amount)!==''&&Number.isFinite(Number(prior.amount)))return prior.amount;
+
+    const count=inventoryDecimalParts(quantity),price=inventoryDecimalParts(unitPrice);
+    const coefficient=BigInt(count.digits)*BigInt(price.digits);
+    const scale=count.exponent+price.exponent;
+    let whole;
+    if(scale>=0){
+      whole=coefficient*10n**BigInt(scale);
+    }else{
+      const divisor=10n**BigInt(-scale);
+      whole=(coefficient+divisor/2n)/divisor;
+    }
+    const amount=Number(whole);
+    return Number.isSafeInteger(amount)?amount:null;
+  }
   // Purchase liabilities belong to receipts; project usage records only consume stock.
   function inventoryPurchasePrice(quantity, value) {
-    const unitPrice=Number(value),amount=Math.round(quantity*unitPrice);
+    const unitPrice=Number(value),amount=materialLineAmount(quantity,value);
     if(value===undefined||value===null||clean(value)===''||!Number.isFinite(unitPrice)||unitPrice<=0)throw new Error('請確認本次進貨單價，必須大於 0');
     if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('本次入庫金額必須大於 0 且在有效範圍內');
     return {unitPrice,amount};
@@ -7340,7 +7404,7 @@
   function createInventoryReceiptPayable(receipt, price, vendor, now) {
     if(receipt.payableId||state.payables.some((row)=>row.sourceType==='inventory-receipt'&&String(row.sourceId)===String(receipt.id)))throw new Error('此入庫已建立應付，不能重複計帳');
     const payable={id:uid(),payableNo:nextPayableNumber(receipt.date),date:receipt.date,vendor:vendor.id,vendorName:receipt.vendorName||vendor.name||'',project:'',projectName:'',category:'材料採購',item:'材料入庫｜'+receipt.materialName,amount:price.amount,paid:0,dueDate:'',status:'未付款',note:receipt.note||'',sourceType:'inventory-receipt',sourceId:receipt.id,createdAt:now,updatedAt:now};
-    Object.assign(receipt,price,{payableId:payable.id,accountingMode:'purchase-receipt',updatedAt:now});
+    Object.assign(receipt,price,{payableId:payable.id,accountingMode:'purchase-receipt',amountRounding:MATERIAL_DECIMAL_ROUNDING,updatedAt:now});
     state.payables.unshift(payable);
     return payable;
   }
@@ -7359,6 +7423,18 @@
     if(!Number.isSafeInteger(grossAmount))throw new Error('材料月結含稅金額超出有效範圍');
     return {netAmount,taxAmount,grossAmount};
   }
+  const MATERIAL_DECIMAL_ROUNDING='decimal-half-up-v1';
+  function inventoryReceiptAmountMatches(source, legacyEqual=(stored,expected)=>stored===expected) {
+    if(!(Number(source.unitPrice)>0))return false;
+    // Unmarked receipts were booked with the previous binary rounding rule.
+    // Preserve the historical audit's comparison for numeric text in old individual APs.
+    if(!hasOwn(source,'amountRounding')){
+      const expected=Math.round(source.quantity*Number(source.unitPrice));
+      return Number.isSafeInteger(expected)&&expected>0&&legacyEqual(source.amount,expected);
+    }
+    return source.amountRounding===MATERIAL_DECIMAL_ROUNDING&&Number.isSafeInteger(source.amount)&&source.amount>0
+      &&materialLineAmount(source.quantity,source.unitPrice)===source.amount;
+  }
   function materialMonthlySettlementPreview(payableId) {
     const matches=state.payables.filter(row=>row.id===payableId);
     const payable=matches[0];
@@ -7372,7 +7448,7 @@
       const belongs=source.settlementMode==='monthly-tax'&&source.vendor===vendor&&String(source.date||'').slice(0,7)===month;
       if(!belongs&&source.payableId!==payableId)continue;
       if(!belongs||source.payableId!==payableId||!source.id||ids.has(source.id)||!source.material||source.quantity<=0||!Number.isFinite(source.quantity)
-        ||inventoryPurchasePrice(source.quantity,source.unitPrice).amount!==source.amount)throw new Error('材料月結入庫來源或金額不一致，請核對');
+        ||!inventoryReceiptAmountMatches(source))throw new Error('材料月結入庫來源或金額不一致，請核對');
       collectionDate(source.date,'材料入庫日期');
       ids.add(source.id);
       const {id,date,material,materialName,quantity,unit,unitPrice,amount}=source;
@@ -7409,7 +7485,7 @@
     }
     const {netAmount}=monthlyMaterialAmounts(payable.settlementNetAmount+price.amount);
     Object.assign(payable,{amount:netAmount,settlementNetAmount:netAmount,updatedAt:now});
-    Object.assign(receipt,price,{payableId:payable.id,accountingMode:'purchase-receipt',settlementMode:'monthly-tax',updatedAt:now});
+    Object.assign(receipt,price,{payableId:payable.id,accountingMode:'purchase-receipt',settlementMode:'monthly-tax',amountRounding:MATERIAL_DECIMAL_ROUNDING,updatedAt:now});
     return payable;
   }
   async function closeMaterialMonthlySettlement(payableId,snapshot) {
@@ -7446,9 +7522,9 @@
     if(!requestKey)throw new Error('請重新開啟入庫視窗後再送出');
     const vendor=state.vendors.find((row)=>String(row.id)===String(material.vendor||''));
     if(!vendor)throw new Error('請先確認此材料的廠商');
-    const price=inventoryPurchasePrice(quantity,values.unitPrice),now=new Date().toISOString(),date=values.date||businessDate(new Date(now)),note=clean(values.note);
+    const now=new Date().toISOString(),date=values.date||businessDate(new Date(now)),note=clean(values.note);
     const settlement=monthlyPurchaseMode(values.settlementMode);
-    const requestFingerprint=JSON.stringify({material:material.id,quantity,unitPrice:price.unitPrice,date,note,...settlement}),replays=state.inventoryReceipts.filter((row)=>row.idempotencyKey===requestKey);
+    const requestFingerprint=JSON.stringify({material:material.id,quantity,unitPrice:Number(values.unitPrice),date,note,...settlement}),replays=state.inventoryReceipts.filter((row)=>row.idempotencyKey===requestKey);
     if(replays.length){
       const receipt=replays[0],payable=state.payables.find((row)=>row.id===receipt.payableId);
       if(replays.length!==1||receipt.requestFingerprint!==requestFingerprint||!payable||settlement.settlementMode!==receipt.settlementMode)throw new Error('入庫重送內容或應付關聯不同，請重新核對');
@@ -7457,6 +7533,7 @@
       }else if(payable.sourceType!=='inventory-receipt'||payable.sourceId!==receipt.id||num(payable.amount)!==num(receipt.amount))throw new Error('入庫重送內容或應付關聯不同，請重新核對');
       return receipt;
     }
+    const price=inventoryPurchasePrice(quantity,values.unitPrice);
     const beforeStock=Math.max(0,num(material.stock)),afterStock=inventoryQuantityTotal([beforeStock,quantity]);
     if(!Number.isFinite(afterStock)||afterStock>Number.MAX_SAFE_INTEGER)throw new Error('入庫後庫存超出有效範圍');
     const receipt={id:uid(),date,material:material.id,materialId:material.id,materialName:material.name||'',vendor:vendor.id,vendorName:vendor.name||'',unit:material.unit||'',model:material.model||'',quantity,beforeStock,afterStock,note,idempotencyKey:requestKey,requestFingerprint,createdAt:now,updatedAt:now};
@@ -7487,7 +7564,6 @@
         quantity=inventoryQuantityInput(values.purchaseQuantity);date=clean(values.purchaseDate);
         if(opening!==0)throw new Error('新購進貨不可同時填入期初庫存');
         if(!Number.isFinite(quantity)||quantity<=0||quantity>Number.MAX_SAFE_INTEGER)throw new Error('進貨數量必須大於 0 且在有效範圍內');
-        inventoryPurchasePrice(quantity,values.unitPrice);
         if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)throw new Error('請填寫有效的進貨日期');
         if(!requestKey)throw new Error('請重新開啟新增材料視窗後再送出');
       }else if(num(values.purchaseQuantity)>0)throw new Error('期初庫存不可同時填入新購進貨數量');
@@ -7504,6 +7580,7 @@
         }
         return row;
       }
+      if(mode==='purchase')inventoryPurchasePrice(quantity,values.unitPrice);
     }
     const duplicate=state.materials.find((row)=>row.id!==id&&sameName(row.name,name)&&String(row.vendor||'')===String(vendor.id));
     if(duplicate)throw new Error('此廠商已有相同名稱的材料，後續採購請使用該材料的「入庫」');
@@ -7536,16 +7613,24 @@
     const now=new Date().toISOString(),oldPayable=existing?payableForUsage(existing):null;
     if(existing?.payableId&&!oldPayable)throw new Error('此歷史材料的應付關聯不完整，已停止修改');
     if(existing?.accountingMode==='inventory-cost-only'&&oldPayable)throw new Error('此領料紀錄出現非預期應付關聯，請先核對');
-    const sourceBlockers=payableSourceBlockers(oldPayable),noteOnly=existing&&invoiceOnlySourceLock(sourceBlockers)
-      &&String(existing.date||'')===String(values.date||businessDate(new Date(now)))
+    const sourceBlockers=payableSourceBlockers(oldPayable);
+    const sameCostSource=existing&&String(existing.date||'')===String(values.date||businessDate(new Date(now)))
       &&String(existing.project||'')===String(project.id)&&String(existing.material||'')===String(material.id)
-      &&String(existing.vendor||'')===String(vendor.id)&&String(existing.employee||'')===employeeId
-      &&num(existing.quantity)===quantity&&num(existing.unitPrice)===unitPrice;
-    if(noteOnly){
+      &&String(existing.vendor||'')===String(vendor.id)&&num(existing.quantity)===quantity&&num(existing.unitPrice)===unitPrice;
+    const sameEmployee=existing&&String(existing.employee||'')===employeeId;
+    const invoiceNoteOnly=sameCostSource&&sameEmployee&&invoiceOnlySourceLock(sourceBlockers);
+    if(existing&&!invoiceNoteOnly)requirePayableSourceChange(oldPayable,'此材料來源','修改',sourceBlockers);
+    if(sameCostSource){
+      if(!sameEmployee){
+        if(!employee)throw new Error('請選擇有效的補料員工');
+        Object.assign(existing,{employee:employee.id,employeeName:employee.name||''});
+      }
       Object.assign(existing,{note:clean(values.note),updatedAt:now});
-      persist(`修改案場材料備註 ${project.name}`,{materialUsageId:existing.id,kind:'SOURCE_NOTE_ONLY'});return existing;
+      persist(`修改案場材料${sameEmployee?'備註':'補料員工'} ${project.name}`,{materialUsageId:existing.id,kind:sameEmployee?'SOURCE_NOTE_ONLY':'USAGE_DETAILS_ONLY'});
+      return existing;
     }
-    if(existing)requirePayableSourceChange(oldPayable,'此材料來源','修改',sourceBlockers);
+    const amount=materialLineAmount(quantity,values.unitPrice??0,id);
+    if(amount===null)throw new Error('領料金額或單價超出可完整保存的範圍，請核對');
     if(!material.inventoryInitializedAt)throw new Error('此材料尚未建立期初庫存，禁止新增材料使用');
     const {oldMaterial,existingWasDeducted,oldAvailable,newAvailable,afterStock,insufficient}=materialUsageInventoryPlan(material,quantity,existing);
     if(insufficient)throw new Error(`庫存不足，禁止送出。目前可用 ${newAvailable} ${material.unit||''}，本次需要 ${quantity} ${material.unit||''}`);
@@ -7555,7 +7640,7 @@
     material.stock=afterStock;material.inventoryUpdatedAt=now;material.updatedAt=now;
     const row=existing||{id:uid(),createdAt:now,status:'已領料'};
     if(existing&&oldPayable){oldPayable.usageIds=(oldPayable.usageIds||[]).filter((usageId)=>String(usageId)!==String(existing.id));}
-    Object.assign(row,{date:values.date||businessDate(new Date(now)),employee:employee?.id||row.employee||'',employeeName:employee?.name||row.employeeName||'',project:project.id,projectName:project.name,material:material.id,materialName:material.name||'',vendor:vendor.id,vendorName:vendor.name||'',quantity,unitPrice,amount:Math.round(quantity*unitPrice),unit:material.unit||'',model:material.model||'',note:clean(values.note),updatedAt:now,payableId:'',inventoryDeductedAt:now,inventoryQuantity:quantity,inventoryMaterialId:material.id});
+    Object.assign(row,{date:values.date||businessDate(new Date(now)),employee:employee?.id||row.employee||'',employeeName:employee?.name||row.employeeName||'',project:project.id,projectName:project.name,material:material.id,materialName:material.name||'',vendor:vendor.id,vendorName:vendor.name||'',quantity,unitPrice,amount,unit:material.unit||'',model:material.model||'',note:clean(values.note),updatedAt:now,payableId:'',inventoryDeductedAt:now,inventoryQuantity:quantity,inventoryMaterialId:material.id});
     if(!existing)state.materialUsages.unshift(row);
     if(oldPayable){syncMaterialPayable(oldPayable);assignMaterialUsage(row)}
     else row.accountingMode='inventory-cost-only';
@@ -9097,13 +9182,14 @@
     };
   }
   const rawStore={ commissionCorrectionPreview, commissionCorrectionReviews, createCommissionCorrectionReview, p33Oct07CommissionRepairPreview, p33Oct07CommissionRepair, externalBillingContext, externalBillingDocumentIndex, saveExternalBillingDocument, archiveExternalBillingDocument, historicalQuotationChoices, billingDocumentState, billingDocumentLines, saveHistoricalBillingDetails, dailyDraftSnapshot, dailyDraftReview, receivableChequeRows, receivableChequeCapacity, receivableChequeSnapshot, saveReceivableCheque, cancelReceivableCheque, clearReceivableCheque, dailyBillingLinkRepairPreview, repairDailyBillingLinks, saveSystemSettings, load, masterOptions, materialVendorOptions, CUSTOMER_DEDUCTION_CATEGORIES, receiptCashAmount, receiptDeductionAmount, receiptSettlementAmount, receiptDeductions, projectCustomerDeductions, projectCustomerDeductionCost, payrollHistoryLock, payrollPaymentTruth, financialIntegrityAudit, financialIntegrityPhase2Audit, dailyLogPayrollDeleteLock, commissionBillingLink, saveCommission, deleteCommission, saveDailyBatch, dailyUnbilledEditPreview, saveDailyUnbilledItems, deleteDailyBatch, dailyManualItems, unbilledWork, dailyWorkAmount, taxValues, grossFromUntaxed, projectCommissionBasisAmounts, calculateBilling, billingCollectionDefaults, planBillingCollection, nextBillingNumber, createBilling, billingEditable, billingDeletable, updateBilling, deleteBilling, receivableAccountingDeletePreview, deleteReceivableAccounting, billingReceiptState, addReceipt, updateReceipt, deleteReceipt, completeEmployeeCashHandover, cancelEmployeeCashHandover, addRetentionReceipt, updateRetentionReceipt, deleteRetentionReceipt, nextPayableNumber, savePayable, payableDeletePreview, deletePayable, materialPayableTestCleanupPreview, cleanupMaterialPayableTestData, mergedPayableRepairPreview, repairMergedPayableHistory, addPayablePayment, updatePayablePayment, deletePayablePayment, monthlyPayrollGroups, salaryPaymentSummary, salaryPaymentPlan, employeePerformanceSummary, commissionHouseAllocations, commissionReleasePool, projectCommissionSettlementPreview, commissionSettlementLock, dailyLogCommissionSettlementLock, payrollAdjustmentSnapshot, updatePayrollAdjustments, addSalaryPayment, updateSalaryPayment, deleteSalaryPayment, addProjectCommissionSettlement, deleteProjectCommissionSettlement, updateBillingInvoice, invoiceAmounts, invoiceRows, saveInvoice, saveCustomer, customerDeletePreview, deleteCustomer, companyProjectDefaults, saveProject, projectDeletePreview, deleteProject, projectMergePreview, mergeProject, saveEmployee, employeeUsage, deleteEmployee, saveVendor, saveMaterial, deleteMaterial, materialInventorySummary, setMaterialOpeningStock, addInventoryReceipt, inventoryReceiptPayablePreview, recordInventoryReceiptPayable, saveMaterialUsage, assignMaterialUsageEmployee, deleteMaterialUsage, saveProjectCost, deleteProjectCost, quotationTotals, nextQuotationNumber, quotationPriceFor, saveQuotationPrice, saveQuotationBundle, saveQuotationUnitPreset, quotationPublicNotePresets, saveQuotationPublicNotePreset, deleteQuotationPublicNotePreset, saveQuotation, setQuotationStatus, quotationUsage, deleteQuotation, cancelQuotationConfirmation, createQuotationRevision, saveQuotationTemplate, confirmedQuotationItems, projectPricingMode, contractSources, billedContractAmount, num };
-  Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows});
+  Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows,inputInvoiceSourceIds});
   Object.assign(rawStore,{commissionAgreementScopes,createCommissionAgreement,commissionFinalizationPreview,finalizeCommissionAgreements,cancelCommissionAgreement});
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;
   rawStore.materialUsageInventoryPreview=materialUsageInventoryPreview;
+  rawStore.materialLineAmount=materialLineAmount;
   Object.assign(rawStore,{materialMonthlySettlementPreview,closeMaterialMonthlySettlement});
   const publicStore={
     getState:()=>publishedState,
