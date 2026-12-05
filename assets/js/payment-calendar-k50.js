@@ -122,5 +122,60 @@
     select?.addEventListener('change',()=>{if(select.value==='override'&&customerProvider)fill(form,customerProvider());refresh()});
     refresh();
   }
-  return {normalize,effective,entries,snapshot,fields,read,fill,bind,dateFor,weekdayShift,monthShift};
+  function todayTaipei(){
+    const bits=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
+    return bits.year+'-'+bits.month+'-'+bits.day;
+  }
+  function upcoming(data,now=todayTaipei()){
+    if(!isDate(now))throw Error('今天日期無效');
+    const customers=new Map((data.customers||[]).map(c=>[c.id,c]));
+    const month=now.slice(0,7),months=[month,monthShift(month,1),monthShift(month,2)];
+    const result=[];
+    for(const project of data.projects||[]){
+      const rule=effective(project,customers.get(project.customer));
+      if(!rule||project.status==='已完工')continue;
+      for(const m of months)for(const cycle of entries(rule,m)){
+        // A schedule expresses expected dates, not a promise that payment happened.
+        for(const [kind,date] of [['billing',cycle.billingDate],['payment',cycle.expectedPaymentDate]]){
+          const horizon=new Date(now+'T12:00:00Z').getTime(),target=new Date(date+'T12:00:00Z').getTime();
+          const days=Math.round((target-horizon)/86400000);
+          if(days < -7 || days > 45)continue;
+          result.push({projectId:project.id,projectName:project.name,customerName:project.customerName||customers.get(project.customer)?.name||'',
+            kind,date,days,cycle:cycle.index,reminderDays:cycle.reminderDays,needsHolidayConfirmation:true});
+        }
+      }
+    }
+    return result.sort((a,b)=>a.date.localeCompare(b.date)||a.kind.localeCompare(b.kind)||a.projectName.localeCompare(b.projectName,'zh-Hant'));
+  }
+  function scheduleMarkup(data){
+    const items=upcoming(data),soon=items.filter(x=>x.kind==='billing'&&x.days>=0&&x.days<=x.reminderDays),
+      payment=items.filter(x=>x.kind==='payment'&&x.days>=0&&x.days<=30),
+      late=items.filter(x=>x.kind==='payment'&&x.days<0);
+    // Never label a scheduled date as a verified overdue invoice; reminders require actual receivables reconciliation.
+    return '<section class="k50-calendar-panel commission-panel" aria-label="建設公司請款與放款行事曆">'+
+      '<header><h2>請款與放款行事曆</h2><p>預計日期僅供追蹤；放款是否到帳，請以應收及銀行流水為準。</p></header>'+
+      '<div class="k50-calendar-kpis"><article><span>近期請款</span><strong>'+soon.length+'</strong></article>'+
+      '<article><span>30 日內預計放款</span><strong>'+payment.length+'</strong></article>'+
+      '<article><span>需查核的過去預計日</span><strong>'+late.length+'</strong></article></div>'+
+      (items.length?'<div class="k50-calendar-list">'+items.slice(0,20).map(item=>
+        '<div class="k50-calendar-entry"><time datetime="'+safe(item.date)+'">'+safe(item.date)+'</time>'+
+        '<span>'+safe(item.customerName+'｜'+item.projectName)+'</span><b>'+
+        (item.kind==='billing'?'請款截止':'預計放款')+'</b></div>').join('')+'</div>':
+        '<p class="k50-calendar-empty">尚未設定建設公司付款週期；可在「客戶主檔」或新增案場時設定。</p>')+
+      '<small>遇週末以設定方式推算；國定假日及建商實際撥款日仍須人工確認。</small></section>';
+  }
+  function mount(selector,data){
+    const host=document.querySelector(selector);
+    if(!host)return;
+    const old=host.querySelector(':scope > .k50-calendar-panel');
+    old?.remove();
+    const holder=document.createElement('div');
+    holder.innerHTML=scheduleMarkup(data);
+    const panel=holder.firstElementChild;
+    // Insert before project search/list, preserving existing navigation and handlers.
+    const target=host.querySelector(':scope > .commission-filters');
+    if(target)host.insertBefore(panel,target);
+    else host.appendChild(panel);
+  }
+  return {normalize,effective,entries,snapshot,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
 });
