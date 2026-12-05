@@ -78,15 +78,15 @@
   }
   function snapshot(project,customer,month){return entries(effective(project,customer),month)}
   function safe(text){return String(text??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
-  function fields(value,kind){
+  function fields(value,kind,editing=false){
     const input=kind==='project'?(value?.paymentCalendar||null):value?.paymentCalendar;
-    const mode=kind==='project'?(value?.paymentCalendarMode||'inherit'):(input?'override':'disabled');
+    const mode=kind==='project'?(value?.paymentCalendarMode||(editing?'unset':'inherit')):(input?'override':'disabled');
     const cfg=input||{cutoffs:'5,25',payments:'15,30',monthOffset:1,weekend:'none',reminderDays:3,note:''};
     const prefix=kind==='project'?'案場':'客戶';
     return '<section class="k50-calendar-fields" data-k50-kind="'+kind+'"><h3>'+prefix+'請款／放款週期</h3>'+
       '<p>固定日期逐期配對，例如每月 5 日請款 → 隔月 15 日放款，25 日 → 隔月 30 日。預計日期僅供提醒，不會直接入帳。</p>'+
       (kind==='project'?'<label><span>設定方式</span><select name="paymentCalendarMode">'+
-        [['inherit','沿用建設公司'],['override','此案場另訂'],['disabled','此案場不設定']].map(([v,t])=>'<option value="'+v+'" '+(mode===v?'selected':'')+'>'+t+'</option>').join('')+
+        (editing&&mode==='unset'?[['unset','尚未設定（保留舊案場）']]:[]).concat([['inherit','沿用建設公司'],['override','此案場另訂'],['disabled','此案場不設定']]).map(([v,t])=>'<option value="'+v+'" '+(mode===v?'selected':'')+'>'+t+'</option>').join('')+
         '</select></label>':'<label><span>是否啟用</span><select name="paymentCalendarMode"><option value="disabled" '+(mode==='disabled'?'selected':'')+'>暫不設定</option><option value="override" '+(mode==='override'?'selected':'')+'>設定請款／放款日</option></select></label>')+
       '<div class="k50-calendar-rule"><label><span>每期請款截止日（逗號分隔）</span><input name="paymentCalendarCutoffs" value="'+safe(cfg.cutoffs||'')+'" placeholder="5,25"></label>'+
       '<label><span>逐期對應放款日</span><input name="paymentCalendarPayments" value="'+safe(cfg.payments||'')+'" placeholder="15,30"></label>'+
@@ -99,7 +99,7 @@
   function read(form){
     const fd=new FormData(form),mode=String(fd.get('paymentCalendarMode')||'disabled');
     if(mode==='disabled')return {mode,calendar:null};
-    if(mode==='inherit')return {mode,calendar:null};
+    if(mode==='inherit'||mode==='unset')return {mode,calendar:null};
     if(mode!=='override')throw Error('請選擇付款條件設定方式');
     return {mode,calendar:normalize({enabled:true,cutoffs:String(fd.get('paymentCalendarCutoffs')||''),
       payments:String(fd.get('paymentCalendarPayments')||''),monthOffset:Number(fd.get('paymentCalendarOffset')),
@@ -131,12 +131,13 @@
   function upcoming(data,now=todayTaipei()){
     if(!isDate(now))throw Error('今天日期無效');
     const customers=new Map((data.customers||[]).map(c=>[c.id,c]));
-    const month=now.slice(0,7),months=[month,monthShift(month,1),monthShift(month,2)];
+    const month=now.slice(0,7);
     const result=[];
     for(const project of data.projects||[]){
       const rule=effective(project,customers.get(project.customer));
       if(!rule||project.status==='已完工')continue;
-      for(const m of months)for(const cycle of entries(rule,m)){
+      // A current-month deposit may belong to a previous-month construction bill.
+      for(let offset=-Math.max(1,rule.monthOffset);offset<=2;offset++)for(const cycle of entries(rule,monthShift(month,offset))){
         // A schedule expresses expected dates, not a promise that payment happened.
         for(const [kind,date] of [['billing',cycle.billingDate],['payment',cycle.expectedPaymentDate]]){
           const horizon=new Date(now+'T12:00:00Z').getTime(),target=new Date(date+'T12:00:00Z').getTime();
