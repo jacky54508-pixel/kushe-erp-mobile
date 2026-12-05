@@ -422,6 +422,8 @@
     $('#dashboard .structure-panel .panel-header h2').textContent=`${vm.month} 應收結算結構`;
     $('#dashboard .payroll-panel .panel-header h2').textContent=`${vm.month} 人事成本概況`;
     $('#trendCurrent').textContent = money(vm.revenue); const d = vm.deltas.revenue; $('#trendDelta').textContent = d.text; $('#trendDelta').className = d.className;
+    // K50: read-only schedule display; never derives real receipt or bank status from expected dates.
+    window.KushePaymentCalendar?.mount('#dashboard',vm.data);
     renderChart(); window.KusheIcons?.render(document);
     const count=dashboardScore(vm.data),updatedAt=vm.data?.meta?.updatedAt||'';
     const stamp=updatedAt&&Number.isFinite(Date.parse(updatedAt))?new Date(updatedAt).toLocaleString('zh-TW',{hour12:false}):'—';

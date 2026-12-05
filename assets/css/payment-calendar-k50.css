@@ -1,0 +1,23 @@
+/* K50 isolated candidate — scoped to new scheduling surfaces. */
+.k50-calendar-fields{border:1px solid #d8e2ed;border-radius:12px;padding:16px;margin:16px 0;min-width:0}
+.k50-calendar-fields h3{font-size:1rem;margin:0 0 7px;font-weight:700}
+.k50-calendar-fields p,.k50-calendar-fields>small{display:block;color:#64748b;font-size:.82rem;line-height:1.6;margin:4px 0 13px}
+.k50-calendar-fields>label,.k50-calendar-rule label{display:flex;flex-direction:column;gap:6px;min-width:0}
+.k50-calendar-fields label>span{font-size:.82rem;color:#334155;font-weight:600}
+.k50-calendar-fields input,.k50-calendar-fields select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:9px 10px;background:#fff;color:#1e293b;font:inherit}
+.k50-calendar-rule{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.k50-calendar-rule[hidden]{display:none!important}
+.k50-calendar-rule .wide{grid-column:1/-1}
+.k50-calendar-panel{margin:16px 0;padding:18px}
+.k50-calendar-panel>header h2{font-size:1.04rem;margin:0 0 5px}
+.k50-calendar-panel>header p,.k50-calendar-panel>small{font-size:.83rem;line-height:1.6;color:#64748b}
+.k50-calendar-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:14px 0}
+.k50-calendar-kpis article{padding:12px;border-radius:10px;background:#f1f5f9;display:flex;flex-direction:column;gap:5px}
+.k50-calendar-kpis span{font-size:.78rem;color:#475569}
+.k50-calendar-kpis strong{font-size:1.4rem;color:#0f172a}
+.k50-calendar-list{display:flex;flex-direction:column;border-top:1px solid #e2e8f0;margin-bottom:12px}
+.k50-calendar-entry{display:grid;grid-template-columns:105px minmax(0,1fr) 78px;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #e2e8f0;font-size:.87rem}
+.k50-calendar-entry span{min-width:0;overflow-wrap:anywhere}
+.k50-calendar-entry b{text-align:end;font-size:.8rem}
+.k50-calendar-empty{font-size:.85rem;color:#64748b}
+@media(max-width:600px){.k50-calendar-fields{padding:12px}.k50-calendar-rule{grid-template-columns:1fr}.k50-calendar-kpis{gap:6px}.k50-calendar-kpis article{padding:9px}.k50-calendar-entry{grid-template-columns:80px minmax(0,1fr);gap:6px}.k50-calendar-entry b{grid-column:2;text-align:start}}
