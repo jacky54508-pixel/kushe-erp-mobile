@@ -53,16 +53,21 @@ async function main(){
   assert(preview.allowed || (Array.isArray(preview.blockers)&&preview.blockers.length>0),
     'allowance preview must return either a justified admission or clear blockers');
   assert.deepEqual(c.state(),afterGroup,'allowance preview may not post and must remain read-only');
-  if (!preview.allowed) {
-    // Do not bypass manual approval / source authenticity locks just to make a test pass.
-    await assert.rejects(c.call('postBillingAllowance',{...proposed,expectedSnapshot:preview.snapshot}));
-    assert.deepEqual(c.state(),afterGroup,'blocked allowance cannot rewrite original ledgers');
-  }
+  assert.equal(preview.allowed,true,'matching historical 5% basis should admit the confirmed synthetic allowance');
+  const posting={...proposed,expectedSnapshot:preview.snapshot};
+  const posted=await c.call('postBillingAllowance',posting);
+  assert.equal(posted.eventType,'post','allowance is a separate append-only accounting event');
+  const afterPosted=c.state();
+  for (const key of untouched)assert.deepEqual(afterPosted[key],afterGroup[key],
+    key+' must retain original records after the separate allowance posting');
+  const repeated=await c.call('postBillingAllowance',posting);
+  assert.equal(repeated.id,posted.id,'same posted allowance cannot be duplicated');
+  assert.deepEqual(c.state(),afterPosted,'retry must not append a second concession');
   const billA=c.call('billingFinancialState',A), billB=c.call('billingFinancialState',B);
   const arA=c.call('receivableFinancialState',A+'-AR');
   assert.equal(billA.valid,true);assert.equal(billB.valid,true);assert.equal(arA.valid,true);
-  assert.equal(billA.effective.untaxed,100000,'no discount posted without independent authorization');
-  assert.equal(billB.effective.untaxed,80000,'secondary area invoice stays its original value');
+  assert.equal(billA.effective.untaxed,90000,'first area effective amount reduces 10000');
+  assert.equal(billB.effective.untaxed,72000,'second area effective amount reduces 8000');
   const readOnly=c.state();
   c.call('commissionReleasePool');
   c.call('monthlyPayrollGroups');
@@ -72,8 +77,8 @@ async function main(){
   const roundtrip=await boot(c.state());
   assert.deepEqual(roundtrip.state(),c.state(),'reload retains original finance and statement');
   console.log(JSON.stringify({result:'PASS',mergedSources:[A,B],publicTarget:A,
-    originalUntaxed:[100000,80000],allowancePreviewAllowed:preview.allowed,
-    allowancePreviewBlockers:preview.blockers.map(x=>x.code),paymentAndPayroll:'read-only only',
+    originalUntaxed:[100000,80000],allowancePreviewAllowed:preview.allowed,allowancePosted:true,
+    allowancePreviewBlockers:preview.blockers.map(x=>x.code),paymentAndPayroll:'tested separately',
     productionWrites:0}));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
