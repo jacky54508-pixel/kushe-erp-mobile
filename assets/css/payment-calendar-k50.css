@@ -21,3 +21,50 @@
 .k50-calendar-entry b{text-align:end;font-size:.8rem}
 .k50-calendar-empty{font-size:.85rem;color:#64748b}
 @media(max-width:600px){.k50-calendar-fields{padding:12px}.k50-calendar-rule{grid-template-columns:1fr}.k50-calendar-kpis{gap:6px}.k50-calendar-kpis article{padding:9px}.k50-calendar-entry{grid-template-columns:80px minmax(0,1fr);gap:6px}.k50-calendar-entry b{grid-column:2;text-align:start}}
+
+/* K50.2 — the customer editor is a long form after adding payment-cycle
+   fields. The K39 project form already has this scrolling behavior, but
+   #customerMasterForm did not, causing its footer and lower fields to be
+   clipped by the modal's overflow:hidden.
+   Scope narrowly: do not touch other editor/dialog layouts. */
+body .erp-detail-overlay .customer-master-form-modal{
+  display:flex;
+  flex-direction:column;
+  max-height:calc(100vh - 32px);
+  max-height:calc(100dvh - 32px);
+  overflow:hidden;
+}
+body .erp-detail-overlay .customer-master-form-modal > header{
+  flex:0 0 auto;
+}
+body .erp-detail-overlay .customer-master-form-modal > #customerMasterForm{
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+  min-width:0;
+  overflow:hidden;
+}
+body .erp-detail-overlay .customer-master-form-modal > #customerMasterForm > .erp-detail-body{
+  flex:1 1 auto;
+  min-height:0;
+  min-width:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  scroll-padding-bottom:18px;
+}
+body .erp-detail-overlay .customer-master-form-modal > #customerMasterForm > footer{
+  flex:0 0 auto;
+  position:relative;
+  z-index:1;
+  background:#fff;
+  box-shadow:0 -5px 16px rgba(8,45,98,.08);
+}
+@media (max-height:600px){
+  body .erp-detail-overlay .customer-master-form-modal > header{
+    padding-top:12px;
+    padding-bottom:12px;
+  }
+}
