@@ -21,7 +21,10 @@ function allowance(doc) {
     allocations,approvedGrossReduction:18900,invoiceEvidence:[],idempotencyKey:'SYN-K48.2-ALLOWANCE',confirmed:true};
 }
 async function main(){
-  const c=await boot(newSeed());
+  const seed=newSeed();
+  // This billing fixture carries verified 5% invoices; material monthly tests use a separate 8% configuration.
+  seed.settings.defaultTax=5;
+  const c=await boot(seed);
   const before=c.state();
   const originals=[A,B].map(id=>record(find(before,'billings',id)));
   const input=groupInput(c);
