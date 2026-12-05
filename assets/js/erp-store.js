@@ -7252,13 +7252,14 @@
     // K50: no retroactive edits to old projects or their already-issued documents.
     if (hasOwn(values,'paymentCalendarMode')) {
       const calendarMode=String(values.paymentCalendarMode);
-      if (!['inherit','override','disabled'].includes(calendarMode))throw new Error('案場付款週期設定無效');
+      if (!['unset','inherit','override','disabled'].includes(calendarMode))throw new Error('案場付款週期設定無效');
       if(calendarMode==='override'){
         if(!values.paymentCalendar||values.paymentCalendar.schema!=='kushe-payment-calendar-v1'||values.paymentCalendar.enabled!==true)
           throw new Error('案場付款週期資料待核對');
         row.paymentCalendar=storeStateClone(values.paymentCalendar);
       } else delete row.paymentCalendar;
-      row.paymentCalendarMode=calendarMode;
+      if(calendarMode==='unset')delete row.paymentCalendarMode;
+      else row.paymentCalendarMode=calendarMode;
     }
     if(!id)state.projects.unshift(row); persist(`${id?'修改':'新增'}案場 ${row.name}｜同步公司預設`); return row;
   }
