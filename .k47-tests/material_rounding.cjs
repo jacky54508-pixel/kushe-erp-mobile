@@ -61,6 +61,30 @@ async function ordinaryPurchases() {
   assert.deepEqual(store.prohibited,[]);
 }
 
+async function individualReceiptAudit() {
+  const setup = await boot(newSeed());
+  const booked = await setup.call('addInventoryReceipt', purchase('AUDIT','2.01','50',''));
+  const historical = setup.state();
+  async function mismatch(store) {
+    const before = store.state();
+    const audit = await store.call('financialIntegrityAudit');
+    const payable = audit.payables.find(row=>row.id===booked.payableId);
+    assert.deepEqual(store.state(),before,'the financial audit must be read only');
+    return payable.materialLinkMismatch;
+  }
+  assert.equal(await mismatch(setup),false,'new individual receipt uses decimal rounding in the audit');
+  const receipt = historical.inventoryReceipts.find(row=>row.id===booked.id);
+  const payable = historical.payables.find(row=>row.id===booked.payableId);
+  receipt.amount = payable.amount = 100;
+  assert.equal(await mismatch(await boot(historical)),true,'matching linked amounts cannot mask an incorrect new line');
+  delete receipt.amountRounding;
+  assert.equal(await mismatch(await boot(historical)),false,'an old individual receipt still verifies under its original rule');
+  receipt.amount = '100';
+  assert.equal(await mismatch(await boot(historical)),false,'read-only audit retains numeric-text support for old single receipts');
+  receipt.amount = payable.amount = 99;
+  assert.equal(await mismatch(await boot(historical)),true,'a mismatched old individual receipt must still be reported');
+}
+
 async function historicalMonthlyLines() {
   const setup = await boot(newSeed());
   const request = purchase('LEGACY', '2.01', '50');
@@ -143,6 +167,7 @@ async function usageEdits() {
 
 (async()=>{
   await ordinaryPurchases();
+  await individualReceiptAudit();
   await historicalMonthlyLines();
   await usageEdits();
   console.log('PASS: decimal material previews, receipts, monthly invoices and payment, historical lines, usage edits');

@@ -15,6 +15,7 @@ import interface_acceptance as app
 BASE_FIXTURE = app.build_fixture
 PAYABLE_A = "SYN-K35-PAYABLE"
 PAYABLE_B = "SYN-K47-PAYABLE"
+PAYABLE_C = "SYN-K47-CONCURRENT"
 VENDOR = "SYN-K35-VENDOR"
 PROJECT = "SYN-K30-PROJECT-A"
 MATERIAL = "K47 材料金額驗收（合成）"
@@ -24,9 +25,10 @@ def fixture(base):
     state = BASE_FIXTURE(base)
     first = next(row for row in state["payables"] if row["id"] == PAYABLE_A)
     first.update(amount=1000, payableNo="AP-K47-1000")
-    second = deepcopy(first)
-    second.update(id=PAYABLE_B, amount=3000, payableNo="AP-K47-3000")
-    state["payables"].append(second)
+    for payable_id, amount in ((PAYABLE_B, 3000), (PAYABLE_C, 500)):
+        extra = deepcopy(first)
+        extra.update(id=payable_id, amount=amount, payableNo=f"AP-K47-{amount}")
+        state["payables"].append(extra)
     return state
 
 
@@ -88,15 +90,32 @@ def invoice_checks(page, report, device):
     check("pending list entry opens only its own payable",
           source.input_value() == PAYABLE_A and source.is_disabled() and amount.input_value() == "1000")
     submit(form)
+
+    create.click()
+    source.select_option(PAYABLE_C)
+    competing = app.finance.call(page, "saveInvoice", {
+        "invoiceType": "input", "sourceId": PAYABLE_C, "taxMode": "未稅", "amount": 500,
+        "invoiceNumber": "AB47000002", "invoiceDate": "2026-10-20", "status": "issued",
+    })
+    check("second writer can take the source while Add is open", competing["ok"])
+    before_retry = app.finance.public(page)
+    form.locator('[type="submit"]').click()
+    page.locator("#toastHost .toast").filter(has_text="此應付無法新增進項發票").wait_for()
+    check("stale Add stays open and cannot change the saved invoice",
+          form.is_visible() and app.finance.public(page) == before_retry)
+    form.locator('[data-close-detail]').last.click()
+
     snapshot = app.finance.public(page)
     create.click()
     check("all sources already invoiced prevents another save",
-          not sources(form) and form.locator('[type="submit"]').is_disabled())
+          not sources(form) and form.locator('[type="submit"]').is_disabled()
+          and "已登錄的發票請從原列按「編輯」" in form.locator('[data-monthly-invoice-note]').inner_text())
     form.locator('[data-close-detail]').last.click()
     check("opening and cancelling did not modify invoices", app.finance.public(page) == snapshot)
     check("unrelated invoices, payables and bank entries unchanged",
           original["payables"] == snapshot["payables"] and original["bankTransactions"] == snapshot["bankTransactions"]
-          and original["invoices"] == [row for row in snapshot["invoices"] if row.get("payableId") not in (PAYABLE_A,PAYABLE_B)])
+          and original["invoices"] == [row for row in snapshot["invoices"]
+                                        if row.get("payableId") not in (PAYABLE_A, PAYABLE_B, PAYABLE_C)])
 
 
 def material_checks(page, report, device):
