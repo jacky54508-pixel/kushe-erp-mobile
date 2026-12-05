@@ -28,7 +28,7 @@ async function main(){
   assert.equal(c.commits.length,0,'preview must not write');
   const doc=await c.call('saveExternalBillingDocument',input);
   assert.equal(doc.status,'active');
-  assert.deepEqual(doc.sourceIds,[A,B]);
+  assert.deepEqual(record(doc.sourceIds),[A,B]);
   assert.equal(doc.targetBillingId,A,'only chosen target area faces the customer');
   const afterGroup=c.state();
   assert.equal(find(afterGroup,'billings',A).project,originals[0].project);
