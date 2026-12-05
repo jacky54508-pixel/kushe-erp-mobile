@@ -1,0 +1,37 @@
+name: K50 published public site read-only smoke
+on:
+  push:
+    branches: [codex/k50-postrelease-public-smoke]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  verify-public-assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Confirm branch is exact K50 main plus audit files
+        run: |
+          git merge-base --is-ancestor 54be9fd8c2fa2291b2055a2fc50beb3b0846cb95 HEAD
+          git diff --name-only 54be9fd8c2fa2291b2055a2fc50beb3b0846cb95 HEAD | while read -r p; do
+            case "$p" in
+              .k50-postrelease/live_public_smoke.py|.github/workflows/k50-postrelease-public-smoke.yml) ;;
+              *) echo "::error::Unexpected changed file: $p"; exit 1;;
+            esac
+          done
+      - name: Compare live K50 static files to release commit
+        env:
+          K50_AUDIT_OUTPUT: ${{ runner.temp }}/k50-public-smoke.json
+        run: python3 .k50-postrelease/live_public_smoke.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k50-public-site-readonly-verification
+          path: ${{ runner.temp }}/k50-public-smoke.json
+          if-no-files-found: warn
+          retention-days: 14
