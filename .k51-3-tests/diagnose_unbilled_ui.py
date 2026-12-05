@@ -53,7 +53,7 @@ def main():
           report.check('fixture preview safe',bool(result['preview'].get('safe')),result['preview'])
           report.check('batch row in DOM',any(e['batch']==args[0] for e in result['entries']),result['entries'])
           if target_count:
-            el=page.locator('[data-daily-unbilled="'+args[0]+'"]').first
+            el=page.locator('[data-daily-unbilled="'+args[0]+'"]:visible').first
             report.check('unbilled button visible',el.is_visible())
             el.click()
             report.check('edit form opens',page.locator('#dailyWorkForm').is_visible())
