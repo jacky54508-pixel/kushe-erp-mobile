@@ -75,16 +75,46 @@ class SharedCAS:
       'last_writer_mode':body['writer_mode'],'last_base_sync_version':before}]}
    raise RuntimeError('SYN_K55_UNEXPECTED_METHOD '+str(method)+' '+path)
 
-def install_second(context,server,report,baseline):
+def install_second(context,server,report,source_raw):
+ # A committed Store snapshot is backed by more than the 'main' key. Copy
+ # the COMPLETE synthetic IndexedDB / Emergency / transaction-token layers
+ # from the owned first profile into a fresh second profile, before Store JS
+ # loads, rather than constructing an internally inconsistent half-clone.
  base.restrict(context,server,report,'device-B')
  page=base.open_page(context,server)
- report.check('device B starts with its own empty profile and same synthetic snapshot',
-  page.evaluate('x=>__k28Seed(x)',baseline) is True)
+ cloned=page.evaluate(r'''async src=>{
+   if(location.hostname!=='127.0.0.1'||!src?.idb?.main?.meta?.k28Synthetic)
+     throw Error('K55_SYNTHETIC_RAW_ONLY');
+   if(localStorage.length||sessionStorage.length||(await indexedDB.databases()).length)
+     throw Error('K55_FRESH_SECOND_PROFILE_REQUIRED');
+   const db=await new Promise((resolve,reject)=>{
+     const q=indexedDB.open('KuSheERP25_Core34_DB',1);
+     q.onupgradeneeded=()=>q.result.createObjectStore('erp');
+     q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+   });
+   try {
+     await new Promise((resolve,reject)=>{
+       const tx=db.transaction('erp','readwrite'),store=tx.objectStore('erp');
+       for(const [key,value] of Object.entries(src.idb)){
+         if(value!==null&&value!==undefined)store.put(value,key);
+       }
+       tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+     });
+   }finally{db.close();}
+   for(const [key,value] of Object.entries(src.local)){
+     if(value!==null&&value!==undefined)localStorage.setItem(key,value);
+   }
+   for(const [key,value] of Object.entries(src.session)){
+     if(value!==null&&value!==undefined)sessionStorage.setItem(key,value);
+   }
+   return true;
+ }''',source_raw)
+ report.check('device B clones all committed synthetic storage layers into fresh independent context',cloned is True)
  page.add_script_tag(url=server.origin+'/assets/js/erp-store.js')
  loaded=base.call(page,'load')
- report.check('device B actual Store loads identical saved snapshot',loaded['ok'],loaded if not loaded['ok'] else None)
+ report.check('device B actual Store loads byte-consistent committed snapshot',loaded['ok'],loaded if not loaded['ok'] else None)
  report.check('two independent IndexedDB stores hold identical starting record sets',
-  base.public(page)==baseline)
+  base.public(page)==source_raw['idb']['main'])
  return page
 
 def apply_bridge(page,shared):
@@ -103,7 +133,7 @@ def run(browser,server,report):
  try:
   page_a,before_a=base.boot(ctx_a,server,report,'device-A')
   original=base.public(page_a)
-  page_b=install_second(ctx_b,server,report,original)
+  page_b=install_second(ctx_b,server,report,base.raw(page_a))
   device.mount(page_a,server,original,trusted=True)
   device.mount(page_b,server,original,trusted=True)
   shared=SharedCAS(page_a.evaluate('()=>JSON.parse(JSON.stringify(__k38Remote.data))'))
