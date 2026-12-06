@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only 53afe54dc22b7bfadf9124f18220bb9711704c28...HEAD > /tmp/k51-source
-          if grep -vE '^(\.k51-[0-9]+-(audit|tests)/|\.github/workflows/k51-[0-9]+[^/]*\.yml)'' /tmp/k51-source; then
+          if grep -vE '^(\.k51-[0-9]+-(audit|tests)/|\.github/workflows/k51-[0-9]+[^/]*\.yml)' /tmp/k51-source; then
             echo "::error::Non-audit source changed"
             exit 1
           fi
