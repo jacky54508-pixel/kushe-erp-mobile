@@ -197,6 +197,87 @@ check('button navigates to existing AR module instead of mutating',output.includ
  check('invalid allowance never displays stale raw total as confirmed',
   row.amount===null&&row.received===null&&row.outstanding===null&&row.retentionDue===null);
 }
+// K57.2 strengthened proof: bank identity must be internally consistent.
+{
+ const x=base();x.bankTransactions[0].sourceId='SYN-R2';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('conflicting sourceId and receiptId never establish verified bank cash',
+   row.bankCredit===0&&row.bankStatus==='待核對'&&row.status==='待核對');
+}
+{
+ const x=base();x.bankTransactions[0].sourceType='salary_payment';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('salary-type bank tx with stale receiptId cannot be receivable cash',
+   row.bankCredit===0&&row.bankStatus==='待核對');
+}
+{
+ const x=base();x.bankTransactions[0].receivableId='SYN-AR2';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('bank tx referencing another AR cannot be assigned by receipt ID alone',
+   row.bankCredit===0&&row.bankStatus==='待核對');
+}
+{
+ const x=base();x.receipts[0].bankId='SYN-BANK-A';
+ x.bankTransactions[0].bankId='SYN-BANK-B';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('conflicting explicit bank accounts fail closed',row.bankCredit===0&&row.bankStatus==='待核對');
+}
+{
+ const x=base();x.bankTransactions[0].amount=5000;
+ x.bankTransactions[0].actualCredit=4990;
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('bank amount and actualCredit conflict is not verified cash',
+   row.bankCredit===0&&row.status==='待核對');
+}
+{
+ const x=base();
+ x.receipts.push({...x.receipts[0]});
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('duplicate receipt IDs must not count any bank amount twice',
+   row.bankCredit===0&&row.bankStatus==='待核對');
+}
+{
+ const x=base();x.receipts[0].chequeId='SYN-CH1';
+ x.receivables[0].receivableCheques=[{
+   id:'SYN-CH1',status:'cleared',receiptId:'SYN-R1',bankTransactionId:'SYN-T1'
+ }];
+ x.bankTransactions[0].chequeId='SYN-CH1';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('genuinely cleared ticket with matching source and bank may be counted',
+   row.bankCredit===5000&&row.bankStatus==='銀行已核對');
+}
+{
+ const x=base();x.receipts[0].chequeId='SYN-CH1';
+ x.receivables[0].receivableCheques=[{
+   id:'SYN-CH1',status:'pending',receiptId:'SYN-R1',bankTransactionId:'SYN-T1'
+ }];
+ x.bankTransactions[0].chequeId='SYN-CH1';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('pending ticket must not count as bank cash even if inconsistent tx exists',
+   row.bankCredit===0&&row.bankStatus==='支票／代收未入帳');
+}
+{
+ const x=base();x.receipts[0].chequeId='SYN-CH1';
+ x.receivables[0].receivableCheques=[{
+   id:'SYN-CH1',status:'cleared',receiptId:'SYN-R2',bankTransactionId:'SYN-T1'
+ }];
+ x.bankTransactions[0].chequeId='SYN-CH1';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('cheque cleared against another receipt does not give credit',
+   row.bankCredit===0&&row.bankStatus==='支票／代收未入帳');
+}
+{
+ const x=base();x.receipts[0].paymentMethod='支票';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('legacy posted cheque without chequeId retains valid bank source evidence',
+   row.bankCredit===5000&&row.bankStatus==='銀行已核對');
+}
+{
+ const x=base();x.bankTransactions[0].retentionReceiptId='SYN-RET1';
+ const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
+ check('bank tx cannot claim receipt and retention origins at the same time',
+   row.bankCredit===0&&row.bankStatus==='待核對');
+}
 check('no actual finance data was touched in any test case',
  state.bankTransactions[0].direction==='in'&&state.receivables[0].amount===9000);
 console.log(JSON.stringify({status:'PASS',assertions:pass,fail:0,mode:'isolated-synthetic-only',
