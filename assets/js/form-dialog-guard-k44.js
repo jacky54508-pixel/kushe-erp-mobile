@@ -267,14 +267,6 @@
   document.addEventListener('keydown', event => {
     // The quick-project child's original Escape handler runs at the layer.
     if (active?.form.id === 'dailyQuickProjectForm' && event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) requestClose(active, event);
-    // The original quote/daily forms can leave focus on their header close button
-    // after Tab navigation. Intercept only that exact button's Escape before a
-    // nested layer can stop propagation; retain every existing unsaved/busy gate.
-    if (active && (active.form.id === 'quotationForm' || active.form.id === 'dailyWorkForm')
-        && event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
-        && event.target instanceof Element
-        && event.target.matches('.commission-drawer-close,.quotation-close')
-        && active.dialog.contains(event.target)) requestClose(active, event);
   }, true);
   document.addEventListener('keydown', event => {
     if (!active || event.isComposing || event.keyCode === 229) return;
