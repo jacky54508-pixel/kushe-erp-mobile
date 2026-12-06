@@ -113,35 +113,65 @@
 
   // Exact receipt IDs + one inward bank source are needed to describe money
   // as a verified bank credit. Uncashed cheque / employee cash are not cash in bank.
-  function receiptBankCheck(receipts,transactions,kind) {
+  function receiptBankCheck(receipts,transactions,kind,cheques=[]) {
     let credited=0,verified=0,unverified=0,pendingCheque=0;
     const seen=new Set();
+    const current=kind==='current';
+    const allowed=current ? ['receipt','receivable_receipt'] : ['retention_receipt'];
     for (const receipt of receipts) {
-      if (!id(receipt.id)) { unverified++; continue; }
-      const cashPending = kind==='current' &&
-        (receipt.chequeId || receipt.collectionType==='employee_cash' && receipt.handoverStatus==='pending');
+      const receiptId=id(receipt && receipt.id);
+      if (!receiptId) { unverified++; continue; }
+      // A cheque is not bank cash before an explicitly cleared ticket with a
+      // matching receipt ID and transaction ID (legacy settled cheques have
+      // no chequeId and remain governed by ordinary historical bank evidence).
+      const chequeId=current ? id(receipt.chequeId) : '';
+      if (chequeId) {
+        const ticket=cheques.filter(x=>id(x && x.id)===chequeId);
+        if (ticket.length!==1 || ticket[0].status!=='cleared' ||
+            id(ticket[0].receiptId)!==receiptId ||
+            !id(receipt.bankTransactionId) ||
+            id(ticket[0].bankTransactionId)!==id(receipt.bankTransactionId)) {
+          pendingCheque++;
+          continue;
+        }
+      }
+      const pendingCash=current && receipt.collectionType==='employee_cash' &&
+        receipt.handoverStatus==='pending';
       const matches=transactions.filter(tx => {
-        const source = id(tx.sourceType);
-        const related = kind==='current' ?
-          id(tx.receiptId)===id(receipt.id) ||
-            (['receipt','receivable_receipt'].includes(source) && id(tx.sourceId)===id(receipt.id)) :
-          id(tx.retentionReceiptId)===id(receipt.id) ||
-            source==='retention_receipt' && id(tx.sourceId)===id(receipt.id);
-        if (!related) return false;
-        return !id(receipt.bankTransactionId) || id(tx.id)===id(receipt.bankTransactionId);
+        const source=id(tx.sourceType);
+        const direct=id(current ? tx.receiptId : tx.retentionReceiptId)===receiptId;
+        const related=allowed.includes(source)&&id(tx.sourceId)===receiptId;
+        return (direct || related) &&
+          (!id(receipt.bankTransactionId) || id(tx.id)===id(receipt.bankTransactionId));
       });
       if (matches.length!==1 || !id(matches[0].id) || seen.has(id(matches[0].id))) {
-        if (cashPending) pendingCheque++;
+        if (pendingCash) pendingCheque++;
         else unverified++;
         continue;
       }
-      const tx=matches[0];
+      const tx=matches[0], source=id(tx.sourceType);
+      // Conflicting source IDs, payment types or bank accounts invalidate a
+      // bank match even if one alias happens to equal the requested receipt.
+      const directId=id(current ? tx.receiptId : tx.retentionReceiptId);
+      const otherKindId=id(current ? tx.retentionReceiptId : tx.receiptId);
+      const receiptBank=id(receipt.handoverBankId || receipt.bankAccountId || receipt.bankId);
+      const transactionBank=id(tx.bankAccountId || tx.bankId);
       const amount=firstAmount([tx.actualCredit,tx.amount,tx.netAmount]);
       const net=firstAmount([receipt.netAmount,
         nonnegative(receipt.amount)!==null && nonnegative(receipt.fee)===0 ? receipt.amount : undefined]);
-      if (tx.direction!=='in' || amount===null || net===null ||
-        Math.abs(amount-net)>0.02 || cashPending && receipt.collectionType==='employee_cash') {
-        unverified++; continue;
+      const amountFields=[tx.actualCredit,tx.amount,tx.netAmount].map(nonnegative).filter(x=>x!==null);
+      const conflicting= !allowed.includes(source) ||
+        id(tx.sourceId) && id(tx.sourceId)!==receiptId ||
+        directId && directId!==receiptId ||
+        otherKindId ||
+        id(tx.receivableId) && id(tx.receivableId)!==id(receipt.receivableId) ||
+        receiptBank && transactionBank && receiptBank!==transactionBank ||
+        chequeId && id(tx.chequeId) && id(tx.chequeId)!==chequeId ||
+        amountFields.some(x=>Math.abs(x-amount)>0.02);
+      if (tx.direction!=='in' || amount===null || net===null || conflicting ||
+          Math.abs(amount-net)>0.02 || pendingCash) {
+        unverified++;
+        continue;
       }
       seen.add(id(tx.id));
       credited+=amount;verified++;
@@ -213,15 +243,21 @@
       const expected=expectedDate(ar,billing,projectRow,customer,cal);
       const receipts=array(data,'receipts').filter(x=>id(x.receivableId)===id(ar.id));
       const retentions=array(data,'retentionReceipts').filter(x=>id(x.receivableId)===id(ar.id));
-      if(receipts.some(x=>id(x.id) && (receiptIds.get(id(x.id))||[]).length!==1) ||
-         retentions.some(x=>id(x.id) && (retentionIds.get(id(x.id))||[]).length!==1))
-        issueOnce(issues,'收款單編號不唯一');
-      // Duplicated AR IDs cannot safely attribute even a uniquely numbered receipt.
+      const uniqueReceipts=receipts.every(x=>id(x.id) &&
+        (receiptIds.get(id(x.id))||[]).length===1);
+      const uniqueRetentions=retentions.every(x=>id(x.id) &&
+        (retentionIds.get(id(x.id))||[]).length===1);
+      if(!uniqueReceipts || !uniqueRetentions)
+        issueOnce(issues,'收款單編號不存在或不唯一');
+      // Duplicated AR and receipt IDs cannot safely attribute even one bank credit.
       const arIdUnique=(arIds.get(id(ar.id))||[]).length===1;
-      const bank=arIdUnique ? receiptBankCheck(receipts,transactions,'current') :
-        {credited:0,verified:0,unverified:receipts.length,pendingCheque:0,count:receipts.length,status:'待核對'};
-      const retentionBank=arIdUnique ? receiptBankCheck(retentions,transactions,'retention') :
-        {credited:0,verified:0,unverified:retentions.length,pendingCheque:0,count:retentions.length,status:'待核對'};
+      const blocked={credited:0,verified:0,unverified:1,pendingCheque:0,count:0,status:'待核對'};
+      const bank=arIdUnique && uniqueReceipts ?
+        receiptBankCheck(receipts,transactions,'current',Array.isArray(ar.receivableCheques)?ar.receivableCheques:[]) :
+        {...blocked,count:receipts.length};
+      const retentionBank=arIdUnique && uniqueRetentions ?
+        receiptBankCheck(retentions,transactions,'retention') :
+        {...blocked,count:retentions.length};
       if(bank.unverified>0 || retentionBank.unverified>0)
         issueOnce(issues,'部分收款尚未與唯一銀行流水核對');
       if(values.received!==null && values.received>0 && bank.count===0)
