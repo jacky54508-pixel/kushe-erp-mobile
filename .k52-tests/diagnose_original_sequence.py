@@ -58,6 +58,20 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
                  'geometry':f.evaluate(INSPECT)})
   dialog.evaluate(legacy.FOCUS_EDGE,'first')
   stages.append({'stage':'pre-escape','geometry':f.evaluate(INSPECT)})
+  page.evaluate("""() => {
+    window.__k52Keys = [];
+    for(const capture of [true,false]){
+      document.addEventListener('keydown', event => {
+        if(event.key !== 'Escape') return;
+        window.__k52Keys.push({
+          phase:capture?'capture':'bubble',target:event.target?.outerHTML?.slice(0,350)||'',
+          prevented:event.defaultPrevented,cancelBubble:event.cancelBubble,
+          active:document.activeElement?.outerHTML?.slice(0,350)||'',
+          sourceDialog:document.querySelector('#quotationForm:visible,#dailyWorkForm:visible')?.outerHTML?.slice(0,250)||''
+        });
+      },capture);
+    }
+  }""")
   js_dialogs=[]
   def handle_js_dialog(d):
    js_dialogs.append({'type':d.type,'message':d.message[:250]})
@@ -66,6 +80,7 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
   page.keyboard.press('Escape')
   legacy.settle(page)
   escape_closed=not f.is_visible()
+  keys=page.evaluate('()=>window.__k52Keys')
   stages.append({'stage':'escape','closed':escape_closed,
     'geometry':f.evaluate(INSPECT) if not escape_closed else None})
   fallback=[]
@@ -83,7 +98,7 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
     except Exception as exc:item.update(clickTrial='FAIL',error=str(exc)[:850])
     fallback.append(item)
     if not f.is_visible():break
-  result={'device':device,'module':module,'escapeClosed':escape_closed,'confirmationDialogs':js_dialogs,
+  result={'device':device,'module':module,'escapeClosed':escape_closed,'confirmationDialogs':js_dialogs,'escapeKeyTrace':keys,
     'submitTrial':submit_status,'firstFocusInside':first,'lastFocusInside':last,
     'afterShiftFocusInside':after_shift,'afterTabFocusInside':after_tab,
     'fallback':fallback,'stages':stages}
@@ -134,7 +149,7 @@ def main():
   report.data['k5110']=data;report.flush()
   (out/'DIAGNOSIS.json').write_text(json.dumps(data,ensure_ascii=False,indent=2))
   print(json.dumps({'status':report.data['status'],'passCount':report.data['passCount'],
-    'failCount':report.data['failCount'],'dialogs':[{k:v for k,v in r.items() if k in ('device','module','escapeClosed','submitTrial','firstFocusInside','lastFocusInside','afterShiftFocusInside','afterTabFocusInside','fallback','confirmationDialogs','error')} for r in data['dialogs']],
+    'failCount':report.data['failCount'],'dialogs':[{k:v for k,v in r.items() if k in ('device','module','escapeClosed','submitTrial','firstFocusInside','lastFocusInside','afterShiftFocusInside','afterTabFocusInside','fallback','confirmationDialogs','escapeKeyTrace','error')} for r in data['dialogs']],
     'ar':data['emptyState']},ensure_ascii=False)[:11000])
  return 0 if report.data['status']=='PASS' else 1
 if __name__=='__main__':raise SystemExit(main())
