@@ -58,6 +58,11 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
                  'geometry':f.evaluate(INSPECT)})
   dialog.evaluate(legacy.FOCUS_EDGE,'first')
   stages.append({'stage':'pre-escape','geometry':f.evaluate(INSPECT)})
+  js_dialogs=[]
+  def handle_js_dialog(d):
+   js_dialogs.append({'type':d.type,'message':d.message[:250]})
+   d.accept()
+  page.on('dialog',handle_js_dialog)
   page.keyboard.press('Escape')
   legacy.settle(page)
   escape_closed=not f.is_visible()
@@ -78,7 +83,7 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
     except Exception as exc:item.update(clickTrial='FAIL',error=str(exc)[:850])
     fallback.append(item)
     if not f.is_visible():break
-  result={'device':device,'module':module,'escapeClosed':escape_closed,
+  result={'device':device,'module':module,'escapeClosed':escape_closed,'confirmationDialogs':js_dialogs,
     'submitTrial':submit_status,'firstFocusInside':first,'lastFocusInside':last,
     'afterShiftFocusInside':after_shift,'afterTabFocusInside':after_tab,
     'fallback':fallback,'stages':stages}
@@ -129,7 +134,7 @@ def main():
   report.data['k5110']=data;report.flush()
   (out/'DIAGNOSIS.json').write_text(json.dumps(data,ensure_ascii=False,indent=2))
   print(json.dumps({'status':report.data['status'],'passCount':report.data['passCount'],
-    'failCount':report.data['failCount'],'dialogs':[{k:v for k,v in r.items() if k in ('device','module','escapeClosed','submitTrial','firstFocusInside','lastFocusInside','afterShiftFocusInside','afterTabFocusInside','fallback','error')} for r in data['dialogs']],
+    'failCount':report.data['failCount'],'dialogs':[{k:v for k,v in r.items() if k in ('device','module','escapeClosed','submitTrial','firstFocusInside','lastFocusInside','afterShiftFocusInside','afterTabFocusInside','fallback','confirmationDialogs','error')} for r in data['dialogs']],
     'ar':data['emptyState']},ensure_ascii=False)[:11000])
  return 0 if report.data['status']=='PASS' else 1
 if __name__=='__main__':raise SystemExit(main())
