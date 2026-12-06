@@ -87,8 +87,13 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
    d.accept()
   page.on('dialog',handle_js_dialog)
   page.keyboard.press('Escape')
-  legacy.settle(page)
-  escape_closed=not f.is_visible()
+  # K50.2 closes quotation after 120ms and daily drawer after 180ms.
+  # Two requestAnimationFrame ticks are not a reliable close-completion gate.
+  try:
+   f.wait_for(state='hidden',timeout=1500)
+   escape_closed=True
+  except Exception:
+   escape_closed=not f.is_visible()
   keys=page.evaluate('()=>window.__k52Keys')
   confirmCalls=page.evaluate('()=>window.__k52ConfirmCalls')
   stages.append({'stage':'escape','closed':escape_closed,
