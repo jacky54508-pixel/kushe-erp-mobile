@@ -111,6 +111,44 @@
     return {amount,received,outstanding,retention,retentionReceived,retentionDue,valid};
   }
 
+  // Match the existing Store settlement truth: historical carry-forward +
+  // each receipt's cash and customer deductions. Bank credits are SEPARATE
+  // from this total (fees, deductions and employee handovers are not deposits).
+  function settlementEvidence(ar, receipts, displayedReceived) {
+    const legacy=nonnegative(ar.legacyReceived === undefined ? 0 : ar.legacyReceived);
+    if(legacy===null || displayedReceived===null) return {valid:false,reason:'已沖銷金額缺少可核對來源'};
+    let total=legacy;
+    for(const receipt of receipts) {
+      const cash=firstAmount([receipt.cashAmount,receipt.amount]);
+      const explicitCash=nonnegative(receipt.cashAmount);
+      const ordinaryCash=nonnegative(receipt.amount);
+      const declaredDeduction=nonnegative(receipt.deductionAmount);
+      let itemDeductions=null;
+      if(Array.isArray(receipt.deductions)) {
+        itemDeductions=0;
+        for(const row of receipt.deductions) {
+          const value=nonnegative(row && row.amount);
+          if(value===null) return {valid:false,reason:'收款扣款明細無法核對'};
+          itemDeductions+=value;
+        }
+      }
+      if(cash===null || explicitCash!==null && ordinaryCash!==null &&
+         Math.abs(explicitCash-ordinaryCash)>0.02 ||
+         declaredDeduction!==null && itemDeductions!==null &&
+         Math.abs(declaredDeduction-itemDeductions)>0.02)
+        return {valid:false,reason:'收款金額或扣款明細不一致'};
+      const deduction=declaredDeduction === null ? itemDeductions === null ? 0 : itemDeductions : declaredDeduction;
+      const calculated=cash+deduction;
+      const recorded=nonnegative(receipt.settlementAmount);
+      if(recorded!==null && Math.abs(recorded-calculated)>0.02)
+        return {valid:false,reason:'收款明細的沖銷金額不一致'};
+      total+=calculated;
+    }
+    return Math.abs(total-displayedReceived)<=0.02 ?
+      {valid:true,total} :
+      {valid:false,total,reason:'應收已沖銷總額與原收款明細不一致'};
+  }
+
   // Exact receipt IDs + one inward bank source are needed to describe money
   // as a verified bank credit. Uncashed cheque / employee cash are not cash in bank.
   function receiptBankCheck(receipts,transactions,kind,cheques=[]) {
@@ -260,6 +298,8 @@
         {...blocked,count:retentions.length};
       if(bank.unverified>0 || retentionBank.unverified>0)
         issueOnce(issues,'部分收款尚未與唯一銀行流水核對');
+      const settlement=settlementEvidence(ar,receipts,values.received);
+      if(!settlement.valid) issueOnce(issues,settlement.reason);
       if(values.received!==null && values.received>0 && bank.count===0)
         issueOnce(issues,'應收已沖銷但沒有可核對的收款來源');
       const status=issues.length ? '待核對' : values.outstanding>0 ?
