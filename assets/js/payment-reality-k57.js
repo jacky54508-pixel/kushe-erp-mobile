@@ -85,6 +85,9 @@
   }
 
   function amountView(ar, billing, financial) {
+    // Never display raw/stale amounts as authoritative when allowance audit fails.
+    if (financial && financial.valid === false) return {amount:null,received:null,outstanding:null,
+      retention:null,retentionReceived:null,retentionDue:null,valid:false};
     const effective = financial && financial.effective;
     const settlement = financial && financial.settlement;
     const useFinance = financial && financial.valid !== false;
@@ -159,15 +162,30 @@
     const arByBill=new Map();
     for(const ar of ars)if(id(ar.billingId))arByBill.set(id(ar.billingId),(arByBill.get(id(ar.billingId))||0)+1);
     const receiptIds=indexById(array(data,'receipts')),
-      retentionIds=indexById(array(data,'retentionReceipts'));
+      retentionIds=indexById(array(data,'retentionReceipts')),
+      arIds=indexById(ars);
     const transactions=array(data,'bankTransactions');
     const financeService=options.financeForReceivable ||
       (root && root.KusheBillingAllowance && root.KusheBillingAllowance.forReceivable);
     const allowanceLedger=data && data.meta && data.meta.billingAllowances;
     const results=[];
+    let missingIndex=0;
     for(const ar of ars){
       const issues=[];
-      if(!id(ar && ar.id)) { /* Unkeyed AR cannot have an auditable join. */ continue; }
+      if(!id(ar && ar.id)) {
+        // Unkeyed legacy AR remains visible as a *review* placeholder, never silently skipped.
+        missingIndex++;
+        results.push({id:'',billingId:'',sourceNo:'無原單編號（待核對 '+missingIndex+'）',
+          customerId:'',projectId:'',customerName:'來源待核對',projectName:'來源待核對',
+          billingDate:'',dueDate:'',dueKind:'未設定',dueConfirmed:false,
+          amount:null,received:null,outstanding:null,retention:null,
+          retentionReceived:null,retentionDue:null,bankCredit:0,bankStatus:'無銀行入帳來源',
+          bankVerifiedCount:0,retentionCredit:0,retentionBankStatus:'無銀行入帳來源',
+          status:'待核對',issues:['應收帳款缺少唯一 ID，不可自動連結原單'],
+          receiptCount:0,actualOverdue:false,isEstimated:true});
+        continue;
+      }
+      if((arIds.get(id(ar.id))||[]).length!==1)issueOnce(issues,'應收帳款 ID 重複');
       const linked=linkBilling(ar,bills,byBill,byAr),billing=linked.billing;
       if(linked.issue)issueOnce(issues,linked.issue);
       if(id(billing && billing.id) && arByBill.get(id(billing.id))>1)
@@ -198,8 +216,12 @@
       if(receipts.some(x=>id(x.id) && (receiptIds.get(id(x.id))||[]).length!==1) ||
          retentions.some(x=>id(x.id) && (retentionIds.get(id(x.id))||[]).length!==1))
         issueOnce(issues,'收款單編號不唯一');
-      const bank=receiptBankCheck(receipts,transactions,'current');
-      const retentionBank=receiptBankCheck(retentions,transactions,'retention');
+      // Duplicated AR IDs cannot safely attribute even a uniquely numbered receipt.
+      const arIdUnique=(arIds.get(id(ar.id))||[]).length===1;
+      const bank=arIdUnique ? receiptBankCheck(receipts,transactions,'current') :
+        {credited:0,verified:0,unverified:receipts.length,pendingCheque:0,count:receipts.length,status:'待核對'};
+      const retentionBank=arIdUnique ? receiptBankCheck(retentions,transactions,'retention') :
+        {credited:0,verified:0,unverified:retentions.length,pendingCheque:0,count:retentions.length,status:'待核對'};
       if(bank.unverified>0 || retentionBank.unverified>0)
         issueOnce(issues,'部分收款尚未與唯一銀行流水核對');
       if(values.received!==null && values.received>0 && bank.count===0)
