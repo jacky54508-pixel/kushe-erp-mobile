@@ -67,7 +67,7 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
           phase:capture?'capture':'bubble',target:event.target?.outerHTML?.slice(0,350)||'',
           prevented:event.defaultPrevented,cancelBubble:event.cancelBubble,
           active:document.activeElement?.outerHTML?.slice(0,350)||'',
-          sourceDialog:document.querySelector('#quotationForm:visible,#dailyWorkForm:visible')?.outerHTML?.slice(0,250)||''
+          sourceDialog:document.querySelector('#quotationForm,#dailyWorkForm')?.outerHTML?.slice(0,250)||''
         });
       },capture);
     }
