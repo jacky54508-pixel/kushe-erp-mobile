@@ -120,7 +120,8 @@ def install_second(context,server,report,source_raw):
 def apply_bridge(page,shared):
  page.expose_function('__k55SharedBackend',shared.handle)
  page.evaluate(BRIDGE)
- page.on('dialog',lambda dialog: dialog.accept())
+ # k38.mount already owns the single native confirmation handler.
+ # Do not register a second handler or Chromium may report dialog double-accept.
 
 def change_customer(page,note):
  out=base.call(page,'saveCustomer',{'name':base.CUSTOMER,'note':note},base.CUSTOMER)
