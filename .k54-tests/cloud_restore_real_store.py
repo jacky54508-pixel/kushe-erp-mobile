@@ -149,11 +149,17 @@ def remote_race_refusal(browser,server,report):
   report.check(name+' backup handoff required before any overwrite',
                result['done']['backupReady'] is True,result)
   check_durable_main(report,name+' before race',page,before)
-  # Change the simulated cloud snapshot and version, never business source.
+  # Begin second explicit confirmation while original remote version still matches.
+  # Mutate the synthetic remote *after* preflight but *before* user approval,
+  # so the real app's post-confirmation CAS/version check must reject it.
+  start(page)
+  button.wait_for(state='visible',timeout=9000)
+  report.check(name+' second step requires explicit confirmation',page.locator('#cloudRestoreConfirmTitle').inner_text()=='確認雲端覆蓋')
   page.evaluate("()=>{__k38Remote.sync_version+=1;__k38Remote.data.customers[0].note='SYN-K54-RACE-NEWER';__k38Remote.data.meta.updatedAt='2026-12-07T03:03:04.000Z';__k38Remote.updated_at='2026-12-07T03:03:04.000Z'}")
-  result=page.evaluate('()=>KusheCloudSync.restoreRemote()')
+  button.click()
+  result=finished(page)
   report.check(name+' detects changed remote and stops without writes',
-    result['code'] in ('RESTORE_RACE_BLOCKED','RESTORE_BLOCKED'),result)
+    result['error'] is None and result['done']['code'] in ('RESTORE_RACE_BLOCKED','RESTORE_BLOCKED'),result)
   check_durable_main(report,name,page,before)
   report.check(name+' no cloud writes',page.evaluate('()=>__k38Requests.every(x=>x.method==="GET")'))
   report.case(name)
