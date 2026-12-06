@@ -87,7 +87,7 @@ check('button navigates to existing AR module instead of mutating',output.includ
  x.receivables.push({...x.receivables[0],id:'SYN-AR3',sourceNo:'SYN-AR3'});
  const row=api.project(x,cal).find(x=>x.id==='SYN-AR3');
  check('two receivables pointing to same billing never silently merge',
-  row.status==='待核對'&&row.issues.some(s=>s.includes('多筆應收')));
+  row.status==='待核對'&&row.issues.some(s=>s.includes('多筆應收')||s.includes('相互指向不一致')));
 }
 {
  const x=base();
@@ -172,6 +172,30 @@ check('button navigates to existing AR module instead of mutating',output.includ
  x.receivables[0].date='2026-12-25';
  const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
  check('across-year builder projection rolls into January',row.dueDate==='2027-01-30');
+}
+{
+ const x=base();
+ x.receivables.push({...x.receivables[0],id:'SYN-AR1'});
+ const rows=api.project(x,cal).filter(r=>r.id==='SYN-AR1');
+ check('duplicated AR primary id is a review state in both occurrences',
+  rows.length===2&&rows.every(r=>r.status==='待核對'&&r.issues.some(s=>s.includes('ID 重複'))));
+ check('duplicate AR primary IDs cannot double count even uniquely linked bank funds',
+  rows.every(r=>r.bankCredit===0));
+}
+{
+ const x=base();
+ x.receivables[0]={...x.receivables[0],id:''};
+ const rows=api.project(x,cal);
+ check('unkeyed AR is kept visibly in review, not silently omitted',
+  rows.length===2&&rows.some(r=>r.id===''&&r.status==='待核對'&&r.issues.some(s=>s.includes('唯一 ID'))));
+}
+{
+ const x=base();
+ const row=api.project(x,cal,{financeForReceivable:id=>id==='SYN-AR1'?{
+  valid:false,effective:{receivable:9999},settlement:{received:9999}
+ }:null}).find(r=>r.id==='SYN-AR1');
+ check('invalid allowance never displays stale raw total as confirmed',
+  row.amount===null&&row.received===null&&row.outstanding===null&&row.retentionDue===null);
 }
 check('no actual finance data was touched in any test case',
  state.bankTransactions[0].direction==='in'&&state.receivables[0].amount===9000);
