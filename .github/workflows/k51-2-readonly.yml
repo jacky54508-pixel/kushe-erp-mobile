@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           git diff --name-only 53afe54dc22b7bfadf9124f18220bb9711704c28...HEAD > /tmp/k51-changed.txt
           cat /tmp/k51-changed.txt
-          if grep -vE '^(\.k51-1-audit/|\.k51-2-tests/|\.k51-3-tests/|\.k51-4-tests/|\.github/workflows/k51-[234].*\.yml)' /tmp/k51-changed.txt; then
+          if grep -vE '^(\.k51-1-audit/|\.k51-2-tests/|\.k51-3-tests/|\.k51-4-tests/|\.k51-5-tests/|\.github/workflows/k51-[2345].*\.yml)' /tmp/k51-changed.txt; then
             echo "::error::Application or unrelated file changed"
             exit 1
           fi
