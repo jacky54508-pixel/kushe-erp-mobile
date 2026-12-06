@@ -141,6 +141,9 @@ def main():
     except Exception as e:data['emptyState']={'error':str(e),'traceback':traceback.format_exc()}
    finally:browser.close()
   report.check('all requested observations recorded',len(data['dialogs'])==4 and data['emptyState'] is not None)
+  report.check('K52 all four full-sequence Escape exits close the empty form',
+               len(data['dialogs'])==4 and all(x.get('escapeClosed') is True for x in data['dialogs']),
+               [{'device':x.get('device'),'module':x.get('module'),'escapeClosed':x.get('escapeClosed'),'confirmations':x.get('confirmationDialogs'),'error':x.get('error')} for x in data['dialogs']])
   report.check('only synthetic loopback requests',not report.data['externalRequests'],report.data['externalRequests'])
   report.check('no uncaught browser error',not report.data['pageErrors'],report.data['pageErrors'])
   report.data['status']='PASS' if not report.data['failures'] else 'FAIL'
