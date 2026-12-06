@@ -62,6 +62,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Test K57 dashboard on desktop/mobile/320px with original Store
         run: python .k57-tests/payment_reality_ui.py --output "$RUNNER_TEMP/k57-ui"
+      - name: K57.1 static candidate preview with 4 fully synthetic paid/partial/review records
+        run: python .k57-tests/payment_reality_preview.py --output "$RUNNER_TEMP/k57-1-preview"
       - name: Original 15 ERP modules desktop/mobile regression
         run: python .p41-k35-tests/interface_acceptance.py --output "$RUNNER_TEMP/k57-all-modules"
       - name: Preserve actual browser UI evidence
@@ -71,6 +73,7 @@ jobs:
           name: k57-real-browser-ui-15modules
           path: |
             ${{ runner.temp }}/k57-ui/
+            ${{ runner.temp }}/k57-1-preview/
             ${{ runner.temp }}/k57-all-modules/
           if-no-files-found: warn
           retention-days: 14
