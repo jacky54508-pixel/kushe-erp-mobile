@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           git diff --name-only 53afe54dc22b7bfadf9124f18220bb9711704c28...HEAD > /tmp/k51-changed.txt
           cat /tmp/k51-changed.txt
-          if grep -vE '^(\.k51-1-audit/|\.k51-2-tests/|\.github/workflows/k51-2-readonly.yml)' /tmp/k51-changed.txt; then
+          if grep -vE '^(\.k51-1-audit/|\.k51-2-tests/|\.k51-3-tests/|\.k51-4-tests/|\.github/workflows/k51-[234].*\.yml)' /tmp/k51-changed.txt; then
             echo "::error::Application or unrelated file changed"
             exit 1
           fi
@@ -38,7 +38,7 @@ jobs:
       - name: Verify current cloud-sync allowance and CAS safety in synthetic VM
         run: node .p41-k30-tests/cloud_allowance_contract.cjs --output "$RUNNER_TEMP/k51-sync.json"
       - name: Verify real browser cloud-sync editor paths with synthetic records
-        run: python .p41-k29-tests/sync_browser.py --mode candidate --output "$RUNNER_TEMP/k51-sync-browser"
+        run: python .k51-4-tests/sync_browser_k40.py --mode candidate --output "$RUNNER_TEMP/k51-sync-browser"
       - name: Preserve result artifacts including failures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
