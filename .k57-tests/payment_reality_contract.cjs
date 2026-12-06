@@ -278,6 +278,53 @@ check('button navigates to existing AR module instead of mutating',output.includ
  check('bank tx cannot claim receipt and retention origins at the same time',
    row.bankCredit===0&&row.bankStatus==='待核對');
 }
+// K57.3: original AR "已沖銷" must match Store's settlement truth. Bank
+// deposit can legitimately be smaller after customer deductions or fees.
+{
+ const x=base();x.receivables[0].received=9000;
+ const row=api.project(x,cal).find(r=>r.id==='SYN-AR1');
+ check('unexplained AR received balance must be marked review',
+   row.status==='待核對'&&row.issues.some(t=>t.includes('已沖銷總額')));
+}
+{
+ const x=base();x.receivables[0].legacyReceived=1000;x.receivables[0].received=6000;
+ const row=api.project(x,cal).find(r=>r.id==='SYN-AR1');
+ check('documented historical carry-forward counts toward AR settlement truth',
+   row.received===6000&&row.status==='本期部分收款'&&row.bankCredit===5000);
+}
+{
+ const x=base();x.receivables[0].received=6500;
+ x.receipts[0].deductionAmount=1500;
+ x.receipts[0].settlementAmount=6500;
+ x.receipts[0].deductions=[{id:'SYN-DEDUCT',category:'其他扣款',amount:1500}];
+ const row=api.project(x,cal).find(r=>r.id==='SYN-AR1');
+ check('customer deductions legitimately clear AR without inventing bank deposit',
+   row.received===6500&&row.status==='本期部分收款'&&row.bankCredit===5000);
+}
+{
+ const x=base();x.receivables[0].received=6500;
+ x.receipts[0].deductionAmount=1500;
+ x.receipts[0].settlementAmount=6500;
+ x.receipts[0].deductions=[{id:'SYN-DEDUCT',category:'其他扣款',amount:1200}];
+ const row=api.project(x,cal).find(r=>r.id==='SYN-AR1');
+ check('receipt deduction total inconsistent with deduction rows is review',
+   row.status==='待核對'&&row.issues.some(t=>t.includes('扣款')));
+}
+{
+ const x=base();x.receivables[0].received=6500;
+ x.receipts[0].deductionAmount=1500;
+ x.receipts[0].settlementAmount=5000;
+ const row=api.project(x,cal).find(r=>r.id==='SYN-AR1');
+ check('receipt settlementAmount inconsistent with cash+deductions is review',
+   row.status==='待核對'&&row.issues.some(t=>t.includes('沖銷金額不一致')));
+}
+{
+ const x=base();x.receivables[0].received=6500;
+ x.receipts[0].cashAmount=6000;
+ const row=api.project(x,cal).find(r=>r.id==='SYN-AR1');
+ check('receipt cashAmount contradicting amount is not accepted as settlement',
+   row.status==='待核對'&&row.issues.some(t=>t.includes('收款金額')));
+}
 check('no actual finance data was touched in any test case',
  state.bankTransactions[0].direction==='in'&&state.receivables[0].amount===9000);
 console.log(JSON.stringify({status:'PASS',assertions:pass,fail:0,mode:'isolated-synthetic-only',
