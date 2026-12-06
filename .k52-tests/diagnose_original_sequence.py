@@ -72,6 +72,15 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
       },capture);
     }
   }""")
+  # Only in this disposable profile: record whether a native confirm was invoked.
+  page.evaluate("""() => {
+    window.__k52ConfirmCalls=[];
+    const originalConfirm=window.confirm.bind(window);
+    window.confirm=(message)=>{
+      window.__k52ConfirmCalls.push(String(message).slice(0,250));
+      return true; // synthetic user approves discard; no business data leaves profile
+    };
+  }""")
   js_dialogs=[]
   def handle_js_dialog(d):
    js_dialogs.append({'type':d.type,'message':d.message[:250]})
@@ -81,6 +90,7 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
   legacy.settle(page)
   escape_closed=not f.is_visible()
   keys=page.evaluate('()=>window.__k52Keys')
+  confirmCalls=page.evaluate('()=>window.__k52ConfirmCalls')
   stages.append({'stage':'escape','closed':escape_closed,
     'geometry':f.evaluate(INSPECT) if not escape_closed else None})
   fallback=[]
@@ -98,7 +108,7 @@ def collect_dialog(browser,server,report,device,module,trigger,form,styles,scrip
     except Exception as exc:item.update(clickTrial='FAIL',error=str(exc)[:850])
     fallback.append(item)
     if not f.is_visible():break
-  result={'device':device,'module':module,'escapeClosed':escape_closed,'confirmationDialogs':js_dialogs,'escapeKeyTrace':keys,
+  result={'device':device,'module':module,'escapeClosed':escape_closed,'confirmationDialogs':js_dialogs,'confirmCalls':confirmCalls,'escapeKeyTrace':keys,
     'submitTrial':submit_status,'firstFocusInside':first,'lastFocusInside':last,
     'afterShiftFocusInside':after_shift,'afterTabFocusInside':after_tab,
     'fallback':fallback,'stages':stages}
@@ -152,7 +162,7 @@ def main():
   report.data['k5110']=data;report.flush()
   (out/'DIAGNOSIS.json').write_text(json.dumps(data,ensure_ascii=False,indent=2))
   print(json.dumps({'status':report.data['status'],'passCount':report.data['passCount'],
-    'failCount':report.data['failCount'],'dialogs':[{k:v for k,v in r.items() if k in ('device','module','escapeClosed','submitTrial','firstFocusInside','lastFocusInside','afterShiftFocusInside','afterTabFocusInside','fallback','confirmationDialogs','escapeKeyTrace','error')} for r in data['dialogs']],
+    'failCount':report.data['failCount'],'dialogs':[{k:v for k,v in r.items() if k in ('device','module','escapeClosed','submitTrial','firstFocusInside','lastFocusInside','afterShiftFocusInside','afterTabFocusInside','fallback','confirmationDialogs','confirmCalls','escapeKeyTrace','error')} for r in data['dialogs']],
     'ar':data['emptyState']},ensure_ascii=False)[:11000])
  return 0 if report.data['status']=='PASS' else 1
 if __name__=='__main__':raise SystemExit(main())
