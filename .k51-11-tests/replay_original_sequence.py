@@ -129,7 +129,7 @@ def main():
   report.data['k5110']=data;report.flush()
   (out/'DIAGNOSIS.json').write_text(json.dumps(data,ensure_ascii=False,indent=2))
   print(json.dumps({'status':report.data['status'],'passCount':report.data['passCount'],
-    'failCount':report.data['failCount'],'dialogs':[{k:v for k,v in r.items() if k in ('device','module','escapeClosed','error','closeControlTrials')} for r in data['dialogs']],
+    'failCount':report.data['failCount'],'dialogs':[{k:v for k,v in r.items() if k in ('device','module','escapeClosed','submitTrial','firstFocusInside','lastFocusInside','afterShiftFocusInside','afterTabFocusInside','fallback','error')} for r in data['dialogs']],
     'ar':data['emptyState']},ensure_ascii=False)[:11000])
  return 0 if report.data['status']=='PASS' else 1
 if __name__=='__main__':raise SystemExit(main())
