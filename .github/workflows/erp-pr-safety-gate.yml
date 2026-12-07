@@ -42,6 +42,9 @@ jobs:
           import subprocess
           for source in sorted(Path('assets/js').rglob('*.js')):
               subprocess.run(['node','--check',str(source)], check=True)
+          subprocess.run(['node','--check','.ci-tests/sync_editor_contract.cjs'],check=True)
+          for script in ('.ci-tests/sync_browser.py','.ci-tests/two_device_cas.py'):
+              compile(Path(script).read_text(encoding='utf-8'),script,'exec')
           PY
       - name: Install isolated original Store fixture dependency
         run: python -m pip install playwright==1.57.0
@@ -92,7 +95,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python .k38-tests/run_acceptance.py --group "${{ matrix.group }}" --output "$RUNNER_TEMP/erp-${{ matrix.group }}"
+          if [ "${{ matrix.group }}" = sync ]; then
+            mkdir -p "$RUNNER_TEMP/erp-sync/cloud-contract" "$RUNNER_TEMP/erp-sync/editor-contract"
+            node .p41-k30-tests/cloud_allowance_contract.cjs --output "$RUNNER_TEMP/erp-sync/cloud-contract/RESULT.json"
+            node .ci-tests/sync_editor_contract.cjs --mode candidate --output "$RUNNER_TEMP/erp-sync/editor-contract/RESULT.json"
+            python .ci-tests/sync_browser.py --mode candidate --output "$RUNNER_TEMP/erp-sync/editor-browser"
+            python .k38-tests/legacy_permission_acceptance.py --output "$RUNNER_TEMP/erp-sync/permission-recovery"
+            python .ci-tests/two_device_cas.py --output "$RUNNER_TEMP/erp-sync/two-device-cas"
+          else
+            python .k38-tests/run_acceptance.py --group "${{ matrix.group }}" --output "$RUNNER_TEMP/erp-${{ matrix.group }}"
+          fi
       - name: Preserve full results, including failures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
