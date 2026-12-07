@@ -48,6 +48,12 @@ def case(browser,server,report,name,styles,scripts,body):
         app.navigate(page,device,'dashboard')
         panel=page.locator('#dashboard > .k59-coverage-panel')
         compact=page.locator('#dashboard > .k592-panel')
+        tool=page.locator('#dashboard > .k593-panel')
+        report.check(name+' K59.3 original-section toggles present',tool.count()==1 and
+          tool.locator('[data-k593-target]').count()==3)
+        report.check(name+' K58 K50 and K57 are folded by default',
+          all(page.locator('#dashboard > .'+cls).is_hidden() for cls in
+            ['k58-panel','k50-calendar-panel','k57-panel']))
         report.check(name+' K59.2 compact panel exists once',compact.count()==1)
         report.check(name+' K59.1 original panel initially collapsed',panel.is_hidden())
         report.check(name+' K59.2 contains exactly four KPI cards',

@@ -53,6 +53,11 @@ def test(browser,server,report,name,styles,scripts,body):
         before=finance.raw(page)
         app.navigate(page,device,'dashboard')
         panel=page.locator('#dashboard > .k58-panel')
+        report.check(name+' K58 initially folded by K59.3',panel.is_hidden())
+        toggle=page.locator('#dashboard > .k593-panel [data-k593-target="k58"]')
+        report.check(name+' K58 original panel still has its dedicated control',toggle.count()==1)
+        toggle.click()
+        report.check(name+' K58 expands on click without changing source',panel.is_visible())
         report.check(name+' K58 panel present once',panel.count()==1)
         report.check(name+' K50, K58, K57 retain correct order',
                      page.locator('#dashboard > .k58-panel + .k50-calendar-panel + .k57-panel').count()==1)

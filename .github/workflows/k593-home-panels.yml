@@ -1,0 +1,125 @@
+name: K59.3 candidate-only compact ERP payment panels
+on:
+  push:
+    branches: [codex/k59-3-home-payment-sections-collapsible-candidate]
+    paths:
+      - 'assets/js/payment-sections-k593.js'
+      - 'assets/css/payment-sections-k593.css'
+      - 'assets/js/payment-calendar-k50.js'
+      - 'index.html'
+      - '.k57-tests/payment_reality_ui.py'
+      - '.k58-tests/k58_dashboard_ui.py'
+      - '.k59-tests/date_coverage_browser.py'
+      - '.k593-tests/**'
+      - '.github/workflows/k593-home-panels.yml'
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  source-and-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Reject every change outside K59.3 display and synthetic tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 2a71ab06eac8c42ab2c3bc77d848fec059cd138a...HEAD | tee /tmp/k593-changed
+          if grep -vE '^(assets/js/payment-sections-k593\.js|assets/css/payment-sections-k593\.css|assets/js/payment-calendar-k50\.js|index\.html|\.k57-tests/payment_reality_ui\.py|\.k58-tests/k58_dashboard_ui\.py|\.k59-tests/date_coverage_browser\.py|\.k593-tests/.*|\.github/workflows/k593-home-panels\.yml)$' /tmp/k593-changed; then
+            echo '::error::K59.3 cannot modify Store, Supabase, source finance, payroll, commission, invoice, billing, PDF or data'
+            exit 1
+          fi
+          node --check assets/js/payment-sections-k593.js
+          node --check assets/js/payment-calendar-k50.js
+          node --check .k593-tests/payment_sections_contract.cjs
+          python - <<'PY'
+          from pathlib import Path
+          for name in ('.k57-tests/payment_reality_ui.py','.k58-tests/k58_dashboard_ui.py','.k59-tests/date_coverage_browser.py','.k593-tests/payment_sections_browser.py'):
+            compile(Path(name).read_text(encoding='utf8'),name,'exec')
+          PY
+      - name: K59.3 source-only synthetic toggles contract
+        run: node .k593-tests/payment_sections_contract.cjs
+      - name: Original K59.2 to K50 financial contract regression
+        run: |
+          node .k592-tests/payment_compact_contract.cjs
+          node .k59-tests/date_coverage_contract.cjs
+          node .k58-tests/payment_day_contract.cjs
+          node .k57-tests/payment_reality_contract.cjs
+      - name: Original K50 customer/project payment calendar regression
+        run: |
+          python -m pip install playwright==1.57.0
+          node .k50-tests/payment_calendar_store.cjs
+  real-browser-readonly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated offline Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Original K58 K50 K57 collapse and reopen on desktop/mobile/320px
+        run: python .k593-tests/payment_sections_browser.py --output qa-k593/k593
+      - name: Existing K59.2 and K59.1 dashboard browser regression
+        run: python .k59-tests/date_coverage_browser.py --output qa-k593/k592
+      - name: Existing K58 dashboard browser regression
+        run: python .k58-tests/k58_dashboard_ui.py --output qa-k593/k58
+      - name: Existing K57 dashboard browser regression
+        run: python .k57-tests/payment_reality_ui.py --output qa-k593/k57
+      - name: Full 15 ERP module desktop/mobile regression
+        run: python .p41-k35-tests/interface_acceptance.py --output qa-k593/all-modules
+      - name: Preserve synthetic screenshots and evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k593-collapsible-original-panels-browser-evidence
+          path: qa-k593/
+          if-no-files-found: warn
+          retention-days: 14
+  finance-safety:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install isolated Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Original K38 bank receipt allowance payroll commission PDF regression
+        run: python .k38-tests/run_acceptance.py --group finance --output qa-k593-finance
+  k593-proof-gate:
+    if: ${{ always() }}
+    needs: [source-and-contract, real-browser-readonly, finance-safety]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed if any new or original safety check is not success
+        env:
+          SOURCE: ${{ needs.source-and-contract.result }}
+          BROWSER: ${{ needs.real-browser-readonly.result }}
+          FINANCE: ${{ needs.finance-safety.result }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE" = success
+          test "$BROWSER" = success
+          test "$FINANCE" = success
+          echo 'K59.3 candidate preview accepted by CI only; publishing without separate authorization prohibited'
