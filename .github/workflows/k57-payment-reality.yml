@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only 53afe54dc22b7bfadf9124f18220bb9711704c28...HEAD | tee /tmp/k57-changed
+          git diff --name-only ef451e5fe1f300a83c2ddbd66486d10be5fefbf4...HEAD | tee /tmp/k57-changed
           if grep -vE '^(\.k57-tests/|\.github/workflows/k57-payment-reality\.yml|assets/js/payment-reality-k57\.js|assets/js/payment-calendar-k50\.js|assets/css/payment-reality-k57\.css|index\.html)' /tmp/k57-changed; then
             echo "::error::K57 candidate touches unapproved business writer"
             exit 1
