@@ -1,0 +1,123 @@
+name: KuShe ERP universal read-only PR safety gate
+
+# Candidate push tests this workflow without touching main. Once separately
+# approved and merged, the same checks run for every PR targeting main.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [codex/erp-common-required-ci-candidate]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kushe-erp-required-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+
+jobs:
+  source-contract:
+    name: erp-source-and-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify all shipped JS syntax without executing ERP writers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          for source in sorted(Path('assets/js').rglob('*.js')):
+              subprocess.run(['node','--check',str(source)], check=True)
+          PY
+      - name: Install isolated original Store fixture dependency
+        run: python -m pip install playwright==1.57.0
+      - name: Verify K50 scheduling and no Store mutation
+        run: node .k50-tests/payment_calendar_store.cjs
+      - name: Verify K47 invoice and material accounting contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .k47-tests/input_invoice.cjs
+          node .k47-tests/material_rounding.cjs
+          node .k46-tests/monthly_material_store.cjs
+      - name: Verify original K38 source and print contracts
+        run: python .k38-tests/run_acceptance.py --group node --output "$RUNNER_TEMP/erp-node"
+      - name: Preserve source contract evidence, including failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: erp-source-contract
+          path: ${{ runner.temp }}/erp-node/
+          if-no-files-found: warn
+          retention-days: 14
+
+  synthetic-acceptance:
+    name: erp-synthetic-${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [finance, device, sync, commission, interface, documents, recovery]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium, fonts and PDF checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0 pypdf==5.9.0 Pillow==11.3.0
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk poppler-utils
+      - name: Run existing K38 full synthetic safety regression unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .k38-tests/run_acceptance.py --group "${{ matrix.group }}" --output "$RUNNER_TEMP/erp-${{ matrix.group }}"
+      - name: Preserve full results, including failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: erp-synthetic-${{ matrix.group }}
+          path: ${{ runner.temp }}/erp-${{ matrix.group }}/
+          if-no-files-found: warn
+          retention-days: 14
+
+  erp-required-gate:
+    name: erp-required-gate
+    needs: [source-contract, synthetic-acceptance]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless every source and synthetic job succeeds
+        shell: bash
+        env:
+          SOURCE_RESULT: ${{ needs.source-contract.result }}
+          BROWSER_RESULT: ${{ needs.synthetic-acceptance.result }}
+        run: |
+          set -euo pipefail
+          echo "Source contract result: $SOURCE_RESULT"
+          echo "Synthetic 7-group result: $BROWSER_RESULT"
+          test "$SOURCE_RESULT" = success
+          test "$BROWSER_RESULT" = success
+          echo "PASS: only synthetic local test data; production ERP not connected."
