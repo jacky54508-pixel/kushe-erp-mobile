@@ -1,0 +1,119 @@
+name: K59.2 candidate-only compact payment dashboard synthetic safety
+on:
+  push:
+    branches: [codex/k59-2-compact-payment-dashboard-readonly-candidate]
+    paths:
+      - 'assets/js/payment-compact-k592.js'
+      - 'assets/css/payment-compact-k592.css'
+      - 'assets/js/payment-calendar-k50.js'
+      - 'index.html'
+      - '.k59-tests/date_coverage_browser.py'
+      - '.k592-tests/**'
+      - '.github/workflows/k592-compact-readonly.yml'
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  source-and-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Reject changes outside K59.2 display, mounting and synthetic evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 6660cac1765e31b936122a65d67d9b1b678f986d...HEAD | tee /tmp/k592-diff
+          if grep -vE '^(assets/js/payment-compact-k592\.js|assets/css/payment-compact-k592\.css|assets/js/payment-calendar-k50\.js|index\.html|\.k59-tests/date_coverage_browser\.py|\.k592-tests/.*|\.github/workflows/k592-compact-readonly\.yml)$' /tmp/k592-diff; then
+            echo '::error::K59.2 must never modify ERP Store, Supabase, finance, PDF or actual data'
+            exit 1
+          fi
+          node --check assets/js/payment-compact-k592.js
+          node --check assets/js/payment-calendar-k50.js
+          node --check .k592-tests/payment_compact_contract.cjs
+          python - <<'PY'
+          from pathlib import Path
+          compile(Path('.k59-tests/date_coverage_browser.py').read_text(encoding='utf8'),'.k59-tests/date_coverage_browser.py','exec')
+          PY
+      - name: Synthetic K59.2 confirmed, estimated and bank-safe KPI contract
+        run: node .k592-tests/payment_compact_contract.cjs
+      - name: Original K59.1, K58 and K57 source/financial contracts unchanged
+        run: |
+          node .k59-tests/date_coverage_contract.cjs
+          node .k58-tests/payment_day_contract.cjs
+          node .k57-tests/payment_reality_contract.cjs
+      - name: Original K50 builder payment calendar contract
+        run: |
+          python -m pip install playwright==1.57.0
+          node .k50-tests/payment_calendar_store.cjs
+  real-browser-readonly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and safe fonts
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: K59.2 desktop, 390px and 320px browser UI plus K59.1 original access
+        run: python .k59-tests/date_coverage_browser.py --output qa-k592/k592
+      - name: Existing K58 read-only dashboard acceptance
+        run: python .k58-tests/k58_dashboard_ui.py --output qa-k592/k58
+      - name: Existing K57 read-only payment reality acceptance
+        run: python .k57-tests/payment_reality_ui.py --output qa-k592/k57
+      - name: Existing full 15-module desktop/mobile acceptance
+        run: python .p41-k35-tests/interface_acceptance.py --output qa-k592/all-modules
+      - name: Preserve full synthetic artifacts for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k592-compact-readonly-browser-evidence
+          path: qa-k592/
+          if-no-files-found: warn
+          retention-days: 14
+  finance-safety:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare offline finance Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Unchanged K38 synthetic bank, allowance, receipts and finance safety
+        run: python .k38-tests/run_acceptance.py --group finance --output qa-k592-finance
+  k592-proof-gate:
+    if: ${{ always() }}
+    needs: [source-and-contract, real-browser-readonly, finance-safety]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Fail closed if any original safety regression or K59.2 check fails
+        env:
+          SOURCE: ${{ needs.source-and-contract.result }}
+          BROWSER: ${{ needs.real-browser-readonly.result }}
+          FINANCE: ${{ needs.finance-safety.result }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE" = success
+          test "$BROWSER" = success
+          test "$FINANCE" = success
+          echo 'K59.2 candidate test PASS. DRAFT preview only - deployment forbidden'
