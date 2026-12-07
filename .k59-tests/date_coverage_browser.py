@@ -91,9 +91,12 @@ def case(browser,server,report,name,styles,scripts,body):
         report.check(name+' verified K59.2 monetary forecast is 12000',
           'NT$12,000' in compact.inner_text())
         compact.locator('[data-k592-select="missing"]').click()
-        report.check(name+' missing date tile shows original missing source',
-          compact.locator('[data-k592-view="missing"]').is_visible() and
-          'SYN-NO-DATE' in compact.inner_text())
+        missing_view=compact.locator('[data-k592-view="missing"]')
+        report.check(name+' missing date tile reveals the missing group',
+          missing_view.is_visible() and missing_view.locator('details.k592-group').count()==1)
+        missing_view.locator('details.k592-group summary').first.click()
+        report.check(name+' missing date tile expands the original missing bill',
+          'SYN-NO-DATE' in missing_view.inner_text())
         compact.locator('[data-k592-select="month"]').click()
         report.check(name+' month tile shows dated bill groups only',
           compact.locator('[data-k592-view="month"]').is_visible() and
@@ -102,7 +105,9 @@ def case(browser,server,report,name,styles,scripts,body):
         report.check(name+' overdue tile shows only confirmed originals',
           compact.locator('[data-k592-view="overdue"]').is_visible() and
           'NT$0' in compact.locator('[data-k592-select="overdue"]').inner_text())
-        compact.locator('[data-k592-original]').click()
+        # K59.1 may already be visible: preserve that state rather than toggle it closed.
+        if panel.is_hidden():
+            compact.locator('[data-k592-original]').click()
         report.check(name+' K59.2 original detail reopen works',panel.is_visible())
         group=panel.locator('details.k59-coverage-group').first
         group.locator('summary').click()
