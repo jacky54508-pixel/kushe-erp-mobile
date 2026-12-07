@@ -127,6 +127,36 @@ def case(browser,server,report,name,styles,scripts,body):
         report.check(name+' overdue tile shows only confirmed originals',
           compact.locator('[data-k592-view="overdue"]').is_visible() and
           'NT$0' in compact.locator('[data-k592-select="overdue"]').inner_text())
+        # K59.4: same active tile opens on first press, closes on second press.
+        compact.locator('[data-k592-select="overdue"]').click()
+        report.check(name+' second click on selected KPI folds long detail',
+          compact.locator('[data-k592-details]').is_hidden() and
+          compact.get_attribute('data-k592-selection')=='' and
+          compact.locator('[data-k592-select="overdue"]').get_attribute('aria-pressed')=='false')
+        report.check(name+' other K59.3 payment sections stay independently folded',
+          all(page.locator('#dashboard > .'+cls).is_hidden() for cls in
+            ['k58-panel','k50-calendar-panel','k57-panel']))
+        page.evaluate("""src => {
+          const f=Function('return ('+src+')')();
+          window.KushePaymentCompactK592.mount(document.querySelector('#dashboard'),f(),
+            {calendar:window.KushePaymentCalendar,today:'2026-12-07'});
+        }""",FIXTURE)
+        report.check(name+' rerender preserves KPI closed state',
+          compact.locator('[data-k592-details]').is_hidden() and
+          compact.get_attribute('data-k592-selection')=='')
+        compact.locator('[data-k592-select="overdue"]').click()
+        report.check(name+' third click reopens same KPI and original data',
+          compact.locator('[data-k592-details]').is_visible() and
+          compact.locator('[data-k592-view="overdue"]').is_visible() and
+          compact.get_attribute('data-k592-selection')=='overdue')
+        compact.locator('[data-k592-select="missing"]').click()
+        compact.locator('[data-k592-select="missing"]').click()
+        report.check(name+' missing-date long list folds on reclick',
+          compact.locator('[data-k592-details]').is_hidden() and
+          compact.get_attribute('data-k592-selection')=='')
+        compact.locator('[data-k592-select="overdue"]').click()
+        report.check(name+' reselected overdue restores source panel after missing collapse',
+          compact.locator('[data-k592-view="overdue"]').is_visible())
         # K59.1 may already be visible: preserve that state rather than toggle it closed.
         if panel.is_hidden():
             compact.locator('[data-k592-original]').click()
