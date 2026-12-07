@@ -134,7 +134,11 @@ async function run(operationType,variant='valid'){
 
 (async()=>{
   try{
-    const actual=list(source,'USER_COMMIT_OPERATIONS'),old=list(baseline.toString('utf8'),'USER_COMMIT_OPERATIONS'),writers=list(fs.readFileSync(path.join(ROOT,'assets/js/erp-store.js'),'utf8'),'STORE_WRITER_NAMES');
+    const storeSource=fs.readFileSync(path.join(ROOT,'assets/js/erp-store.js'),'utf8');
+    const writers=list(storeSource,'STORE_WRITER_NAMES');
+    // Newer approved writers can register after the original Set literal.
+    for(const match of storeSource.matchAll(/STORE_WRITER_NAMES\.add\('([^']+)'\)/g))writers.add(match[1]);
+    const actual=list(source,'USER_COMMIT_OPERATIONS'),old=list(baseline.toString('utf8'),'USER_COMMIT_OPERATIONS');
     check('existing explicit normal writers remain allowed',[...old].every(name=>actual.has(name)));
     check('only reviewed normal writers are added',[...actual].filter(name=>!old.has(name)).sort().join('|')===(mode==='candidate'?Object.keys(additions).sort().join('|'):''));
     for(const [name,files] of Object.entries(additions)){
