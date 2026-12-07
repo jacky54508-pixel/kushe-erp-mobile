@@ -1,0 +1,121 @@
+name: K59.1 candidate only - original receivable date coverage no writes
+on:
+  push:
+    branches: [codex/k59-1-payment-date-coverage-readonly-candidate]
+    paths:
+      - 'assets/js/payment-coverage-k59.js'
+      - 'assets/css/payment-coverage-k59.css'
+      - 'assets/js/payment-calendar-k50.js'
+      - 'index.html'
+      - '.k59-tests/**'
+      - '.github/workflows/k59-date-coverage.yml'
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  source-and-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Reject any change outside K59 UI, mounting, and isolated tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 196f556b3116750e176733bf025153891b4a575b...HEAD | tee /tmp/k59-changed
+          if grep -vE '^(assets/js/payment-coverage-k59\.js|assets/css/payment-coverage-k59\.css|assets/js/payment-calendar-k50\.js|index\.html|\.k59-tests/.*|\.github/workflows/k59-date-coverage\.yml)$' /tmp/k59-changed; then
+            echo '::error::K59 changed disallowed ERP source or financial writer'
+            exit 1
+          fi
+          node --check assets/js/payment-coverage-k59.js
+          node --check assets/js/payment-calendar-k50.js
+          node --check .k59-tests/date_coverage_contract.cjs
+          python - <<'PY'
+          from pathlib import Path
+          compile(Path('.k59-tests/date_coverage_browser.py').read_text(encoding='utf8'),'.k59-tests/date_coverage_browser.py','exec')
+          PY
+      - name: Synthetic K59 date-coverage integrity and fail-closed tests
+        run: node .k59-tests/date_coverage_contract.cjs
+      - name: Existing K58 date-grouping invariants unchanged
+        run: node .k58-tests/payment_day_contract.cjs
+      - name: Existing K57 receipt, bank and retention invariants unchanged
+        run: node .k57-tests/payment_reality_contract.cjs
+      - name: Existing K50 customer/project month and weekend calendar tests
+        run: |
+          python -m pip install playwright==1.57.0
+          node .k50-tests/payment_calendar_store.cjs
+  real-browser-readonly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: K59 browser source, groups and no-write in desktop/mobile/320px
+        run: python .k59-tests/date_coverage_browser.py --output "$RUNNER_TEMP/k59-browser"
+      - name: K58 original dashboard browser regression
+        run: python .k58-tests/k58_dashboard_ui.py --output "$RUNNER_TEMP/k58-unchanged"
+      - name: K57 original dashboard browser regression
+        run: python .k57-tests/payment_reality_ui.py --output "$RUNNER_TEMP/k57-unchanged"
+      - name: Original 15-module desktop/mobile regression
+        run: python .p41-k35-tests/interface_acceptance.py --output "$RUNNER_TEMP/all-modules"
+      - name: Preserve synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k59-date-coverage-browser-evidence
+          path: |
+            ${{ runner.temp }}/k59-browser/
+            ${{ runner.temp }}/k58-unchanged/
+            ${{ runner.temp }}/k57-unchanged/
+            ${{ runner.temp }}/all-modules/
+          if-no-files-found: warn
+          retention-days: 14
+  finance-safety:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install offline Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Original K38 finance and bank test - no real data, no cloud
+        run: python .k38-tests/run_acceptance.py --group finance --output "$RUNNER_TEMP/k59-finance"
+  k59-1-proof-gate:
+    if: ${{ always() }}
+    needs: [source-and-contract, real-browser-readonly, finance-safety]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Stop on any missing, failed or cancelled safety job
+        env:
+          SOURCE: ${{ needs.source-and-contract.result }}
+          BROWSER: ${{ needs.real-browser-readonly.result }}
+          FINANCE: ${{ needs.finance-safety.result }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE" = success
+          test "$BROWSER" = success
+          test "$FINANCE" = success
+          echo 'K59.1 isolated candidate is safe for review ONLY; no merge or deployment authorized'
