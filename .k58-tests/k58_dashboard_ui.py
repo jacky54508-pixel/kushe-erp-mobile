@@ -55,7 +55,7 @@ def test(browser,server,report,name,styles,scripts,body):
         panel=page.locator('#dashboard > .k58-panel')
         report.check(name+' K58 panel present once',panel.count()==1)
         report.check(name+' K50, K58, K57 retain correct order',
-                     page.locator('#dashboard > .k50-calendar-panel + .k58-panel + .k57-panel').count()==1)
+                     page.locator('#dashboard > .k58-panel + .k50-calendar-panel + .k57-panel').count()==1)
         report.check(name+' K58 source explicitly read-only',
                      '預估放款不代表建商核准或銀行入帳' in panel.inner_text())
         report.check(name+' K58 has no forms or ledger actions',

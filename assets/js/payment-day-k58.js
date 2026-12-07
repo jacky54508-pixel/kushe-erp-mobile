@@ -176,7 +176,7 @@ function mount(host,data,options={}) {
   if(!panel)return;
   before?.remove();
   const calendar=host.querySelector(':scope > .k50-calendar-panel');
-  if(calendar)calendar.insertAdjacentElement('afterend',panel);
+  if(calendar)calendar.insertAdjacentElement('beforebegin',panel);
   else host.appendChild(panel);
   panel.querySelectorAll('details.k58-day-group').forEach(node=>{
     if(openKeys.has(node.getAttribute('data-k58-key')))node.open=true;
