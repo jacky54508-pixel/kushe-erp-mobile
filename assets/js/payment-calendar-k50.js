@@ -182,6 +182,9 @@
     // K57 candidate: optional read-only projection only; never mutates Store or receipts.
     if(typeof window!=='undefined'&&window.KushePaymentReality?.mount)
       window.KushePaymentReality.mount(host,data,{calendar:window.KushePaymentCalendar});
+    // K58 uses the verified K57 projection; it is display-only and never posts funds.
+    if(typeof window!=='undefined'&&window.KushePaymentDayK58?.mount)
+      window.KushePaymentDayK58.mount(host,data,{calendar:window.KushePaymentCalendar});
   }
   return {normalize,effective,entries,snapshot,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
 });
