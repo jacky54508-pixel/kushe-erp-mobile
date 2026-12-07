@@ -47,6 +47,13 @@ def case(browser,server,report,name,styles,scripts,body):
         original=finance.raw(page)
         app.navigate(page,device,'dashboard')
         panel=page.locator('#dashboard > .k59-coverage-panel')
+        compact=page.locator('#dashboard > .k592-panel')
+        report.check(name+' K59.2 compact panel exists once',compact.count()==1)
+        report.check(name+' K59.1 original panel initially collapsed',panel.is_hidden())
+        report.check(name+' K59.2 contains exactly four KPI cards',
+          compact.locator('[data-k592-select]').count()==4)
+        compact.locator('[data-k592-original]').click()
+        report.check(name+' K59.1 can be reopened unchanged',panel.is_visible())
         report.check(name+' K59.1 panel exists once',panel.count()==1)
         report.check(name+' K59 K58 K50 K57 layout retains existing adjacency',
           page.locator('#dashboard > .k59-coverage-panel + .k58-panel + .k50-calendar-panel + .k57-panel').count()==1)
@@ -67,6 +74,8 @@ def case(browser,server,report,name,styles,scripts,body):
           const stats=window.KushePaymentDateCoverageK59.summarize(k57);
           window.KushePaymentDateCoverageK59.mount(document.querySelector('#dashboard'),data,
             {calendar:window.KushePaymentCalendar});
+          window.KushePaymentCompactK592.mount(document.querySelector('#dashboard'),data,
+            {calendar:window.KushePaymentCalendar,today:'2026-12-07'});
           return {stats,unchanged:JSON.stringify(data)===before};
         }""",FIXTURE)
         stats=result['stats']
@@ -79,6 +88,22 @@ def case(browser,server,report,name,styles,scripts,body):
           stats['eligibleUnpaid']==3 and stats['withDate']==2 and stats['coveragePercent']==67)
         report.check(name+' K59 panel groups by original IDs',
           panel.locator('details.k59-coverage-group').count()==1)
+        report.check(name+' verified K59.2 monetary forecast is 12000',
+          'NT$12,000' in compact.inner_text())
+        compact.locator('[data-k592-select="missing"]').click()
+        report.check(name+' missing date tile shows original missing source',
+          compact.locator('[data-k592-view="missing"]').is_visible() and
+          'SYN-NO-DATE' in compact.inner_text())
+        compact.locator('[data-k592-select="month"]').click()
+        report.check(name+' month tile shows dated bill groups only',
+          compact.locator('[data-k592-view="month"]').is_visible() and
+          compact.locator('[data-k592-view="missing"]').is_hidden())
+        compact.locator('[data-k592-select="overdue"]').click()
+        report.check(name+' overdue tile shows only confirmed originals',
+          compact.locator('[data-k592-view="overdue"]').is_visible() and
+          'NT$0' in compact.locator('[data-k592-select="overdue"]').inner_text())
+        compact.locator('[data-k592-original]').click()
+        report.check(name+' K59.2 original detail reopen works',panel.is_visible())
         group=panel.locator('details.k59-coverage-group').first
         group.locator('summary').click()
         report.check(name+' group expands',group.get_attribute('open') is not None)
@@ -89,11 +114,18 @@ def case(browser,server,report,name,styles,scripts,body):
           page.locator('#dashboard > .k58-panel + .k50-calendar-panel + .k57-panel').count()==1)
         page.evaluate("""src => {
           const create=Function('return ('+src+')')();
+          const data=create();
           window.KushePaymentDateCoverageK59.mount(document.querySelector('#dashboard'),
-            create(),{calendar:window.KushePaymentCalendar});
+            data,{calendar:window.KushePaymentCalendar});
+          window.KushePaymentCompactK592.mount(document.querySelector('#dashboard'),
+            data,{calendar:window.KushePaymentCalendar,today:'2026-12-07'});
         }""",FIXTURE)
         report.check(name+' re-render preserves open original group',
           panel.locator('details.k59-coverage-group').first.get_attribute('open') is not None)
+        report.check(name+' K59.2 preserves selected KPI on rerender',
+          compact.get_attribute('data-k592-selection')=='overdue')
+        report.check(name+' K59.2 preserves original visibility on rerender',
+          panel.is_visible())
         report.check(name+' no overflow after actual synthetic data',
           page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),
           page.evaluate('({scroll:document.documentElement.scrollWidth,width:innerWidth})'))
