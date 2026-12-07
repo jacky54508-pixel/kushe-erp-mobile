@@ -179,6 +179,9 @@
     const target=host.querySelector(':scope > .commission-filters');
     if(target)host.insertBefore(panel,target);
     else host.appendChild(panel);
+    // K57 candidate: optional read-only projection only; never mutates Store or receipts.
+    if(typeof window!=='undefined'&&window.KushePaymentReality?.mount)
+      window.KushePaymentReality.mount(host,data,{calendar:window.KushePaymentCalendar});
   }
   return {normalize,effective,entries,snapshot,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
 });
