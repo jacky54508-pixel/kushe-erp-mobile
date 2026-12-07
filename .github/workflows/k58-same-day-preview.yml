@@ -30,6 +30,11 @@ jobs:
           fi
           node --check .k58-tests/payment_day_planner.cjs
           node --check .k58-tests/payment_day_contract.cjs
+          node --check .k58-tests/build_preview.cjs
+          python - <<'PY'
+          from pathlib import Path
+          compile(Path('.k58-tests/payment_day_preview.py').read_text(encoding='utf-8'),'.k58-tests/payment_day_preview.py','exec')
+          PY
       - name: K58 same-date synthetic financial identity and no-allocation checks
         run: node .k58-tests/payment_day_contract.cjs
       - name: K57 original read-only accounting checks
@@ -56,6 +61,8 @@ jobs:
         run: python .p41-k35-tests/interface_acceptance.py --output "$RUNNER_TEMP/k58-interface"
       - name: Original K57 desktop and 390px/320px UI
         run: python .k57-tests/payment_reality_ui.py --output "$RUNNER_TEMP/k58-k57"
+      - name: K58 standalone 1440px/390px/320px synthetic preview and accordion acceptance
+        run: python .k58-tests/payment_day_preview.py --output "$RUNNER_TEMP/k58-visual"
       - name: Preserve synthetic browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -64,6 +71,7 @@ jobs:
           path: |
             ${{ runner.temp }}/k58-interface/
             ${{ runner.temp }}/k58-k57/
+            ${{ runner.temp }}/k58-visual/
           if-no-files-found: warn
   finance-regression:
     runs-on: ubuntu-24.04
