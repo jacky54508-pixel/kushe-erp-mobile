@@ -191,6 +191,9 @@
     // K59.2 separate read-only summary; K59.1 source implementation stays unchanged.
     if(typeof window!=='undefined'&&window.KushePaymentCompactK592?.mount)
       window.KushePaymentCompactK592.mount(host,data,{calendar:window.KushePaymentCalendar});
+    // K59.3 only collapses existing read-only panels; keeps original DOM/data.
+    if(typeof window!=='undefined'&&window.KushePaymentSectionsK593?.mount)
+      window.KushePaymentSectionsK593.mount(host);
   }
   return {normalize,effective,entries,snapshot,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
 });
