@@ -90,6 +90,14 @@ def case(browser,server,report,name,styles,scripts,body):
           panel.locator('details.k59-coverage-group').count()==1)
         report.check(name+' verified K59.2 monetary forecast is 12000',
           'NT$12,000' in compact.inner_text())
+        # Save the default CLOSED executive layout with synthetic data.
+        if panel.is_visible():
+            compact.locator('[data-k592-original]').click()
+        report.check(name+' default compact view hides long legacy list',panel.is_hidden())
+        compact.scroll_into_view_if_needed()
+        page.screenshot(path=report.qa/(name+'-k592-compact.png'),full_page=False)
+        compact.locator('[data-k592-original]').click()
+        report.check(name+' prior K59.1 detail returns after screenshot',panel.is_visible())
         compact.locator('[data-k592-select="missing"]').click()
         missing_view=compact.locator('[data-k592-view="missing"]')
         report.check(name+' missing date tile reveals the missing group',
