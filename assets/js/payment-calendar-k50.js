@@ -185,6 +185,9 @@
     // K58 uses the verified K57 projection; it is display-only and never posts funds.
     if(typeof window!=='undefined'&&window.KushePaymentDayK58?.mount)
       window.KushePaymentDayK58.mount(host,data,{calendar:window.KushePaymentCalendar});
+    // K59.1 read-only date coverage, never writes the existing original bills.
+    if(typeof window!=='undefined'&&window.KushePaymentDateCoverageK59?.mount)
+      window.KushePaymentDateCoverageK59.mount(host,data,{calendar:window.KushePaymentCalendar});
   }
   return {normalize,effective,entries,snapshot,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
 });

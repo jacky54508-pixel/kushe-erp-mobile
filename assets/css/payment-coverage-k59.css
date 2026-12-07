@@ -1,0 +1,34 @@
+/* K59.1 scoped read-only dashboard. Never affects accounting forms or PDF. */
+#dashboard>.k59-coverage-panel {margin:16px 0;padding:16px;min-width:0}
+#dashboard .k59-coverage-panel header h2 {margin:0 0 5px;font-size:1.05rem}
+#dashboard .k59-coverage-panel header p,
+#dashboard .k59-coverage-panel footer p,
+#dashboard .k59-coverage-note {font-size:.83rem;color:#5d7288;line-height:1.7}
+#dashboard .k59-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:13px 0}
+#dashboard .k59-stats>div {background:#f5f9fd;border:1px solid #dfebf4;border-radius:9px;padding:10px;min-width:0}
+#dashboard .k59-stats span {display:block;color:#637991;font-size:.75rem;line-height:1.5}
+#dashboard .k59-stats strong {display:block;font-size:1.18rem;color:#1d3e61;margin-top:5px}
+#dashboard .k59-coverage-group {margin:9px 0;border:1px solid #dce6ef;border-radius:10px;overflow:hidden;min-width:0}
+#dashboard .k59-coverage-group summary {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px;padding:12px;background:#f6f9fc;cursor:pointer;line-height:1.5}
+#dashboard .k59-coverage-group summary strong {font-size:.88rem;overflow-wrap:anywhere}
+#dashboard .k59-coverage-group summary span {font-size:.78rem;color:#637991}
+#dashboard .k59-coverage-rows {display:grid;gap:7px;padding:9px}
+#dashboard .k59-coverage-row {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;border:1px solid #e3eaf2;border-radius:8px;padding:9px 10px;overflow-wrap:anywhere;font-size:.82rem}
+#dashboard .k59-coverage-row strong {color:#1b3655}
+#dashboard .k59-coverage-row>small {color:#667c90;font-size:.76rem}
+#dashboard .k59-coverage-row p {flex:1 0 100%;color:#8b5a17;font-size:.77rem;margin:0;line-height:1.6}
+#dashboard .k59-kind {border-radius:99px;border:1px solid #ccdae7;padding:2px 8px;color:#2d5275;font-size:.75rem}
+#dashboard .k59-coverage-row[data-k59-kind=review] .k59-kind {color:#865500;border-color:#e4c88b}
+#dashboard .k59-coverage-row[data-k59-kind=missing] .k59-kind {color:#77531b}
+#dashboard .k59-coverage-panel footer {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px}
+#dashboard .k59-coverage-panel footer p {flex:1 1 300px;margin:0}
+#dashboard .k59-empty {font-size:.83rem;color:#64748b}
+@media(max-width:850px){#dashboard .k59-stats {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){
+ #dashboard>.k59-coverage-panel{padding:11px}
+ #dashboard .k59-stats {gap:6px}
+ #dashboard .k59-stats>div {padding:8px}
+ #dashboard .k59-stats strong {font-size:1rem}
+ #dashboard .k59-coverage-group summary {padding:10px}
+ #dashboard .k59-coverage-panel footer button {width:100%}
+}
