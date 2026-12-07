@@ -95,6 +95,14 @@ def case(browser,server,report,name,styles,scripts,body):
             compact.locator('[data-k592-original]').click()
         report.check(name+' default compact view hides long legacy list',panel.is_hidden())
         compact.scroll_into_view_if_needed()
+        # Frame the entire executive card area BELOW the fixed app header on mobile.
+        page.evaluate("""() => {
+          const panel=document.querySelector('#dashboard > .k592-panel');
+          if(panel){
+            const top=panel.getBoundingClientRect().top+window.scrollY;
+            window.scrollTo(0,Math.max(0,top-(innerWidth<=600?175:140)));
+          }
+        }""")
         page.screenshot(path=report.qa/(name+'-k592-compact.png'),full_page=False)
         compact.locator('[data-k592-original]').click()
         report.check(name+' prior K59.1 detail returns after screenshot',panel.is_visible())
