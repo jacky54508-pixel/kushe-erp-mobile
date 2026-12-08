@@ -77,6 +77,47 @@
     });
   }
   function snapshot(project,customer,month){return entries(effective(project,customer),month)}
+  // K61 read-only suggestion: legacy projects remain UNCONFIGURED in Store/K50;
+  // a customer's configured cycle may be shown ONLY as an unconfirmed estimate.
+  function proposalRule(project,customer){
+    if(!project||!customer)return null;
+    if(!Object.prototype.hasOwnProperty.call(project,'paymentCalendarMode')){
+      const rule=normalize(customer.paymentCalendar);
+      return rule?{rule,provisional:true,scope:'customer-legacy'}:null;
+    }
+    const rule=effective(project,customer);
+    return rule?{rule,provisional:false,
+      scope:project.paymentCalendarMode==='override'?'project':'customer'}:null;
+  }
+  function propose(project,customer,issued){
+    if(!isDate(issued))return null;
+    try{
+      const source=proposalRule(project,customer);
+      if(!source)return null;
+      const month=issued.slice(0,7);
+      // First eligible builder submission deadline, never the issue day unless it is exact.
+      const matching=[...entries(source.rule,month),
+        ...entries(source.rule,monthShift(month,1))]
+        .filter(e=>e.billingDate>=issued&&isDate(e.expectedPaymentDate)&&
+          e.expectedPaymentDate>=issued)
+        .sort((a,b)=>a.billingDate.localeCompare(b.billingDate)||
+          a.expectedPaymentDate.localeCompare(b.expectedPaymentDate));
+      if(!matching.length)return null;
+      const selected=matching[0],exact=issued===selected.billingDate;
+      return {
+        billingDate:selected.billingDate,expectedPaymentDate:selected.expectedPaymentDate,
+        provisional:source.provisional,scope:source.scope,exactCutoff:exact,
+        note:source.provisional?
+          '案場尚未確認沿用建商週期；僅供暫估，請核對建商實際請款批次':
+          exact?'依已設定建商週期暫估，非建商核定放款日':
+          '請款日期不是截止日；請核對實際歸屬批次與放款約定'
+      };
+    }catch(_){
+      // Invalid schedule, ambiguous date or disabled rule must not fabricate a date.
+      return null;
+    }
+  }
+
   function safe(text){return String(text??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
   function fields(value,kind,editing=false){
     const input=kind==='project'?(value?.paymentCalendar||null):value?.paymentCalendar;
@@ -195,5 +236,5 @@
     if(typeof window!=='undefined'&&window.KushePaymentSectionsK593?.mount)
       window.KushePaymentSectionsK593.mount(host);
   }
-  return {normalize,effective,entries,snapshot,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
+  return {normalize,effective,entries,snapshot,propose,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
 });
