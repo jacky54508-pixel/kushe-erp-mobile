@@ -49,12 +49,12 @@ const rows=k57.project(data,calendar,{today:'2026-12-07'});
 const verified=k58.summarize(rows),coverage=k59.summarize(rows);
 const s=compact.summarize(verified,coverage,'2026-12-07');
 check('eight original fake receivables',rows.length===8);
-check('this-month safe due amount 90000',s.month===9000000);
+check('this-month safe due amount including tentative off-cutoff 96000',s.month===9600000);
 check('seven-day safe due amount 20000',s.soon===2000000);
 check('confirmed overdue amount 30000',s.overdue===3000000);
 check('estimated overdue 5000 never appears as confirmed overdue',
  s.overdueGroups.length===1&&s.overdueGroups[0].confirmed===true);
-check('one missing date for unpaid original',s.missing===1);
+check('pre-cutoff invoice has an estimated date and no longer counts missing',s.missing===0);
 check('missing bank-source record stays review',s.review===1);
 check('same-name projects distinct by ID',s.soonGroups.length===2);
 check('four separately verified source groups in month',s.monthGroups.length===4);
@@ -63,7 +63,7 @@ const html=compact.markup(s);
 check('exactly four buttons for four KPI filters',
  (html.match(/data-k592-select=/g)||[]).length===4);
 check('expected money formatted only from K58 safe amounts',
- html.includes('NT$90,000')&&html.includes('NT$20,000')&&html.includes('NT$30,000'));
+ html.includes('NT$96,000')&&html.includes('NT$20,000')&&html.includes('NT$30,000'));
 check('original K59.1 full review remains reachable',html.includes('data-k592-original'));
 check('date-card drilldown retains original bill numbers',
  html.includes('SYN-SOON')&&html.includes('SYN-OVERDUE')&&html.includes('SYN-NODATE'));
