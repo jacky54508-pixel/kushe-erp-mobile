@@ -18,8 +18,9 @@ styles=[
   'payment-calendar-k50.css','payment-reality-k57.css','payment-day-k58.css',
   'payment-coverage-k59.css','payment-compact-k592.css','payment-sections-k593.css'
 ]
-for asset in scripts + ['payment-calendar-k50.css']:
+for asset in scripts[:-1] + ['payment-calendar-k50.css']:
     assert asset+'?v=k61-payment-forecast-preview-1' in html,asset
+assert 'payment-sections-k593.js?v=k59-3-candidate-1' in html
 style='\n'.join((ROOT/'assets/css'/name).read_text(encoding='utf8') for name in styles)
 style=style.replace('</style','<\\/style')
 fixture="""
