@@ -139,9 +139,11 @@ function mount(host,data,options={}){
  else host.insertAdjacentElement?host.prepend(panel):host.appendChild(panel);
  if(original)original.hidden=!oldOriginal;
  panel.dataset.k592Original=String(oldOriginal);
- const select=key=>{
+ const select=(key,toggle=false)=>{
    if(!summary)return;
-   const chosen=['month','soon','overdue','missing'].includes(key)?key:'';
+   let chosen=['month','soon','overdue','missing'].includes(key)?key:'';
+   // Re-clicking the selected KPI closes its source list, without altering finance.
+   if(toggle&&chosen===panel.dataset.k592Selection)chosen='';
    panel.dataset.k592Selection=chosen;
    const detail=panel.querySelector('[data-k592-details]');
    if(detail)detail.hidden=!chosen;
@@ -157,7 +159,7 @@ function mount(host,data,options={}){
    if(openKeys.has(el.getAttribute('data-k592-key')))el.open=true;
  });
  panel.querySelectorAll('[data-k592-select]').forEach(el=>
-   el.addEventListener('click',()=>select(el.dataset.k592Select)));
+   el.addEventListener('click',()=>select(el.dataset.k592Select,true)));
  panel.querySelector('[data-k592-original]')?.addEventListener('click',()=>{
    if(!original)return;
    original.hidden=!original.hidden;
