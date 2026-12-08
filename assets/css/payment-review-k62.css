@@ -1,0 +1,42 @@
+/* K62 collection review only. Uses actual #projectsApp, never dashboard. */
+#projectsApp>.k62-panel{min-width:0;margin:14px 0;padding:16px;box-sizing:border-box}
+#projectsApp .k62-panel header h2{font-size:1.05rem;margin:0 0 5px;color:#1b3a54}
+#projectsApp .k62-panel header p,#projectsApp .k62-clarification{
+  font-size:.79rem;line-height:1.7;color:#60788b;margin:4px 0 12px}
+#projectsApp .k62-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:13px 0}
+#projectsApp .k62-tile{font:inherit;cursor:pointer;text-align:left;min-width:0;min-height:120px;
+  display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:12px;
+  border-radius:10px;background:#f7fafc;border:1px solid #dbe6ee;color:#24445c}
+#projectsApp .k62-tile:hover,#projectsApp .k62-tile:focus-visible{outline-offset:2px;border-color:#608aa6}
+#projectsApp .k62-tile[aria-pressed="true"]{background:#eaf3fa;border-color:#377498}
+#projectsApp .k62-tile span{font-size:.78rem;line-height:1.5;color:#5b7184}
+#projectsApp .k62-tile strong{font-size:1.1rem;font-variant-numeric:tabular-nums;line-height:1.3;
+  overflow-wrap:anywhere}
+#projectsApp .k62-tile small{font-size:.69rem;color:#697f91;line-height:1.55}
+#projectsApp .k62-details{border-top:1px solid #dce8f1;padding-top:11px;min-width:0}
+#projectsApp .k62-view h3{font-size:.92rem;margin:6px 0;color:#25435b}
+#projectsApp .k62-item{margin:8px 0;border-radius:9px;min-width:0;border:1px solid #dce7ef;
+  overflow:hidden}
+#projectsApp .k62-item summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;
+  flex-wrap:wrap;gap:8px 12px;padding:12px;background:#f8fafc;font-size:.8rem;line-height:1.5}
+#projectsApp .k62-item summary span{min-width:0;overflow-wrap:anywhere}
+#projectsApp .k62-item summary strong{color:#223f55}
+#projectsApp .k62-item summary small{display:block;margin-top:3px;color:#6a7f91}
+#projectsApp .k62-facts{padding:8px 12px;font-size:.78rem;line-height:1.7;color:#536d82}
+#projectsApp .k62-facts p{margin:4px 0;overflow-wrap:anywhere}
+#projectsApp .k62-facts [role="note"]{color:#52687c}
+#projectsApp .k62-empty{font-size:.81rem;color:#60778a;margin:11px 0}
+#projectsApp .k62-panel footer{display:flex;align-items:center;justify-content:space-between;
+  gap:11px;flex-wrap:wrap;margin-top:13px;font-size:.76rem;line-height:1.7;color:#62788c}
+#projectsApp .k62-panel footer button,#projectsApp .k62-panel>button{
+  font:inherit;font-size:.8rem;cursor:pointer;padding:9px 13px;border-radius:8px;
+  border:1px solid #bdcfde;background:#f5f9fc;color:#255b7d}
+#projectsApp .k62-details[hidden],#projectsApp .k62-view[hidden]{display:none!important}
+@media(max-width:1280px){#projectsApp .k62-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){#projectsApp>.k62-panel{padding:11px}
+  #projectsApp .k62-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  #projectsApp .k62-tile{padding:10px;min-height:116px}
+  #projectsApp .k62-tile strong{font-size:1.02rem}
+  #projectsApp .k62-panel footer button{width:100%}}
+@media(max-width:350px){#projectsApp .k62-grid{grid-template-columns:minmax(0,1fr)}
+  #projectsApp .k62-tile{min-height:0}}
