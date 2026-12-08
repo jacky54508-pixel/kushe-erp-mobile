@@ -127,7 +127,9 @@ check('invalid current date fails closed',
 }
 {
  const wrong=structuredClone(coverage);
- wrong.groups[0].rows=wrong.groups[0].rows.filter(r=>r.sourceNo!=='SYN-EST-PAST');
+ const group=wrong.groups.find(g=>g.rows.some(r=>r.sourceNo==='SYN-EST-PAST'));
+ assert.ok(group,'synthetic source for lost-K59 test must exist');
+ group.rows=group.rows.filter(r=>r.sourceNo!=='SYN-EST-PAST');
  check('lost original coverage row fails closed',
   assert.throws(()=>k62.summarize(day,wrong,rows,'2026-12-08'))===undefined);
 }
