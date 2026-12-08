@@ -127,7 +127,7 @@ with sync_playwright() as playwright:
             button.click()
             assert panel.is_hidden()
         # K59.1 original classification available via the K59.2 original toggle.
-        page.locator('#projectsApp [data-k592-original]').click()
+        page.locator('#projectsApp button[data-k592-original]').click()
         original=page.locator('#projectsApp .k59-coverage-panel')
         assert original.is_visible()
         original.locator('details.k59-coverage-group summary').first.click()
