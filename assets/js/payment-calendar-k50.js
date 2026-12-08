@@ -195,12 +195,31 @@
     const items=upcoming(data),soon=items.filter(x=>x.kind==='billing'&&x.days>=0&&x.days<=x.reminderDays),
       payment=items.filter(x=>x.kind==='payment'&&x.days>=0&&x.days<=30),
       late=items.filter(x=>x.kind==='payment'&&x.days<0);
+    // K61: expose legacy project opt-in gaps without changing master data.
+    // Their schedules are NOT enrolled as actual K50 reminders until confirmed.
+    const customerMap=new Map((data.customers||[]).map(c=>[c.id,c]));
+    const legacy=(data.projects||[]).filter(p=>
+      p&&!Object.prototype.hasOwnProperty.call(p,'paymentCalendarMode')
+    ).flatMap(p=>{
+      const c=customerMap.get(p.customer);
+      try{return c&&normalize(c.paymentCalendar)?
+        [{projectName:p.name||'未命名案場',customerName:c.name||'未命名建商'}]:[];}
+      catch(_){return [];}
+    }).sort((a,b)=>a.customerName.localeCompare(b.customerName,'zh-Hant')||
+      a.projectName.localeCompare(b.projectName,'zh-Hant'));
+    const legacyNotice=legacy.length?
+      '<details class="k50-legacy-review"><summary>另有 '+legacy.length+
+      ' 個既有案場尚未確認沿用建商週期（僅暫估，不自動設定）</summary>'+
+      '<ul>'+legacy.map(p=>'<li>'+safe(p.customerName)+'｜'+safe(p.projectName)+'</li>').join('')+
+      '</ul><p>請至案場設定確認是否「沿用建設公司」；未確認前仍保留原單與案場設定。</p></details>':'';
+
     // Never label a scheduled date as a verified overdue invoice; reminders require actual receivables reconciliation.
     return '<section class="k50-calendar-panel commission-panel" aria-label="建設公司請款與放款行事曆">'+
       '<header><h2>請款與放款行事曆</h2><p>預計日期僅供追蹤；放款是否到帳，請以應收及銀行流水為準。</p></header>'+
       '<div class="k50-calendar-kpis"><article><span>近期請款</span><strong>'+soon.length+'</strong></article>'+
       '<article><span>30 日內預計放款</span><strong>'+payment.length+'</strong></article>'+
       '<article><span>需查核的過去預計日</span><strong>'+late.length+'</strong></article></div>'+
+      legacyNotice+
       (items.length?'<div class="k50-calendar-list">'+items.slice(0,20).map(item=>
         '<div class="k50-calendar-entry"><time datetime="'+safe(item.date)+'">'+safe(item.date)+'</time>'+
         '<span>'+safe(item.customerName+'｜'+item.projectName)+'</span><b>'+
