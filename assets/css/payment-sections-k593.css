@@ -1,14 +1,14 @@
 /* K59.3: only controls original K50/K57/K58 dashboard visibility, no accounting styling. */
-#dashboard>.k593-panel{margin:10px 0 14px;padding:13px 16px;min-width:0}
-#dashboard>.k593-panel header h2{font-size:1rem;margin:0 0 4px;color:#203b54}
-#dashboard>.k593-panel header p{font-size:.78rem;line-height:1.65;color:#697c8d;margin:0 0 12px}
-#dashboard .k593-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
-#dashboard .k593-button{display:flex;flex-direction:column;gap:5px;align-items:flex-start;position:relative;min-width:0;padding:11px 40px 11px 12px;background:#f7fafc;border:1px solid #dce7ef;color:#244661;border-radius:10px;cursor:pointer;text-align:left;font:inherit}
-#dashboard .k593-button:hover,#dashboard .k593-button:focus-visible{border-color:#79a1c2;outline-offset:2px}
-#dashboard .k593-button[aria-expanded="true"]{background:#edf6fc;border-color:#4d91b8}
-#dashboard .k593-button strong{font-size:.84rem;line-height:1.45;overflow-wrap:anywhere}
-#dashboard .k593-button small{color:#617a8e;font-size:.72rem;line-height:1.45}
-#dashboard .k593-state{position:absolute;top:12px;right:10px;font-size:.74rem;color:#346d95}
-#dashboard>.k58-panel[hidden],#dashboard>.k50-calendar-panel[hidden],#dashboard>.k57-panel[hidden]{display:none!important}
-@media(max-width:850px){#dashboard .k593-buttons{grid-template-columns:1fr}}
-@media(max-width:480px){#dashboard>.k593-panel{padding:11px}#dashboard .k593-button{padding:9px 41px 9px 11px}#dashboard .k593-buttons{gap:7px}}
+#projectsApp>.k593-panel{margin:10px 0 14px;padding:13px 16px;min-width:0}
+#projectsApp>.k593-panel header h2{font-size:1rem;margin:0 0 4px;color:#203b54}
+#projectsApp>.k593-panel header p{font-size:.78rem;line-height:1.65;color:#697c8d;margin:0 0 12px}
+#projectsApp .k593-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#projectsApp .k593-button{display:flex;flex-direction:column;gap:5px;align-items:flex-start;position:relative;min-width:0;padding:11px 40px 11px 12px;background:#f7fafc;border:1px solid #dce7ef;color:#244661;border-radius:10px;cursor:pointer;text-align:left;font:inherit}
+#projectsApp .k593-button:hover,#projectsApp .k593-button:focus-visible{border-color:#79a1c2;outline-offset:2px}
+#projectsApp .k593-button[aria-expanded="true"]{background:#edf6fc;border-color:#4d91b8}
+#projectsApp .k593-button strong{font-size:.84rem;line-height:1.45;overflow-wrap:anywhere}
+#projectsApp .k593-button small{color:#617a8e;font-size:.72rem;line-height:1.45}
+#projectsApp .k593-state{position:absolute;top:12px;right:10px;font-size:.74rem;color:#346d95}
+#projectsApp>.k58-panel[hidden],#projectsApp>.k50-calendar-panel[hidden],#projectsApp>.k57-panel[hidden]{display:none!important}
+@media(max-width:850px){#projectsApp .k593-buttons{grid-template-columns:1fr}}
+@media(max-width:480px){#projectsApp>.k593-panel{padding:11px}#projectsApp .k593-button{padding:9px 41px 9px 11px}#projectsApp .k593-buttons{gap:7px}}
