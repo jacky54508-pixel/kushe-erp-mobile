@@ -37,7 +37,7 @@ jobs:
           assert s.count('payment-sections-k593.js?v=k59-3-candidate-1')==1
           assert s.count('k601-projectsapp-scoping-1')==2
           import re
-          inline=re.search(r'<style id="k60-payment-layout-fallback">([\\s\\S]*?)</style>',s)
+          inline=re.search(r'<style id="k60-payment-layout-fallback">(.*?)</style>',s,re.S)
           assert inline and '#projectsApp' in inline.group(1) and '#dashboard' not in inline.group(1)
           for path in ('assets/css/payment-compact-k592.css','assets/css/payment-sections-k593.css'):
             css=Path(path).read_text(encoding='utf8')
