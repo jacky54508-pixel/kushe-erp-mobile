@@ -110,6 +110,7 @@ with sync_playwright() as playwright:
         assert details.is_hidden()
         card.click()
         assert details.is_visible()
+        details.locator('details.k592-group summary').first.click()
         assert 'SYN-B-001' in details.inner_text()
         assert '2026-12-10' in details.inner_text()
         assert '暫估' in details.inner_text()
@@ -120,6 +121,8 @@ with sync_playwright() as playwright:
             button.click()
             panel=page.locator(f'#projectsApp #k593-{key}-source')
             assert panel.is_visible()
+            if key=='k57':
+                panel.locator('details.k57-project-group summary').first.click()
             assert needle in panel.inner_text(),(width,key,panel.inner_text())
             button.click()
             assert panel.is_hidden()
@@ -127,6 +130,7 @@ with sync_playwright() as playwright:
         page.locator('#projectsApp [data-k592-original]').click()
         original=page.locator('#projectsApp .k59-coverage-panel')
         assert original.is_visible()
+        original.locator('details.k59-coverage-group summary').first.click()
         assert '2026-12-30' in original.inner_text()
         print(f'PASS K61 {width}x{height}: actual projectsApp, expected NT$273,000, '
               f'{card_cols} cards/{tools_cols} tool columns, source evidence, toggles, zero writes')
