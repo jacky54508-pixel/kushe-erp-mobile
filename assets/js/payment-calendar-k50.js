@@ -254,6 +254,9 @@
     // K59.3 only collapses existing read-only panels; keeps original DOM/data.
     if(typeof window!=='undefined'&&window.KushePaymentSectionsK593?.mount)
       window.KushePaymentSectionsK593.mount(host);
+    // K62 read-only review uses validated K57/K58/K59 original sources, never writers.
+    if(typeof window!=='undefined'&&window.KushePaymentReviewK62?.mount)
+      window.KushePaymentReviewK62.mount(host,data,{calendar:window.KushePaymentCalendar});
   }
   return {normalize,effective,entries,snapshot,propose,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
 });
