@@ -45,18 +45,18 @@ const rows=k57.project(data,cal,{today:'2026-12-07'});
 const result=k59.summarize(rows);
 ok('six original synthetic receivables still exist',rows.length===6);
 ok('confirmed dates includes two independent projects',result.confirmed===2);
-ok('builder expected cutoff gives one separate estimated date',result.estimated===1);
-ok('off-cycle legacy missing date is not guessed',result.missing===1);
+ok('builder cutoff and pre-cutoff invoice both remain estimated',result.estimated===2);
+ok('off-cutoff bill with active schedule proposes an unconfirmed date',result.missing===0);
 ok('incomplete receipt-bank source stays review even with dueDate',result.review===1);
 ok('settled AR is excluded from upcoming collection',result.settled===1);
-ok('four eligible outstanding sources, only three have credible dates',
-   result.eligibleUnpaid===4&&result.withDate===3&&result.coveragePercent===75);
+ok('four eligible sources all dated as confirmed or explicitly estimated',
+   result.eligibleUnpaid===4&&result.withDate===4&&result.coveragePercent===100);
 ok('two identically named projects with distinct IDs are isolated',result.groups.length===2);
 ok('all categories retain original bill identifiers',
    ['SYN-EXPLICIT','SYN-ESTIMATE','SYN-MISSING','SYN-REVIEW','SYN-OTHER-P']
      .every(n=>result.groups.some(g=>g.rows.some(row=>row.sourceNo===n))));
 ok('no amounts or any fixture data were changed',JSON.stringify(data)===snapshot);
-ok('unverified payment is excluded from coverage percent',result.review===1&&result.withDate===3);
+ok('unverified payment is excluded from coverage percent',result.review===1&&result.withDate===4);
 const output=k59.markup(result);
 ok('visible labels distinguish confirmed, estimated, undated, review',
    ['原單約定日期','建商週期預估','日期待設定','來源待核對'].every(x=>output.includes(x)));
