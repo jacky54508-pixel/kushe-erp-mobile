@@ -22,6 +22,8 @@ permissions:
   contents: read
 jobs:
   source-and-forecast:
+    # K61 historical candidate-only source gate must not reject K62 or future PRs.
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'codex/k61')
     name: k61-pure-source-safety
     runs-on: ubuntu-24.04
     timeout-minutes: 22
@@ -69,6 +71,7 @@ jobs:
           python -m pip install playwright==1.57.0
           node .k50-tests/payment_calendar_store.cjs
   browser-all-devices:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'codex/k61')
     name: k61-browser-actual-projectsApp
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -86,7 +89,7 @@ jobs:
       - name: Test real projectsApp full K50-K59.3 DOM, mobile and desktop
         run: python .k61-tests/payment_cycle_browser.py
   k61-proof-gate:
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'push' || startsWith(github.head_ref, 'codex/k61')) }}
     needs: [source-and-forecast, browser-all-devices]
     runs-on: ubuntu-24.04
     steps:
