@@ -27,8 +27,37 @@
   <link rel="stylesheet" href="assets/css/payment-reality-k57.css?v=k57-preview-1">
   <link rel="stylesheet" href="assets/css/payment-day-k58.css?v=k58-ui-candidate-1">
   <link rel="stylesheet" href="assets/css/payment-coverage-k59.css?v=k59-1-candidate-1">
-  <link rel="stylesheet" href="assets/css/payment-compact-k592.css?v=k59-2-preview-1">
-  <link rel="stylesheet" href="assets/css/payment-sections-k593.css?v=k59-3-candidate-1">
+
+  <!-- K60 safe fallback: layout only if K59.2/K59.3 scoped CSS is absent/stale.
+       No accounting, billing, customer data, event handlers or persistent state. -->
+  <style id="k60-payment-layout-fallback">
+    #dashboard>.k592-panel,#dashboard>.k593-panel{box-sizing:border-box;min-width:0;margin:14px 0;padding:16px}
+    #dashboard>.k592-panel h2,#dashboard>.k593-panel h2{font-size:1.05rem;line-height:1.45;margin:0 0 5px;color:#203b54}
+    #dashboard>.k592-panel header p,#dashboard>.k593-panel header p,#dashboard .k592-note{font-size:.8rem;line-height:1.65;color:#596f84;margin:5px 0 12px}
+    #dashboard .k592-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 10px;min-width:0}
+    #dashboard .k592-card{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0;min-height:130px;padding:13px;text-align:left;white-space:normal;font:inherit;color:#203b54;background:#f7fafc;border:1px solid #dae6ef;border-radius:11px;cursor:pointer}
+    #dashboard .k592-card[aria-pressed=true]{background:#ebf5fb;border-color:#2d779e}
+    #dashboard .k592-card span{font-size:.84rem;line-height:1.5;color:#597187}
+    #dashboard .k592-card strong{font-size:1.26rem;line-height:1.3;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+    #dashboard .k592-card small{font-size:.72rem;line-height:1.5;color:#667c90}
+    #dashboard .k592-panel footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+    #dashboard .k592-panel footer button{font:inherit;font-size:.84rem;border:1px solid #c5d7e5;border-radius:8px;padding:10px 14px;background:#f7fafc;color:#245c81;cursor:pointer}
+    #dashboard .k592-group{border:1px solid #dce7ef;border-radius:9px;margin:8px 0;min-width:0;overflow:hidden}
+    #dashboard .k592-group summary{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:12px;background:#f6f9fc;cursor:pointer}
+    #dashboard .k592-group li{font-size:.8rem;line-height:1.55;overflow-wrap:anywhere}
+    #dashboard .k593-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+    #dashboard .k593-button{box-sizing:border-box;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;padding:11px 40px 11px 12px;text-align:left;white-space:normal;font:inherit;color:#244661;background:#f7fafc;border:1px solid #dce7ef;border-radius:10px;cursor:pointer}
+    #dashboard .k593-button strong{font-size:.84rem;line-height:1.45;overflow-wrap:anywhere}
+    #dashboard .k593-button small{font-size:.72rem;line-height:1.45;color:#617a8e}
+    #dashboard .k593-state{position:absolute;top:12px;right:10px;font-size:.74rem;color:#346d95}
+    #dashboard>.k58-panel[hidden],#dashboard>.k50-calendar-panel[hidden],#dashboard>.k57-panel[hidden],
+    #dashboard>.k59-coverage-panel[hidden],#dashboard .k592-details[hidden],#dashboard .k592-details [hidden]{display:none!important}
+    @media(max-width:900px){#dashboard .k592-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:850px){#dashboard .k593-buttons{grid-template-columns:1fr}}
+    @media(max-width:480px){#dashboard>.k592-panel,#dashboard>.k593-panel{padding:11px}#dashboard .k592-card{padding:10px;min-height:121px}#dashboard .k592-card strong{font-size:1.03rem}#dashboard .k592-card small{font-size:.69rem}#dashboard .k592-panel footer button{flex:1 1 100%}#dashboard .k593-button{padding:9px 41px 9px 11px}}
+  </style>
+  <link rel="stylesheet" href="assets/css/payment-compact-k592.css?v=k60-dashboard-layout-safety-1">
+  <link rel="stylesheet" href="assets/css/payment-sections-k593.css?v=k60-dashboard-layout-safety-1">
   <link rel="stylesheet" href="assets/css/payroll-adjustments.css?v=p29-3-payroll-adjustments-1">
   <link rel="stylesheet" href="assets/css/payroll-actions-notes.css?v=p29-4-actions-notes-1">
   <link rel="stylesheet" href="assets/css/receivable-cheques.css?v=p29-6-cheques-1">
