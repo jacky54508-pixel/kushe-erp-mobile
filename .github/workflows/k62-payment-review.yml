@@ -1,0 +1,121 @@
+name: K62 read-only collection review and due-date alerts
+on:
+  push:
+    branches: [codex/k62-payment-review-alerts-readonly-candidate]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'assets/js/payment-review-k62.js'
+      - 'assets/css/payment-review-k62.css'
+      - 'assets/js/payment-calendar-k50.js'
+      - '.k62-tests/**'
+      - 'index.html'
+      - '.github/workflows/k61-payment-cycle.yml'
+      - '.github/workflows/k62-payment-review.yml'
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  source-and-money:
+    name: k62-readonly-source-and-finance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reject changes to ERP Store, billing, bank, salary, PDF or Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only e51b5e3bc1064ea7ef505c383531f1fa020f7e4d...HEAD | tee /tmp/k62-files
+          if grep -vE '^(assets/js/payment-review-k62\.js|assets/css/payment-review-k62\.css|assets/js/payment-calendar-k50\.js|\.k62-tests/.*|index\.html|\.github/workflows/k61-payment-cycle\.yml|\.github/workflows/k62-payment-review\.yml)$' /tmp/k62-files; then
+            echo '::error::K62 touched an unapproved accounting or real data file'
+            exit 1
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          def diff(path):
+              return subprocess.check_output(['git','diff','--unified=0',
+                'e51b5e3bc1064ea7ef505c383531f1fa020f7e4d...HEAD','--',path],
+                text=True)
+          for line in diff('assets/js/payment-calendar-k50.js').splitlines():
+              if line.startswith('-') and not line.startswith('---'):
+                  raise SystemExit('K62 cannot modify existing K50 source lines')
+              if line.startswith('+') and not line.startswith('+++') and not any(
+                  x in line for x in ('K62 read-only','KushePaymentReviewK62','window.KushePaymentReviewK62')):
+                  raise SystemExit('K62 K50 integration must only add isolated mount')
+          for line in diff('index.html').splitlines():
+              if line.startswith(('+','-')) and not line.startswith(('+++','---')):
+                  if not any(x in line for x in ('payment-review-k62','payment-calendar-k50.js?v=')):
+                      raise SystemExit('K62 cannot edit original UI markup/scripts')
+          index=Path('index.html').read_text(encoding='utf8')
+          assert 'payment-review-k62.css?v=k62-candidate-review-1' in index
+          assert 'payment-review-k62.js?v=k62-candidate-review-1' in index
+          assert 'payment-calendar-k50.js?v=k62-candidate-review-1' in index
+          assert 'payment-compact-k592.js?v=k61-payment-forecast-preview-1' in index
+          assert 'payment-sections-k593.js?v=k59-3-candidate-1' in index
+          assert '#projectsApp' in Path('assets/css/payment-review-k62.css').read_text(encoding='utf8')
+          assert '#dashboard' not in Path('assets/css/payment-review-k62.css').read_text(encoding='utf8')
+          print('PASS K62 narrow UI-only diff and source scope')
+          PY
+      - name: K62 pure read-only money and date classification
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check assets/js/payment-review-k62.js
+          node --check assets/js/payment-calendar-k50.js
+          node --check .k62-tests/payment_review_contract.cjs
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('.k62-tests/payment_review_browser.py')
+          compile(p.read_text(encoding='utf8'),str(p),'exec')
+          PY
+          node .k62-tests/payment_review_contract.cjs
+      - name: Original K61 and K57/K58/K59/K59.2 finance contracts unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .k61-tests/payment_cycle_contract.cjs
+          node .k57-tests/payment_reality_contract.cjs
+          node .k58-tests/payment_day_contract.cjs
+          node .k59-tests/date_coverage_contract.cjs
+          node .k592-tests/payment_compact_contract.cjs
+      - name: Original customer/project/Store billing calendar fixture unchanged
+        run: |
+          python -m pip install playwright==1.57.0
+          node .k50-tests/payment_calendar_store.cjs
+  browser:
+    name: k62-responsive-projectsApp-browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install isolated pinned Playwright and Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Actual projectsApp with real K61 + K62 mounts in four viewports
+        run: python .k62-tests/payment_review_browser.py
+  k62-required-gate:
+    if: ${{ always() }}
+    needs: [source-and-money, browser]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Both original finance and browser checks must be successful
+        env:
+          SOURCE: ${{ needs.source-and-money.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          test "$SOURCE" = success
+          test "$BROWSER" = success
+          echo 'K62 synthetic-only candidate PASS; production unchanged'
