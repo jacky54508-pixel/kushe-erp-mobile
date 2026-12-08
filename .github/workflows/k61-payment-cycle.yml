@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only 9c7f86f811c8bbb659ffbf8eb9a710cf99848d4c...HEAD | tee /tmp/k61-files
-          if grep -vE '^(assets/js/payment-calendar-k50\.js|assets/js/payment-reality-k57\.js|assets/js/payment-day-k58\.js|assets/js/payment-coverage-k59\.js|assets/js/payment-compact-k592\.js|assets/css/payment-calendar-k50\.css|\.k57-tests/payment_reality_contract\.cjs|\.k58-tests/payment_day_contract\.cjs|\.k59-tests/date_coverage_contract\.cjs|\.k592-tests/payment_compact_contract\.cjs|\.k61-tests/.*|index\.html|\.github/workflows/k61-payment-cycle\.yml)$' /tmp/k61-files; then
+          if grep -vE '^(assets/js/payment-calendar-k50\.js|assets/js/payment-reality-k57\.js|assets/js/payment-day-k58\.js|assets/js/payment-coverage-k59\.js|assets/js/payment-compact-k592\.js|assets/css/payment-calendar-k50\.css|\.k57-tests/payment_reality_contract\.cjs|\.k58-tests/payment_day_contract\.cjs|\.k59-tests/date_coverage_contract\.cjs|\.k592-tests/payment_compact_contract\.cjs|\.k61-tests/.*|index\.html|\.github/workflows/k61-payment-cycle\.yml|\.github/workflows/k60-payment-style\.yml)$' /tmp/k61-files; then
             echo '::error::K61 touches unauthorized business data, writer or PDF code'
             exit 1
           fi
