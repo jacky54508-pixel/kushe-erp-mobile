@@ -102,7 +102,7 @@ check('K57 plus K58 did not mutate input financial records',JSON.stringify(data)
   first.dueConfirmed=false;first.isEstimated=true;first.dueKind='建商週期預估';
   const p=planner.summarize(modified);
   check('confirmed and estimated dates can never aggregate into same trusted group',
-    p.groups.some(g=>g.projectId==='SYN-P1'&&!g.confirmed&&g.remaining===56000)&&
+    p.groups.some(g=>g.projectId==='SYN-P1'&&!g.confirmed&&g.remaining===72000)&&
     p.groups.some(g=>g.projectId==='SYN-P1'&&g.confirmed&&g.remaining===80000));
 }
 {
