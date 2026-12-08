@@ -59,13 +59,13 @@ check('cash verified by K57 is not treated as expected additional income',groupe
 check('retention 5k is separate and excluded from expected total',grouped&&
   grouped.retentionSeparate===5000&&grouped.remaining===130000);
 check('date estimated from builder schedule stays apart from confirmed AR dates',guess&&
-  guess.remaining===6000&&guess.records.length===1&&guess.dateLabel==='建商週期預估');
+  guess.remaining===22000&&guess.records.length===2&&guess.dateLabel==='建商週期預估');
 check('same-name projects with different project IDs are not mixed',
   result.groups.some(g=>g.projectId==='SYN-P2'&&g.remaining===40000));
 check('two builders with identical named sites stay separate',
   result.groups.some(g=>g.customerId==='SYN-C2'&&g.remaining===20000));
-check('off-cycle undated source remains visible for manual review, never guessed',
-  result.review.length===1&&result.review[0].id==='SYN-AR6');
+check('off-cycle date remains an estimated original source, not confirmed cash',
+  result.review.length===0&&guess.records.some(r=>r.id==='SYN-AR6'&&r.cycleCutoffDate==='2026-11-25'));
 check('settled bill is preserved outside forecast without being duplicated',
   result.settled.length===1&&result.settled[0].id==='SYN-AR7');
 check('K57 plus K58 did not mutate input financial records',JSON.stringify(data)===before);
@@ -102,7 +102,7 @@ check('K57 plus K58 did not mutate input financial records',JSON.stringify(data)
   first.dueConfirmed=false;first.isEstimated=true;first.dueKind='建商週期預估';
   const p=planner.summarize(modified);
   check('confirmed and estimated dates can never aggregate into same trusted group',
-    p.groups.some(g=>g.projectId==='SYN-P1'&&!g.confirmed&&g.remaining===56000)&&
+    p.groups.some(g=>g.projectId==='SYN-P1'&&!g.confirmed&&g.remaining===72000)&&
     p.groups.some(g=>g.projectId==='SYN-P1'&&g.confirmed&&g.remaining===80000));
 }
 {

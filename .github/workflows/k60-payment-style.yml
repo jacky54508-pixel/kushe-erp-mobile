@@ -13,6 +13,8 @@ permissions:
   contents: read
 jobs:
   source-contract:
+    # Only K60.x candidates may invoke this historical scope gate.
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'codex/k60')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -48,6 +50,7 @@ jobs:
           print('Presentation-only source contract PASS')
           PY
   chromium-responsive:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'codex/k60')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -64,7 +67,7 @@ jobs:
       - name: Verify K59.2/K59.3 mounted to actual projectsApp DOM on desktop and phones
         run: python .k60-tests/payment_layout_browser.py
   k60-proof-gate:
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'push' || startsWith(github.head_ref, 'codex/k60')) }}
     needs: [source-contract, chromium-responsive]
     runs-on: ubuntu-24.04
     steps:

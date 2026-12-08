@@ -101,7 +101,9 @@ function summarize(rows) {
     group.records.push({id:arId,billingId,sourceNo:asId(row.sourceNo)||billingId,
       billingDate:asId(row.billingDate),remaining:outstanding/100,
       retentionDue:retentionDue/100,alreadySettled:received/100,
-      bankVerifiedCredit:bankCredit/100,bankStatus:asId(row.bankStatus)});
+      bankVerifiedCredit:bankCredit/100,bankStatus:asId(row.bankStatus),
+      cycleCutoffDate:asId(row.cycleCutoffDate),cycleNote:asId(row.cycleNote),
+      cycleProvisional:row.cycleProvisional===true});
   }
   return {
     groups:[...groups.values()].map(g=>({
@@ -137,7 +139,10 @@ function markup(summary) {
         '<li><strong>'+escaped(row.sourceNo)+'</strong><span>請款日 '+escaped(row.billingDate||'待核對')+
         '</span><span>本期未收 '+format(row.remaining)+
         '</span><span>銀行核對入帳 '+format(row.bankVerifiedCredit)+
-        '</span></li>').join('')+'</ul></div></details>';
+        '</span>'+
+        (row.cycleCutoffDate?'<span>建議請款批次 '+escaped(row.cycleCutoffDate)+'</span>':'')+
+        (row.cycleNote?'<small role="note">'+escaped(row.cycleNote)+'</small>':'')+
+        '</li>').join('')+'</ul></div></details>';
   }).join('');
   const caution=reviews.length?'<p class="k58-review" role="note">'+
     reviews.length+' 張來源待核對原單未計入預計合計：'+

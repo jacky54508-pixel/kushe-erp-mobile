@@ -14,8 +14,11 @@ const date=s=>{
  return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s?s:'';
 };
 const localDate=()=>{
- const d=new Date(),pad=n=>String(n).padStart(2,'0');
- return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+ // K61: stable Asia/Taipei date for both phones and desktops in any TZ.
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{
+   timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'
+ }).formatToParts(new Date()).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
+ return parts.year+'-'+parts.month+'-'+parts.day;
 };
 const fmt=cents=>'NT$'+new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2}).format(cents/100);
 function summarize(verified,coverage,today){
@@ -80,7 +83,10 @@ function markup(s){
      '｜'+fmt(Math.round(g.remaining*100))+'</span></summary>'+
      '<ul>'+g.records.map(r=>'<li><strong>'+esc(r.sourceNo)+'</strong>'+
        '<span>請款日 '+esc(r.billingDate||'待核對')+'</span>'+
-       '<span>本期未收 '+fmt(Math.round(r.remaining*100))+'</span></li>').join('')+'</ul></details>';
+       '<span>本期未收 '+fmt(Math.round(r.remaining*100))+'</span>'+
+       (r.cycleCutoffDate?'<span>建議請款批次 '+esc(r.cycleCutoffDate)+'</span>':'')+
+       (r.cycleNote?'<small>'+esc(r.cycleNote)+'</small>':'')+
+       '</li>').join('')+'</ul></details>';
  };
  const missing=s.missingGroups.map(g=>{
    const key=JSON.stringify([g.customerName,g.projectName,'missing']);

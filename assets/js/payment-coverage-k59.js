@@ -83,7 +83,9 @@ function summarize(rows){
       id:arId,billingId,sourceNo:id(r&&r.sourceNo)||billingId||arId||'無來源編號',
       billingDate:date(r&&r.billingDate),dueDate:due,bucket,
       reasons:[...new Set(reasons)],
-      status:statusLabel[bucket]
+      status:statusLabel[bucket],
+      cycleCutoffDate:date(r&&r.cycleCutoffDate),
+      cycleNote:id(r&&r.cycleNote),cycleProvisional:r&&r.cycleProvisional===true
     });
   }
   result.eligibleUnpaid=result.confirmed+result.estimated+result.missing;
@@ -108,6 +110,9 @@ function markup(result){
         '<span class="k59-kind">'+html(row.status)+'</span>'+
         '<span>'+html(row.dueDate||'日期待設定／待核對')+'</span>'+
         '<small>請款日 '+html(row.billingDate||'待核對')+'</small>'+
+        (row.cycleCutoffDate?'<small>建議請款批次 '+html(row.cycleCutoffDate)+
+          (row.cycleProvisional?'（案場沿用待確認）':'（批次待確認）')+'</small>':'')+
+        (row.cycleNote?'<p role="note">'+html(row.cycleNote)+'</p>':'')+
         (row.reasons.length?'<p role="note">'+html(row.reasons.join('；'))+'</p>':'')+
         '</article>').join('')+'</div></details>';
   };

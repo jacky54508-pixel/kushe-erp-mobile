@@ -22,6 +22,17 @@
 .k50-calendar-empty{font-size:.85rem;color:#64748b}
 @media(max-width:600px){.k50-calendar-fields{padding:12px}.k50-calendar-rule{grid-template-columns:1fr}.k50-calendar-kpis{gap:6px}.k50-calendar-kpis article{padding:9px}.k50-calendar-entry{grid-template-columns:80px minmax(0,1fr);gap:6px}.k50-calendar-entry b{grid-column:2;text-align:start}}
 
+/* K61 read-only legacy builder-cycle review. Not a configuration editor. */
+#projectsApp .k50-legacy-review{
+  margin:12px 0;padding:10px 13px;border:1px solid #dce7ef;
+  border-radius:10px;background:#f7fafc;color:#244661;min-width:0
+}
+#projectsApp .k50-legacy-review summary{font-size:.83rem;font-weight:600;cursor:pointer;line-height:1.6}
+#projectsApp .k50-legacy-review ul{margin:9px 0;padding-left:22px;columns:2;column-gap:24px}
+#projectsApp .k50-legacy-review li{font-size:.78rem;line-height:1.7;break-inside:avoid;overflow-wrap:anywhere}
+#projectsApp .k50-legacy-review p{font-size:.78rem;color:#5a6d82;line-height:1.6;margin:8px 0 0}
+@media(max-width:700px){#projectsApp .k50-legacy-review ul{columns:1}}
+
 /* K50.2 — the customer editor is a long form after adding payment-cycle
    fields. The K39 project form already has this scrolling behavior, but
    #customerMasterForm did not, causing its footer and lower fields to be

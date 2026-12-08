@@ -66,21 +66,37 @@
     return { billing:null, issue:reverse.length ? '同一應收對應多筆請款單' : '沒有原請款單唯一來源' };
   }
 
-  // A date in the actual billing/AR record takes priority. A builder's cycle
-  // only suggests a date if that original invoice really matches a cutoff day.
-  function expectedDate(ar, billing, project, customer, cal) {
-    const actual = exactDate(ar.dueDate);
-    const billed = exactDate(billing && billing.dueDate);
-    if (actual) return {date:actual,kind:'約定到期日',confirmed:true};
-    if (billed) return {date:billed,kind:'原請款到期日',confirmed:true};
-    const issueDate = exactDate((billing && billing.date) || ar.date);
-    if (!billing || !issueDate || !project || !customer || !cal) return {date:'',kind:'未設定',confirmed:false};
-    try {
-      const cycles = cal.snapshot(project,customer,issueDate.slice(0,7));
-      const selected = cycles.filter(c=>c.billingDate === issueDate);
-      if (selected.length === 1 && exactDate(selected[0].expectedPaymentDate))
-        return {date:selected[0].expectedPaymentDate,kind:'建商週期預估',confirmed:false};
-    } catch (_) { /* Invalid calendar settings never block accounting views. */ }
+  // K61: business invoice/AR dates always win. A schedule is only a read-only,
+  // unconfirmed forecast, including pre-cutoff issues and legacy project previews.
+  function expectedDate(ar,billing,project,customer,cal){
+    const actual=exactDate(ar.dueDate);
+    const billed=exactDate(billing&&billing.dueDate);
+    if(actual)return {date:actual,kind:'約定到期日',confirmed:true};
+    if(billed)return {date:billed,kind:'原請款到期日',confirmed:true};
+    const issued=exactDate((billing&&billing.date)||ar.date);
+    if(!billing||!issued||!project||!customer||!cal)
+      return {date:'',kind:'未設定',confirmed:false};
+    try{
+      if(typeof cal.propose==='function'){
+        const estimate=cal.propose(project,customer,issued);
+        if(estimate&&exactDate(estimate.billingDate)&&
+           exactDate(estimate.expectedPaymentDate)&&
+           estimate.billingDate>=issued&&estimate.expectedPaymentDate>=issued)
+          return {
+            date:estimate.expectedPaymentDate,kind:'建商週期預估',confirmed:false,
+            cycleCutoffDate:estimate.billingDate,
+            cycleNote:estimate.note||'僅供建商週期暫估，尚未核定',
+            cycleProvisional:estimate.provisional===true
+          };
+        return {date:'',kind:'需人工確認',confirmed:false};
+      }
+      // Compatibility with older read-only calendar callers. No date guessing.
+      const selected=cal.snapshot(project,customer,issued.slice(0,7))
+        .filter(c=>c.billingDate===issued);
+      if(selected.length===1&&exactDate(selected[0].expectedPaymentDate))
+        return {date:selected[0].expectedPaymentDate,kind:'建商週期預估',
+          confirmed:false,cycleCutoffDate:issued,cycleNote:'原設定請款批次暫估'};
+    }catch(_){ /* Bad or unavailable schedule fails closed, never posts accounting. */ }
     return {date:'',kind:'需人工確認',confirmed:false};
   }
 
@@ -309,6 +325,9 @@
         customerId,projectId,customerName:customer && customer.name || ar.customerName || billing && billing.customerName || '未設定客戶',
         projectName:projectRow && projectRow.name || ar.projectName || billing && billing.projectName || '未設定案場',
         billingDate:exactDate((billing && billing.date)||ar.date),dueDate:expected.date,dueKind:expected.kind,
+        cycleCutoffDate:expected.cycleCutoffDate||'',
+        cycleNote:expected.cycleNote||'',
+        cycleProvisional:expected.cycleProvisional===true,
         dueConfirmed:expected.confirmed,amount:values.amount,received:values.received,
         outstanding:values.outstanding,retention:values.retention,
         retentionReceived:values.retentionReceived,retentionDue:values.retentionDue,
@@ -344,19 +363,25 @@
       const caution=row.issues.length ? '<p class="k57-caution" role="note">'+safe(row.issues.join('；'))+'</p>' : '';
       const due=row.dueDate ? safe(row.dueDate)+'（'+safe(row.dueKind)+'）' : '待設定／待核對';
       const origin=safe(row.sourceNo||row.billingId||row.id);
+      const cycleInfo=row.cycleCutoffDate ?
+        '<div><dt>建議請款批次</dt><dd>'+safe(row.cycleCutoffDate)+
+        (row.cycleProvisional?'（案場尚未確認沿用）':'（待確認歸屬）')+'</dd></div>' : '';
+      const cycleNotice=row.cycleNote ?
+        '<p class="k57-caution" role="note">'+safe(row.cycleNote)+'</p>' : '';
       return '<article class="k57-record" data-k57-ar="'+safe(row.id)+'">'+
        '<div class="k57-record-head"><strong>'+origin+'</strong><span class="k57-status" data-status="'+
          (row.status==='待核對'?'review':row.status==='本期已沖銷'?'done':'open')+'">'+safe(row.status)+'</span></div>'+
        '<dl class="k57-facts">'+
         '<div><dt>請款日</dt><dd>'+safe(row.billingDate||'—')+'</dd></div>'+
         '<div><dt>放款日期</dt><dd>'+due+'</dd></div>'+
+        cycleInfo+
         '<div><dt>本期應收</dt><dd>'+money(row.amount)+'</dd></div>'+
         '<div><dt>本期已沖銷</dt><dd>'+money(row.received)+'</dd></div>'+
         '<div><dt>本期未收</dt><dd>'+money(row.outstanding)+'</dd></div>'+
         '<div><dt>保留款待收</dt><dd>'+money(row.retentionDue)+'</dd></div>'+
         '<div><dt>銀行核對入帳</dt><dd>'+money(row.bankCredit)+'（'+safe(row.bankStatus)+'）</dd></div>'+
         '<div><dt>保留款銀行入帳</dt><dd>'+money(row.retentionCredit)+'（'+safe(row.retentionBankStatus)+'）</dd></div>'+
-       '</dl>'+caution+'</article>';
+       '</dl>'+cycleNotice+caution+'</article>';
     };
     return '<section class="k57-panel commission-panel" aria-label="建商預計放款與實際收款唯讀對照">'+
       '<header><h2>建商放款與實際收款對照</h2>'+
