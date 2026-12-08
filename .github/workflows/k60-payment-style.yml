@@ -1,10 +1,12 @@
-name: K60 isolated dashboard payment layout safety
+name: K60.1 projectsApp payment layout safety
 on:
   push:
-    branches: [codex/k60-dashboard-payment-style-safety]
+    branches: [codex/k60-1-projects-payment-layout-fix]
   pull_request:
     paths:
       - 'index.html'
+      - 'assets/css/payment-compact-k592.css'
+      - 'assets/css/payment-sections-k593.css'
       - '.k60-tests/**'
       - '.github/workflows/k60-payment-style.yml'
 permissions:
@@ -17,23 +19,31 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Reject accounting, JS, CSS or database mutations
+      - name: Allow only K60.1 style scoping; reject JS, accounting and database mutations
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only 220a46e8f42a69d61175c6592b60950769f77fa0...HEAD | tee /tmp/k60-changed
-          if grep -vE '^(index\.html|\.k60-tests/.*|\.github/workflows/k60-payment-style\.yml)$' /tmp/k60-changed; then
-            echo '::error:: K60 must be HTML presentation fallback only'
+          git diff --name-only a870ec027fce4a9f1b2dfaf0b6fac50792278266...HEAD | tee /tmp/k60-changed
+          if grep -vE '^(index\.html|assets/css/payment-compact-k592\.css|assets/css/payment-sections-k593\.css|\.k60-tests/.*|\.github/workflows/k60-payment-style\.yml)$' /tmp/k60-changed; then
+            echo '::error:: K60.1 must change only presentation selectors, tests and workflow'
             exit 1
           fi
-          git diff 220a46e8f42a69d61175c6592b60950769f77fa0...HEAD -- index.html | grep -q 'k60-payment-layout-fallback'
+          git diff a870ec027fce4a9f1b2dfaf0b6fac50792278266...HEAD -- index.html | grep -q 'k60-payment-layout-fallback'
           python - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text(encoding='utf8')
           assert '<style id="k60-payment-layout-fallback">' in s
           assert s.count('payment-compact-k592.js?v=k59-4-reclick-candidate-1')==1
           assert s.count('payment-sections-k593.js?v=k59-3-candidate-1')==1
-          assert s.count('k60-dashboard-layout-safety-1')==2
+          assert s.count('k601-projectsapp-scoping-1')==2
+          import re
+          inline=re.search(r'<style id="k60-payment-layout-fallback">([\\s\\S]*?)</style>',s)
+          assert inline and '#projectsApp' in inline.group(1) and '#dashboard' not in inline.group(1)
+          for path in ('assets/css/payment-compact-k592.css','assets/css/payment-sections-k593.css'):
+            css=Path(path).read_text(encoding='utf8')
+            assert '#projectsApp' in css and '#dashboard' not in css
+          project_code=Path('assets/js/projects.js').read_text(encoding='utf8')
+          assert "KushePaymentCalendar.mount('#projectsApp',data)" in project_code
           assert '<meta http-equiv="refresh"' not in s
           print('Presentation-only source contract PASS')
           PY
@@ -51,7 +61,7 @@ jobs:
         run: |
           python -m pip install playwright==1.57.0
           python -m playwright install --with-deps chromium
-      - name: Run actual K59.2/K59.3 renderers with synthetic layout on desktop and phones
+      - name: Verify K59.2/K59.3 mounted to actual projectsApp DOM on desktop and phones
         run: python .k60-tests/payment_layout_browser.py
   k60-proof-gate:
     if: ${{ always() }}
@@ -65,4 +75,4 @@ jobs:
         run: |
           test "$SOURCE" = success
           test "$BROWSER" = success
-          echo 'K60 candidate only; main, Supabase and business data unchanged'
+          echo 'K60.1 candidate only; main, Supabase and business data unchanged'
