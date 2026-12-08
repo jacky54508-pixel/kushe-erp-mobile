@@ -68,13 +68,13 @@ check('button navigates to existing AR module instead of mutating',output.includ
  const x=base();
  x.billings[0].date='2026-11-08';
  const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
- check('off-cycle billing date never guesses builder payment date',row.dueDate===''&&row.dueKind==='需人工確認');
+ check('off-cutoff billing produces unconfirmed next cutoff suggestion',row.dueDate==='2026-12-30'&&row.cycleCutoffDate==='2026-11-25'&&row.dueKind==='建商週期預估'&&!row.dueConfirmed);
 }
 {
  const x=base();
  delete x.projects[0].paymentCalendarMode;
  const row=api.project(x,cal).find(x=>x.id==='SYN-AR1');
- check('legacy project without explicit opt in never backfills builder date',row.dueDate===''&&!row.dueConfirmed);
+ check('legacy master unchanged, but projection remains provisional',row.dueDate==='2026-12-15'&&row.cycleProvisional===true&&row.cycleCutoffDate==='2026-11-05'&&!row.dueConfirmed&&!Object.prototype.hasOwnProperty.call(x.projects[0],'paymentCalendarMode'));
 }
 {
  const x=base();
