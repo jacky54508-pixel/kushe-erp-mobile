@@ -1,6 +1,6 @@
 'use strict';
 /* K64-C fictitious-only read-only snapshot/sidecar consistency protocol.
- * It never writes any ledger, account, Store, database, file, localStorage or
+ * It never writes any ledger, account, Store, database, file or
  * network. DOES NOT establish a production-atomic backup transaction. */
 const {digest,canonical}=require('../.k64b-tests/isolated_cas_adapter.cjs');
 const ledgerDomain=require('../assets/js/collection-contact-k64.js');
