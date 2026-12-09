@@ -12,6 +12,8 @@
  'use strict';
  const SCHEMA='kushe.collection-followups.v1';
  const MAX_ROWS=5000;
+ const REC_KEYS=['schema','type','id','sequence','origin','occurredAt','createdAt',
+   'createdBy','channel','outcome','contactPerson','memo','promiseDate','nextFollowUpDate'];
  const CHANNELS=Object.freeze(['phone','line','email','in-person','letter','other']);
  const OUTCOMES=Object.freeze(['answered','promised','no-answer','message-left','disputed','pending','other']);
  const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
@@ -67,22 +69,31 @@
    const seen=new Set();
    for(const record of ledger.records){
      if(!plain(record)||record.schema!==SCHEMA||
-       !/^\bk64-[a-zA-Z0-9_-]{12,80}$/.test(record.id)||
+       !/^k64-[a-zA-Z0-9_-]{12,80}$/.test(record.id)||
        seen.has(record.id))throw Error('K64_BAD_OR_DUPLICATE_EVENT');
      seen.add(record.id);
      if(record.type!=='contact'||
-        !plain(record.origin)||!ORIGIN_KEYS.every(k=>typeof record.origin[k]==='string'&&record.origin[k].length>0))
+        Object.keys(record).length!==REC_KEYS.length||
+        !REC_KEYS.every(k=>has(record,k))||
+        !plain(record.origin)||Object.keys(record.origin).length!==ORIGIN_KEYS.length||
+        !ORIGIN_KEYS.every(k=>typeof record.origin[k]==='string'&&record.origin[k].length>0))
        throw Error('K64_INVALID_CONTACT_SOURCE');
      if(!CHANNELS.includes(record.channel)||!OUTCOMES.includes(record.outcome)||
        !Number.isSafeInteger(record.sequence)||record.sequence<1||
        record.sequence>ledger.revision)throw Error('K64_INVALID_CONTACT');
      timestamp(record.occurredAt);
      timestamp(record.createdAt);
+     if(!record.occurredAt.endsWith('+08:00')||!record.createdAt.endsWith('+08:00'))
+       throw Error('K64_REQUIRE_TAIPEI_OFFSET');
      id(record.createdBy);
      text(record.contactPerson,120,true);
      text(record.memo,1200);
      date(record.promiseDate,true);
      date(record.nextFollowUpDate,true);
+     if((record.outcome==='promised')!==Boolean(record.promiseDate)||
+       (record.promiseDate&&record.promiseDate<record.occurredAt.slice(0,10))||
+       (record.nextFollowUpDate&&record.nextFollowUpDate<record.occurredAt.slice(0,10)))
+       throw Error('K64_INVALID_FOLLOWUP_DATES');
    }
    // Sequence order and append-only format must not be ambiguous.
    if(ledger.records.some((r,i)=>r.sequence!==i+1))throw Error('K64_INVALID_SEQUENCE');
