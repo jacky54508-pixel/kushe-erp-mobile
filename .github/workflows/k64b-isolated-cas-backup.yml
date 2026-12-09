@@ -1,0 +1,85 @@
+name: K64-B isolated two-device CAS and complete fake backup
+on:
+  push:
+    branches: [codex/k64b-isolated-two-device-cas-backup]
+  pull_request:
+    branches: [codex/k64-contact-followup-isolated-design]
+    paths:
+      - '.k64b-tests/**'
+      - 'docs/K64B_ISOLATED_SYNC_BACKUP.md'
+      - '.github/workflows/k64b-isolated-cas-backup.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-source-and-cas:
+    name: k64b-append-only-two-device-CAS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fail closed if any K64-A or production source was modified
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 7d9b0b3d2dcf45dfa826c557e16f88ae4fae5202...HEAD | tee /tmp/k64b-files
+          if grep -vE '^([.]k64b-tests/.*|docs/K64B_ISOLATED_SYNC_BACKUP[.]md|[.]github/workflows/k64b-isolated-cas-backup[.]yml)$' /tmp/k64b-files; then
+            echo '::error::K64-B must only change isolated sandbox, spec and workflow'
+            exit 1
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          adapter=Path('.k64b-tests/isolated_cas_adapter.cjs').read_text(encoding='utf8')
+          banned=['KusheERPStore','KusheCloudSync','indexedDB','localStorage',
+                  'supabase.', 'fetch(', 'XMLHttpRequest','navigator.sendBeacon',
+                  'fs.writeFile','fs.readFile','http.request','https.request']
+          for fragment in banned:
+              assert fragment not in adapter,fragment
+          index=Path('index.html').read_text(encoding='utf8')
+          assert 'isolated_cas_adapter.cjs' not in index
+          assert 'K64B_ISOLATED_SYNC_BACKUP' not in index
+          print('PASS K64-B source scope: no real ERP entrypoint or persistent storage')
+          PY
+      - name: K64-B two-device race, privilege, complete synthetic backup
+        run: |
+          set -euo pipefail
+          node --check .k64b-tests/isolated_cas_adapter.cjs
+          node --check .k64b-tests/sandbox_sync_contract.cjs
+          node .k64b-tests/sandbox_sync_contract.cjs
+      - name: K64-A original append-only and K63 financial contracts unchanged
+        run: |
+          set -euo pipefail
+          node .k64-tests/contact_ledger_contract.cjs
+          node .k63-tests/payment_priority_contract.cjs
+  k64a-mock-browser-regression:
+    name: k64b-preserve-existing-four-viewports
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned isolated Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Existing K64-A browser mock never saves production data
+        run: python .k64-tests/contact_preview_browser.py
+  k64b-required-gate:
+    if: ${{ always() }}
+    needs: [isolated-source-and-cas, k64a-mock-browser-regression]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reject any missing or failed isolated CAS or browser result
+        env:
+          SOURCE: ${{ needs.isolated-source-and-cas.result }}
+          BROWSER: ${{ needs.k64a-mock-browser-regression.result }}
+        run: |
+          test "$SOURCE" = success
+          test "$BROWSER" = success
+          echo 'K64-B mock CAS/backup PASS; zero production integration; no release'
