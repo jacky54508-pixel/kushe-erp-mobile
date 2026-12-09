@@ -1,0 +1,71 @@
+name: K64-E isolated Supabase project preflight only (no provisioning)
+on:
+  push:
+    branches: [codex/k64e-test-project-provisioning-preflight]
+  pull_request:
+    branches: [codex/k64d-isolated-postgres-security-plan]
+    paths:
+      - '.k64e-tests/**'
+      - 'docs/K64E_NEW_ISOLATED_PROJECT_PREFLIGHT.md'
+      - '.github/workflows/k64e-provisioning-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  static-scope:
+    name: k64e-no-project-no-SQL-source-guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Enforce K64-E only adds docs + synthetic preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 175cba51635ba161e5f84c3c9dd2484ca358fb34...HEAD | tee /tmp/k64e-changes
+          if grep -vE '^([.]k64e-tests/.*|docs/K64E_NEW_ISOLATED_PROJECT_PREFLIGHT[.]md|[.]github/workflows/k64e-provisioning-preflight[.]yml)$' /tmp/k64e-changes; then
+            echo '::error::K64-E unauthorized production or stacked ancestor source change'
+            exit 1
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          guard=Path('.k64e-tests/project_isolation_guard.cjs').read_text(encoding='utf8')
+          blocked=['createClient(', 'create_project(', 'execute_sql(', 'fetch(',
+                   'https.request', 'http.request', 'fs.write', 'fs.read',
+                   'indexedDB', 'localStorage', 'KusheERPStore', 'KusheCloudSync']
+          for token in blocked:
+              assert token not in guard, ('K64-E unintended API',token)
+          index=Path('index.html').read_text(encoding='utf8')
+          assert 'project_isolation_guard.cjs' not in index
+          doc=Path('docs/K64E_NEW_ISOLATED_PROJECT_PREFLIGHT.md').read_text(encoding='utf8')
+          for needle in ['組織','費用','授權','正式','獨立']:
+              assert needle in doc,needle
+          assert not list(Path('supabase/migrations').glob('*k64*'))
+          print('PASS K64-E only isolated safety prep; no production writes')
+          PY
+      - name: K64-E mock cost, organization and production-denylist negative tests
+        run: |
+          set -euo pipefail
+          node --check .k64e-tests/project_isolation_guard.cjs
+          node --check .k64e-tests/project_isolation_guard_contract.cjs
+          node .k64e-tests/project_isolation_guard_contract.cjs
+      - name: Keep all previous K64 A/B/C/D synthetic tests green
+        run: |
+          set -euo pipefail
+          node .k64d-tests/multi_tenant_policy_contract.cjs
+          node .k64c-tests/sidecar_backup_protocol_contract.cjs
+          node .k64b-tests/sandbox_sync_contract.cjs
+          node .k64-tests/contact_ledger_contract.cjs
+  required-gate:
+    if: ${{ always() }}
+    needs: [static-scope]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fail closed unless source, safety, legacy contracts all pass
+        env:
+          CHECK: ${{ needs.static-scope.result }}
+        run: |
+          test "$CHECK" = success
+          echo 'K64-E design preflight PASS; NO Supabase project created; NO SQL run'
