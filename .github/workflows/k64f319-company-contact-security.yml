@@ -1,0 +1,107 @@
+name: K64-F3.19 company contact ACL isolated PG17 grammar (NO-GO)
+on:
+  push:
+    branches:
+      - codex/k64f319-company-contact-permissions
+    paths:
+      - '.k64f319/**'
+      - 'docs/K64F319_COMPANY_CONTACT_SECURITY.md'
+      - '.github/workflows/k64f319-company-contact-security.yml'
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    name: K64-F3.19 isolated scope and company permission model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Exactly six isolated additions; no production or ancestor changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=d094a5aa7a48acafae36ab82a2d39a4ee343dd1a
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          python3 - <<'PY'
+          import subprocess
+          expected={
+            '.github/workflows/k64f319-company-contact-security.yml',
+            '.k64f319/K64_F319_REVIEW_ONLY_company_contact.sql',
+            '.k64f319/K64_F318_policy_model.py',
+            '.k64f319/K64_F319_contract_test.py',
+            '.k64f319/K64_F319_pg17_parse.py',
+            'docs/K64F319_COMPANY_CONTACT_SECURITY.md'
+          }
+          rows=subprocess.check_output(['git','diff','--name-status',
+             'd094a5aa7a48acafae36ab82a2d39a4ee343dd1a','HEAD'],text=True).splitlines()
+          found={}
+          for line in rows:
+              action,path=line.split('\t',1)
+              if path in found or path not in expected or action!='A':
+                  raise SystemExit('K64F319_UNAUTHORIZED_FILE_CHANGE:'+line)
+              found[path]=action
+          if set(found)!=expected: raise SystemExit('K64F319_FILE_SCOPE_INCOMPLETE')
+          print('PASS: exactly six new isolated files and original K63/K64 source unchanged')
+          PY
+      - name: Offline synthetic authorization, revocation and negative mutations
+        run: |
+          set -euo pipefail
+          python3 .k64f319/K64_F319_contract_test.py
+      - name: No SQL execution, migration, secret or deployment in this workflow
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('.github/workflows/k64f319-company-contact-security.yml').read_text()
+          assert 'permissions:\n  contents: read' in p
+          assert 'persist-credentials: false' in p
+          assert 'k64f319-company-contact-permissions' in p
+          banned=[a+b for a,b in [
+              ('id-token:', ' write'), ('pages:', ' write'),
+              ('supabase',' db'), ('supabase',' login'),
+              ('psql',' -'), ('psql',' '),
+              ('apply_migration','('), ('execute_sql','('),
+              ('github-token', ':'), ('secrets','.'),
+              ('upload-pages','-artifact'), ('cloudflare',' deploy')]]
+          assert not any(v in p for v in banned), 'FORBIDDEN_CI_ACTION'
+          for forbidden_path in ['supabase/migrations','assets/js/cloud-sync.js','assets/js/erp-store.js']:
+              assert forbidden_path not in str(Path('.k64f319')), 'FORBIDDEN_DIR'
+          print('PASS: CI has read-only permissions and no database/deploy action')
+          PY
+  native-pg17:
+    name: K64-F3.19 pglast v7 PG17 AST and PLpgSQL (parse only)
+    needs: [source-contract]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Temporary Python 3.12 isolated environment
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/k64f319-venv"
+      - name: Install SHA-256 verified fixed PG17 parser wheel (same approved F3.16 helper)
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f319-venv/bin/python" .k64f314/install_verified_pglast.py
+      - name: Parse review-only SQL, do not connect to a database
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f319-venv/bin/python" .k64f319/K64_F319_pg17_parse.py
+  release-no-go:
+    name: EXPECTED NO-GO - actual Supabase Auth RLS ACL sessions CAS not tested
+    needs: [source-contract, native-pg17]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Deliberately block F4 and all releases, even if grammar passes
+        run: |
+          echo 'K64-F3.19 NO-GO: isolated design only.'
+          echo 'Live JWT identity, company_id ACL, session revocation, role ownership, RLS, CAS require separately approved sandbox SQL tests.'
+          echo 'No SQL, no migrations, no production changes, no deployment.'
+          exit 2
