@@ -252,6 +252,9 @@
    panel.querySelector('[data-k62-ar]')?.addEventListener('click',()=>{
      root?.KushePhase1?.navigate?.('receivables');
    });
+   // K63 receives the same verified K62 read-only result; no additional account writes.
+   if(root?.KushePaymentPriorityK63?.mount)
+     root.KushePaymentPriorityK63.mount(host,result);
  }
  return Object.freeze({summarize,markup,mount,todayTaipei});
 });
