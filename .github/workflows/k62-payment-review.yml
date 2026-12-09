@@ -19,6 +19,8 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
   source-and-money:
+    # Historical K62-only release CI; K63 uses its own stricter source gate.
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'codex/k62')
     name: k62-readonly-source-and-finance
     runs-on: ubuntu-24.04
     timeout-minutes: 22
@@ -90,6 +92,7 @@ jobs:
           python -m pip install playwright==1.57.0
           node .k50-tests/payment_calendar_store.cjs
   browser:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'codex/k62')
     name: k62-responsive-projectsApp-browser
     runs-on: ubuntu-24.04
     timeout-minutes: 28
@@ -107,7 +110,7 @@ jobs:
       - name: Actual projectsApp with real K61 + K62 mounts in four viewports
         run: python .k62-tests/payment_review_browser.py
   k62-required-gate:
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'push' || startsWith(github.head_ref, 'codex/k62')) }}
     needs: [source-and-money, browser]
     runs-on: ubuntu-24.04
     steps:
