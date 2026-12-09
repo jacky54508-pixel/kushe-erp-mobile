@@ -1,0 +1,115 @@
+name: K63 collection priority read-only source and devices
+on:
+  push:
+    branches: [codex/k63-collection-priority-readonly-candidate]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.k63-tests/**'
+      - 'assets/js/payment-priority-k63.js'
+      - 'assets/css/payment-priority-k63.css'
+      - 'assets/js/payment-review-k62.js'
+      - 'index.html'
+      - '.github/workflows/k62-payment-review.yml'
+      - '.github/workflows/k63-payment-priority.yml'
+permissions:
+  contents: read
+jobs:
+  source-and-finance:
+    name: k63-source-and-verified-collection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: K63 source changes only; never billing bank payroll PDF or Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 2f1f6bfe83038e084f88d9aa482f9d38091ef4c9...HEAD | tee /tmp/k63-paths
+          if grep -vE '^(assets/js/payment-priority-k63\.js|assets/css/payment-priority-k63\.css|assets/js/payment-review-k62\.js|\.k63-tests/.*|index\.html|\.github/workflows/k62-payment-review\.yml|\.github/workflows/k63-payment-priority\.yml)$' /tmp/k63-paths; then
+            echo '::error::K63 crossed approved read-only path scope'
+            exit 1
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          base='2f1f6bfe83038e084f88d9aa482f9d38091ef4c9'
+          def patch(path):
+              return subprocess.check_output(['git','diff','--unified=0',base+'...HEAD',
+                 '--',path],text=True)
+          original=patch('assets/js/payment-review-k62.js')
+          for l in original.splitlines():
+              if l.startswith('-') and not l.startswith('---'):
+                  raise SystemExit('K63 cannot remove K62 business/UI source lines')
+              if l.startswith('+') and not l.startswith('+++') and not any(
+                 x in l for x in ('K63 receives','KushePaymentPriorityK63')):
+                  raise SystemExit('K63 K62 integration must only add read-only mount')
+          index=patch('index.html')
+          for l in index.splitlines():
+              if l.startswith(('+','-')) and not l.startswith(('+++','---')):
+                  if not any(x in l for x in ('payment-priority-k63',
+                     'payment-review-k62.js?v=')):
+                      raise SystemExit('K63 index changes exceed asset loading')
+          html=Path('index.html').read_text(encoding='utf8')
+          assert 'payment-priority-k63.css?v=k63-readonly-candidate-1' in html
+          assert 'payment-priority-k63.js?v=k63-readonly-candidate-1' in html
+          assert 'payment-review-k62.js?v=k63-readonly-candidate-1' in html
+          assert 'payment-calendar-k50.js?v=k62-candidate-review-1' in html
+          css=Path('assets/css/payment-priority-k63.css').read_text(encoding='utf8')
+          assert '#projectsApp>' in css and '#dashboard' not in css
+          src=Path('assets/js/payment-priority-k63.js').read_text(encoding='utf8')
+          for banned in ('localStorage.setItem(','.insert(','.update(','.delete(',
+              'fetch(','.save(','.put(','.write('):
+              assert banned not in src,('K63 forbidden persistence/network',banned)
+          print('PASS K63 narrow read-only source diff and no persistence')
+          PY
+      - name: K63 synthetic priority, date and contact record truth contract
+        run: |
+          set -euo pipefail
+          node --check assets/js/payment-priority-k63.js
+          node --check assets/js/payment-review-k62.js
+          node --check .k63-tests/payment_priority_contract.cjs
+          node .k63-tests/payment_priority_contract.cjs
+      - name: Re-run unchanged K61 and K62 financial source contracts
+        run: |
+          set -euo pipefail
+          node .k62-tests/payment_review_contract.cjs
+          node .k61-tests/payment_cycle_contract.cjs
+          node .k57-tests/payment_reality_contract.cjs
+          node .k58-tests/payment_day_contract.cjs
+          node .k59-tests/date_coverage_contract.cjs
+          node .k592-tests/payment_compact_contract.cjs
+          node .k50-tests/payment_calendar_store.cjs
+  actual-devices:
+    name: k63-projectsApp-browser-4-sizes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned isolated Playwright and Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: K63 and existing K62/K61 layout, no writes
+        run: python .k63-tests/payment_priority_browser.py
+  k63-required-gate:
+    if: ${{ always() }}
+    needs: [source-and-finance, actual-devices]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fail if either finance or device test incomplete or failed
+        env:
+          SOURCE: ${{ needs.source-and-finance.result }}
+          DEVICE: ${{ needs.actual-devices.result }}
+        run: |
+          test "$SOURCE" = success
+          test "$DEVICE" = success
+          echo 'K63 candidate readonly regression complete PASS'
