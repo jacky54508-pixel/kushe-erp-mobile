@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>K64 催款聯繫紀錄｜隔離模擬（不可儲存）</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;min-width:0;max-width:100%;background:#f3f7fa;color:#203f57;font:16px/1.5 Arial,"Microsoft JhengHei",sans-serif}
+main{max-width:1180px;margin:16px auto;padding:12px;min-width:0}
+h1{font-size:1.35rem;margin:0 0 10px}h2{font-size:1.02rem;margin:0 0 12px}
+.notice{border:1px solid #b5cfdf;background:#eaf4f9;border-radius:10px;padding:12px 15px;margin:0 0 16px}
+.panel{min-width:0;background:white;border:1px solid #d7e4ee;border-radius:13px;padding:16px;margin-bottom:14px}
+.panel p{margin:0 0 8px;color:#577085}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.field{min-width:0}label{display:block;font-size:.83rem;font-weight:600;margin:0 0 5px}
+input,select,textarea{width:100%;min-width:0;border:1px solid #bccfdd;background:#fff;border-radius:8px;color:#24465e;font:inherit;font-size:.9rem;padding:10px}
+textarea{resize:vertical;min-height:75px}
+.span3{grid-column:1/-1}
+button{border:0;border-radius:9px;background:#286b8d;color:white;font:inherit;padding:11px 16px;cursor:pointer}
+button:focus-visible{outline:3px solid #89beda}
+#status{margin-top:10px;font-size:.86rem;min-height:28px;color:#285b70}
+.item{border:1px solid #d6e3ed;border-radius:9px;padding:12px;margin:9px 0;overflow-wrap:anywhere}
+.item strong{color:#254f67}.item small{display:block;color:#566d81}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){main{margin:0;padding:9px}.panel{padding:12px}.grid{grid-template-columns:minmax(0,1fr)}.span3{grid-column:1}button{width:100%}}
+</style>
+</head><body><main>
+<h1>K64 工程款聯繫紀錄（虛構資料預覽）</h1>
+<p class="notice" id="warning">這是隔離測試：所有建商、案場及聯繫內容均為虛構。紀錄只存在目前網頁記憶體；重新整理就消失。絕不寫入正式 ERP、Supabase、銀行或任何真實請款。</p>
+<section class="panel"><h2>虛構原單｜SYN-20261209-001</h2><p>合成建商甲／合成案場 A。請款與應收原始資料不變。</p>
+<form id="contactForm"><div class="grid">
+<div class="field"><label for="occurredAt">聯繫日期（台灣）</label><input id="occurredAt" type="date" value="2026-12-09" required></div>
+<div class="field"><label for="occurredTime">聯繫時間</label><input id="occurredTime" type="time" value="08:15" required></div>
+<div class="field"><label for="createdBy">模擬建立者</label><input id="createdBy" value="SYN-OPERATOR" readonly></div>
+<div class="field"><label for="contactPerson">建商聯絡人</label><input id="contactPerson" value="虛構窗口甲" maxlength="120" required></div>
+<div class="field"><label for="channel">聯絡方式</label><select id="channel"><option value="phone">電話</option><option value="line">LINE</option><option value="email">Email</option><option value="in-person">面談</option><option value="letter">書面</option><option value="other">其他</option></select></div>
+<div class="field"><label for="outcome">聯繫結果</label><select id="outcome"><option value="answered">已回覆</option><option value="promised">承諾付款</option><option value="no-answer">未接聽</option><option value="message-left">已留言</option><option value="disputed">爭議待核對</option><option value="pending">待回覆</option><option value="other">其他</option></select></div>
+<div class="field"><label for="promiseDate">建商承諾付款日（僅承諾付款才填）</label><input id="promiseDate" type="date"></div>
+<div class="field"><label for="nextFollowUpDate">下次追蹤日</label><input id="nextFollowUpDate" type="date"></div>
+<div class="field span3"><label for="memo">聯絡備註</label><textarea id="memo" maxlength="1200">這只是虛構測試，未實際聯絡建商。</textarea></div>
+</div><p><button id="submit" type="submit">新增虛構聯繫（只在記憶體）</button></p>
+<div id="status" role="status" aria-live="polite"></div></form></section>
+<section class="panel" aria-label="虛構聯繫時間軸">
+<h2>聯繫時間軸（模擬，未持久化）</h2><p>目前顯示 <strong id="count">0</strong> 筆虛構紀錄。</p>
+<div id="records"><p>尚未建立模擬紀錄；不能推斷實際是否曾催款。</p></div>
+</section></main>
+<script src="../assets/js/collection-contact-k64.js"></script>
+<script>
+(function(){
+'use strict';
+const api=window.KusheContactLedgerK64,documentObject=document;
+const $=key=>documentObject.getElementById(key);
+let ledger=api.empty();
+const mock={id:'SYN-AR-001',billingId:'SYN-B-001',customerId:'SYN-C-001',
+ projectId:'SYN-P-001',sourceNo:'SYN-20261209-001',status:'本期未收',issues:[]};
+function render(){
+ $('count').textContent=String(ledger.records.length);
+ const container=$('records');container.replaceChildren();
+ const rows=api.history(ledger,mock);
+ if(!rows.length){const p=documentObject.createElement('p');
+  p.textContent='尚未建立模擬紀錄；不能推斷實際是否曾催款。';container.appendChild(p);return;}
+ for(const r of rows){
+  const div=documentObject.createElement('div');div.className='item';
+  const strong=documentObject.createElement('strong');strong.textContent=r.contactPerson+'｜'+r.channel+'｜'+r.outcome;
+  const small=documentObject.createElement('small');small.textContent=r.occurredAt+'｜下次追蹤：'+(r.nextFollowUpDate||'未設定');
+  const note=documentObject.createElement('p');note.textContent=r.memo;
+  div.append(strong,small,note);container.appendChild(div);
+ }
+}
+$('contactForm').addEventListener('submit',function(event){
+ event.preventDefault();
+ try{
+  const day=$('occurredAt').value,time=$('occurredTime').value,occurredAt=day+'T'+time+':00+08:00';
+  const suffix=String(ledger.revision+1).padStart(6,'0');
+  ledger=api.append(ledger,{
+   id:'k64-syntheticpreview'+suffix,occurredAt,createdAt:occurredAt,
+   createdBy:$('createdBy').value,contactPerson:$('contactPerson').value,
+   channel:$('channel').value,outcome:$('outcome').value,memo:$('memo').value,
+   promiseDate:$('promiseDate').value,nextFollowUpDate:$('nextFollowUpDate').value
+  },mock,{expectedRevision:ledger.revision,today:'2026-12-09'});
+  $('status').textContent='模擬紀錄已加入目前頁面記憶體，未儲存到任何地方。';
+  render();
+ }catch(e){$('status').textContent='無法新增：'+(e&&e.message||'資料不完整');}
+});
+render();
+})();
+</script></body></html>
