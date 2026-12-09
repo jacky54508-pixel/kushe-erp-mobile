@@ -1,0 +1,114 @@
+# K64-F3.16: isolated REVIEW-ONLY grammar/test CI. NO SQL, migrations, deployment or release permission.
+name: K64-F3.16 trusted RPC native PG17 grammar - release NO-GO
+on:
+  push:
+    branches:
+      - codex/k64f316-trusted-rpc-pg17-gate
+    paths:
+      - '.k64f316/**'
+      - '.github/workflows/k64f316-trusted-rpc-pg17.yml'
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    name: K64-F3.16 exact scope and synthetic model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fail closed on unexpected paths, modified ancestors, or changed SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=1c09f3ed1317a8c2a66ebc225be2c367016c6174
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          git diff --name-status "$BASE" HEAD | tee "$RUNNER_TEMP/k64f316-scope"
+          python3 - <<'PY'
+          import subprocess
+          allowed = '.github/workflows/k64f316-trusted-rpc-pg17.yml'
+          expected = {
+            allowed,
+            '.k64f316/K64_F315_REVIEW_ONLY_trusted_rpc.sql',
+            '.k64f316/K64_F315_offline_tests.py',
+            '.k64f316/K64_F34_REVIEW_ONLY_candidate.sql',
+            '.k64f316/native_pg17_parse.py',
+          }
+          rows = subprocess.check_output(['git','diff','--name-status',
+            '1c09f3ed1317a8c2a66ebc225be2c367016c6174','HEAD'],text=True).splitlines()
+          found = set()
+          for row in rows:
+            status,path = row.split('\t',1)
+            if status != 'A' or path not in expected:
+              raise SystemExit('UNAUTHORIZED_CHANGE: '+row)
+            found.add(path)
+          if found != expected:
+            raise SystemExit('MISSING_OR_EXTRA_FILES: '+str(sorted(expected ^ found)))
+          print('PASS: exact 5 additions only; no existing ERP source change')
+          PY
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          expected = {
+            'K64_F315_REVIEW_ONLY_trusted_rpc.sql': 'b05007c4ee1aa95a20bcfabb11c089912631ca3073dc4f161c512fa0f22e383b',
+            'K64_F315_offline_tests.py': 'f6b51f97ef85281452d3a32731a5b3b6ba4fc08272e7b3d6c4691ee89dbe5181',
+            'K64_F34_REVIEW_ONLY_candidate.sql': 'aeba6f63cf931dd99684c5487ffb153702809e618d1ae5b8f598ffb178273a21',
+          }
+          for name, expected_hash in expected.items():
+            data = (Path('.k64f316') / name).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == expected_hash, 'ORIGINAL_HASH_MISMATCH:'+name
+          print('PASS: F3.15 original SQL/test and F3.4 original SHA256 match')
+          PY
+          python3 .k64f316/K64_F315_offline_tests.py
+      - name: Explicit prohibition of database or deployment tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          w=Path('.github/workflows/k64f316-trusted-rpc-pg17.yml').read_text()
+          assert 'permissions:\n  contents: read' in w
+          assert 'codex/k64f316-trusted-rpc-pg17-gate' in w
+          forbidden = [a + b for a,b in [
+            ('supabase',' login'), ('supabase',' db'), ('supabase',' functions'), ('psql',' '),
+            ('create_project','('), ('execute_sql','('), ('apply_migration','('),
+            ('deploy','-pages'), ('pages:', ' write'), ('id-token:', ' write'),
+            ('secrets','.'), ('github.ref == ', "'refs/heads/main'")]]
+          assert not any(x in w for x in forbidden), 'PROHIBITED_WORKFLOW_ACTION'
+          print('PASS: no database, deployment or privileged permissions')
+          PY
+  native-pg17:
+    name: K64-F3.16 actual PG17 AST + PLpgSQL (parse only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [source-contract]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Create temporary isolated Python environment
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/k64f316-venv"
+      - name: Install verified fixed pglast 7.25 (PG17) wheel
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f316-venv/bin/python" .k64f314/install_verified_pglast.py
+      - name: Parse immutable SQL and PLpgSQL without running SQL
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f316-venv/bin/python" .k64f316/native_pg17_parse.py
+  release-no-go:
+    name: EXPECTED NO-GO - live Auth RLS ACL CAS not verified
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [source-contract, native-pg17]
+    if: ${{ always() }}
+    steps:
+      - name: Keep K64-F4 blocked regardless of grammar result
+        run: |
+          echo 'NO-GO: Native PG17 grammar is not authorization to run SQL, merge or deploy.'
+          echo 'Runtime Supabase Auth, RLS, ACL, SECURITY DEFINER ownership, CAS and revocation NOT tested.'
+          exit 2
