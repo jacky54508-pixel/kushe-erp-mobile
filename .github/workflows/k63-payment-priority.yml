@@ -76,6 +76,7 @@ jobs:
       - name: Re-run unchanged K61 and K62 financial source contracts
         run: |
           set -euo pipefail
+          python -m pip install playwright==1.57.0
           node .k62-tests/payment_review_contract.cjs
           node .k61-tests/payment_cycle_contract.cjs
           node .k57-tests/payment_reality_contract.cjs
