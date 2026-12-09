@@ -134,7 +134,7 @@ with sync_playwright() as pw:
   assert page.locator('#projectsApp [data-k63-view="estimatedPast"] details.k63-row').get_attribute('open') is not None
   btn.click()
   assert page.locator('#projectsApp [data-k63-detail]').is_hidden()
-  assert page.locator('#projectsApp button[data-k62-select="month"]').count()==1
+  assert page.locator('#projectsApp button[data-k62-select="estimatedPast"]').count()==1
   assert page.locator('#projectsApp [data-k592-select="month"]').count()==1
   page.locator('#projectsApp [data-k592-select="month"]').click()
   assert page.locator('#projectsApp [data-k592-details]').is_visible()
