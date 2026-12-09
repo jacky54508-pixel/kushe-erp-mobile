@@ -1,0 +1,65 @@
+# K64-F3.14: grammar-only candidate; NO database or deployment permission.
+name: K64-F3.14 PG17 grammar only - expected release NO-GO
+on:
+  push:
+    branches: [codex/k64f314-pg17-native-grammar-gate]
+    paths:
+      - '.k64f314/**'
+      - '.github/workflows/k64f314-pg17-offline-grammar.yml'
+  pull_request:
+    branches: [codex/k64e-test-project-provisioning-preflight]
+    paths:
+      - '.k64f314/**'
+      - '.github/workflows/k64f314-pg17-offline-grammar.yml'
+permissions:
+  contents: read
+jobs:
+  source-and-scope:
+    name: exact source and no ERP diffs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify candidate scope and immutable SQL inputs
+        run: |
+          set -euo pipefail
+          python3 .k64f314/strict_scope.py --git
+          python3 .k64f314/local_self_test.py
+  grammar:
+    name: PG17 AST and PLpgSQL (never executes SQL)
+    runs-on: ubuntu-24.04
+    needs: [source-and-scope]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Create temporary Python virtual environment
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/k64f314-venv"
+      - name: Download verified pglast 7.25 for Ubuntu Python 3.12
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f314-venv/bin/python" .k64f314/install_verified_pglast.py
+      - name: Parse both pinned SQL inputs and all eight PLpgSQL functions
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f314-venv/bin/python" .k64f314/K64_F310_PG17_NATIVE_GATE.py --folder .k64f314 --result "$RUNNER_TEMP/k64f314-grammar-report.json"
+          cat "$RUNNER_TEMP/k64f314-grammar-report.json"
+  release-blocked:
+    name: EXPECTED NO-GO - unresolved trusted identity
+    if: ${{ always() }}
+    needs: [source-and-scope, grammar]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Refuse merge or SQL execution regardless of grammar result
+        run: |
+          set -euo pipefail
+          python3 .k64f314/verify_release_block.py
