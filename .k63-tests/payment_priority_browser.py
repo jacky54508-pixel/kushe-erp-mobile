@@ -125,7 +125,9 @@ with sync_playwright() as pw:
   btn=page.locator('#projectsApp [data-k63-category="estimatedPast"]')
   btn.click()
   row=page.locator('#projectsApp [data-k63-view="estimatedPast"] details.k63-row')
-  row.locator('summary').click()
+  if row.get_attribute('open') is None:
+   row.locator('summary').click()
+  assert row.get_attribute('open') is not None
   page.evaluate("KushePaymentCalendar.mount('#projectsApp',window.__k63Synthetic)")
   btn=page.locator('#projectsApp [data-k63-category="estimatedPast"]')
   assert btn.get_attribute('aria-pressed')=='true'
