@@ -1,0 +1,133 @@
+# K64-F4C.3: pinned F4C.1 read-only audit SQL, PG17 AST review only.
+# NO DATABASE CONNECTIONS, NO SQL EXECUTION, NO ERP/PRODUCTION DEPLOYMENT.
+name: K64-F4C.3 PG17 AST read-only catalog audit NO-GO
+on:
+  push:
+    branches:
+      - codex/k64f4c3-pg17-readonly-audit-review
+    paths:
+      - '.k64f4c3/**'
+      - '.github/workflows/k64f4c3-pg17-readonly-audit.yml'
+permissions:
+  contents: read
+jobs:
+  static-scope:
+    name: Pinned files, exact parent, offline safety checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reject any changed path outside three isolated review files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_STATIC_SCOPE'
+          import subprocess
+          base='08412090d0d67385f0e9466d52d0fc41925045e9'
+          assert subprocess.check_output(['git','rev-parse','HEAD^'],text=True).strip()==base
+          expected={
+              '.github/workflows/k64f4c3-pg17-readonly-audit.yml',
+              '.k64f4c3/K64_F4C1_建置前後唯讀權限審核套件.zip',
+              '.k64f4c3/K64_F4C2_NATIVE_PG17_PARSE_ONLY.py',
+          }
+          raw=subprocess.check_output(['git','diff','--name-status','-z',base,'HEAD'])
+          if not raw.endswith(b'\0'):
+              raise SystemExit('K64_C3_BAD_DIFF_TERMINATOR')
+          entries=raw[:-1].split(b'\0')
+          if len(entries)!=6:raise SystemExit('K64_C3_EXPECT_EXACT_THREE_FILES')
+          found=set()
+          for status_raw,path_raw in zip(entries[::2],entries[1::2]):
+              status=status_raw.decode('ascii','strict')
+              path=path_raw.decode('utf-8','strict')
+              if status!='A' or path not in expected or path in found:
+                  raise SystemExit('K64_C3_UNAUTHORIZED_FILE:'+path)
+              found.add(path)
+          if found!=expected:raise SystemExit('K64_C3_MISSING_OR_EXTRA_PATH')
+          print('PASS: exact three isolated additions and immutable parent')
+          PY_STATIC_SCOPE
+      - name: Verify original nested ZIP, 11 pins, two SQL SHA256 and parser
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_PINNED'
+          import hashlib,json,zipfile
+          from pathlib import Path
+          root=Path('.k64f4c3')
+          zfile=root/'K64_F4C1_建置前後唯讀權限審核套件.zip'
+          script=root/'K64_F4C2_NATIVE_PG17_PARSE_ONLY.py'
+          assert hashlib.sha256(zfile.read_bytes()).hexdigest()=='da30d9a1692d0dd065d54edfe771edabfdcc85cd9ffd0f7d66c85b0a59c06cba'
+          assert hashlib.sha256(script.read_bytes()).hexdigest()=='17aa23f36bdcc49adf1baac3be272ac72cb35543cae65cf9db378658c67dc439'
+          with zipfile.ZipFile(zfile) as z:
+              assert z.testzip() is None
+              prefix='K64_F4C1_OFFLINE_AUDIT_ONLY/'
+              man=json.loads(z.read(prefix+'SHA256_MANIFEST.json'))
+              assert len(man['files'])==11
+              for item in man['files']:
+                  content=z.read(prefix+item['path'])
+                  assert len(content)==item['size_bytes']
+                  assert hashlib.sha256(content).hexdigest()==item['sha256']
+              fixed={'01_PREBUILD_CATALOG_SELECT_ONLY.sql':'5bbe7879b5531f1e8b8ce2357d3ad91d26c5bcc25f8ed2b1831685d0a66b7bab','02_POSTBUILD_CATALOG_SELECT_ONLY.sql':'6c6cf3b41502249a5c34a683c170133d4e2424294ac6a7a19058d0e297d46910'}
+              for name,sha in fixed.items():
+                  assert hashlib.sha256(z.read(prefix+name)).hexdigest()==sha
+          print('PASS: immutable C1 source ZIP, SQL and C2 parser')
+          PY_PINNED
+      - name: Offline scope check and prohibit database or deploy actions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_NO_DB'
+          from pathlib import Path
+          path=Path('.github/workflows/k64f4c3-pg17-readonly-audit.yml')
+          src=path.read_text('utf-8')
+          banned=['supabase'+' db ', 'execute'+'_sql(', 'apply'+'_migration(',
+                  'secrets'+'.', 'id-token:'+' write', 'pages:'+' write',
+                  'cloudflare'+' deploy', 'supabase functions'+' deploy',
+                  'psql'+' ', 'migrate'+' up']
+          assert not any(x in src for x in banned)
+          assert 'permissions:\n  contents: read' in src
+          assert 'persist-credentials: false' in src
+          assert 'exit 2' in src
+          assert 'release-no-go:' in src
+          print('PASS: SQL never executed; fail-closed release gate preserved')
+          PY_NO_DB
+          python3 -m py_compile .k64f4c3/K64_F4C2_NATIVE_PG17_PARSE_ONLY.py
+  pg17-native:
+    name: PG17 native AST parse 26 SELECTs (never execute)
+    needs: [static-scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Python interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/k64f4c3-venv"
+      - name: Install fixed SHA verified pglast 7.25 parser (no DB)
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f4c3-venv/bin/python" .k64f314/install_verified_pglast.py
+      - name: Parse original 10 plus 16 catalog SELECT statements only
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f4c3-venv/bin/python" .k64f4c3/K64_F4C2_NATIVE_PG17_PARSE_ONLY.py --source-zip .k64f4c3/K64_F4C1_建置前後唯讀權限審核套件.zip
+  release-no-go:
+    name: 'EXPECTED NO-GO: no SQL grants, writes, Supabase or ERP deployment'
+    needs: [static-scope, pg17-native]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Explicit fail-closed release prevention
+        shell: bash
+        run: |
+          echo 'EXPECTED NO-GO: only grammar/static checks allowed.'
+          echo 'No database connections, migrations, SQL execution, merge or deploy.'
+          exit 2
