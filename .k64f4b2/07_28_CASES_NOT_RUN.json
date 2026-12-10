@@ -1,0 +1,259 @@
+{
+  "stage": "K64-F4B.2",
+  "evidence": "PLAN_ONLY",
+  "live_tests_executed": 0,
+  "cases": [
+    {
+      "case_id": "A01",
+      "類別": "Auth/JWT",
+      "情境": "未登入／無 Authorization token",
+      "測試輸入（均為虛構資料）": "匿名 API 呼叫",
+      "預期結果": "拒絕；無任何資料回傳或寫入",
+      "驗收證據": "HTTP code、DB events 0",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "A02",
+      "類別": "Auth/JWT",
+      "情境": "非 authenticated JWT",
+      "測試輸入（均為虛構資料）": "anon token／空 claims",
+      "預期結果": "拒絕",
+      "驗收證據": "HTTP code、role evidence",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "A03",
+      "類別": "Auth/JWT",
+      "情境": "未完成 MFA AAL2",
+      "測試輸入（均為虛構資料）": "有效登入但 aal1",
+      "預期結果": "拒絕",
+      "驗收證據": "JWT claims (redacted)、HTTP code",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "A04",
+      "類別": "Auth/JWT",
+      "情境": "JWT 使用者與 API 參數不同",
+      "測試輸入（均為虛構資料）": "使用者 A 登入、指定 B 的 company_id",
+      "預期結果": "拒絕；不揭露 B",
+      "驗收證據": "user ID redacted、DB state diff",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "A05",
+      "類別": "Auth/JWT",
+      "情境": "試圖偽造 user_metadata 或 SQL GUC",
+      "測試輸入（均為虛構資料）": "僅改可編輯 metadata／未驗證請求",
+      "預期結果": "拒絕；不得信任客戶可寫欄位",
+      "驗收證據": "測試負例、JWT 驗證路徑",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "T06",
+      "類別": "公司隔離",
+      "情境": "不同 company_id 的請求",
+      "測試輸入（均為虛構資料）": "A 公司使用者讀 B 公司",
+      "預期結果": "拒絕",
+      "驗收證據": "HTTP code、two company diff",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "T07",
+      "類別": "公司隔離",
+      "情境": "沒有公司 membership",
+      "測試輸入（均為虛構資料）": "合法 JWT 但無任何有效 membership",
+      "預期結果": "拒絕",
+      "驗收證據": "membership catalog 快照",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "T08",
+      "類別": "公司隔離",
+      "情境": "多筆有效公司 membership",
+      "測試輸入（均為虛構資料）": "同一測試使用者 2 筆 active",
+      "預期結果": "拒絕而非選第一筆",
+      "驗收證據": "membership count、HTTP code",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "T09",
+      "類別": "公司隔離",
+      "情境": "公司已停用",
+      "測試輸入（均為虛構資料）": "company active=false",
+      "預期結果": "拒絕讀取與新增",
+      "驗收證據": "company status、DB diff",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "T10",
+      "類別": "公司隔離",
+      "情境": "K64 功能尚未啟用",
+      "測試輸入（均為虛構資料）": "contact_feature_enabled=false",
+      "預期結果": "拒絕讀取與新增",
+      "驗收證據": "feature gate、DB diff",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "P11",
+      "類別": "角色/授權",
+      "情境": "owner 未取得明確 grant",
+      "測試輸入（均為虛構資料）": "角色 owner、有 membership、grant 缺失",
+      "預期結果": "拒絕讀取與新增",
+      "驗收證據": "ACL row、HTTP code",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "P12",
+      "類別": "角色/授權",
+      "情境": "admin 只授權 contact:read",
+      "測試輸入（均為虛構資料）": "read=true, append=false",
+      "預期結果": "允許本公司讀取；拒絕新增",
+      "驗收證據": "read output、events count",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "P13",
+      "類別": "角色/授權",
+      "情境": "accounting 只授權 contact:append",
+      "測試輸入（均為虛構資料）": "append=true, read=false",
+      "預期結果": "新增要另有明確設計；讀取必拒絕",
+      "驗收證據": "ACL grant、API status",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "P14",
+      "類別": "角色/授權",
+      "情境": "employee 即使 grant=true",
+      "測試輸入（均為虛構資料）": "employee 人工輸入 read/append=true",
+      "預期結果": "兩種操作仍全部拒絕",
+      "驗收證據": "role+ACL row、HTTP code",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "P15",
+      "類別": "角色/授權",
+      "情境": "無效角色或停職會員",
+      "測試輸入（均為虛構資料）": "role 不在白名單／membership inactive",
+      "預期結果": "拒絕",
+      "驗收證據": "membership row、HTTP code",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "P16",
+      "類別": "角色/授權",
+      "情境": "公司 A 授權誤套公司 B",
+      "測試輸入（均為虛構資料）": "user_id 同、company_id 不同",
+      "預期結果": "拒絕跨公司讀寫",
+      "驗收證據": "ACL query isolation",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "P17",
+      "類別": "角色/授權",
+      "情境": "撤銷一項授權",
+      "測試輸入（均為虛構資料）": "先允許、撤銷 read 或 append",
+      "預期結果": "相應操作立即拒絕",
+      "驗收證據": "兩次 API 請求與 grant diff",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "S18",
+      "類別": "Session",
+      "情境": "使用者 Session 在伺服器停用",
+      "測試輸入（均為虛構資料）": "JWT 簽署仍有效、伺服器已 revoke",
+      "預期結果": "拒絕，不能只看 exp",
+      "驗收證據": "Auth session / server source、HTTP",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "S19",
+      "類別": "Session",
+      "情境": "另一台裝置 Session 被撤銷",
+      "測試輸入（均為虛構資料）": "device A active、device B revoked",
+      "預期結果": "僅 A 符合授權，B 拒絕",
+      "驗收證據": "雙裝置 Session ID、HTTP",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "S20",
+      "類別": "Session",
+      "情境": "Session 與 user_id 不相符",
+      "測試輸入（均為虛構資料）": "合法使用者 A 的 JWT 加上不符 Session",
+      "預期結果": "拒絕",
+      "驗收證據": "Session owner match evidence",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "S21",
+      "類別": "Session",
+      "情境": "撤銷與讀取／新增同時發生",
+      "測試輸入（均為虛構資料）": "兩個獨立連線並行",
+      "預期結果": "依鎖序列化，撤銷完成後不得新增/讀取",
+      "驗收證據": "兩連線時間線、交易日誌",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "R22",
+      "類別": "RLS / 權限",
+      "情境": "anon／authenticated 直接 SELECT 私有表",
+      "測試輸入（均為虛構資料）": "REST 直讀或角色 SQL privilege 檢查",
+      "預期結果": "無直接表權限",
+      "驗收證據": "has_table_privilege / API HTTP",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "R23",
+      "類別": "RLS / 權限",
+      "情境": "PUBLIC/anon 直接 EXECUTE 私有 RPC",
+      "測試輸入（均為虛構資料）": "非授權角色呼叫",
+      "預期結果": "拒絕",
+      "驗收證據": "has_function_privilege / ACL",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "R24",
+      "類別": "RLS / 權限",
+      "情境": "SECURITY DEFINER / 擁有者 / BYPASSRLS",
+      "測試輸入（均為虛構資料）": "核對 owner、memberships、search_path、FORCE RLS",
+      "預期結果": "未見可繞過租戶或 ACL 的授權路徑",
+      "驗收證據": "pg_proc、pg_roles、pg_auth_members、pg_class、pg_policies",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "R25",
+      "類別": "RLS / 權限",
+      "情境": "不該暴露的 private schema/API",
+      "測試輸入（均為虛構資料）": "以公開 API 列舉 schema 與函式",
+      "預期結果": "除經核准的最小入口外皆拒絕",
+      "驗收證據": "Data API exposure setting、API response",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "C26",
+      "類別": "CAS / 事件",
+      "情境": "兩裝置同 revision 同時新增不同事件",
+      "測試輸入（均為虛構資料）": "兩獨立 session 共用 revision N",
+      "預期結果": "只能一筆成功，另一筆 CAS_CONFLICT",
+      "驗收證據": "獨立連線結果、revision/event rows",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "C27",
+      "類別": "CAS / 事件",
+      "情境": "同 event_id 重送和不同 payload",
+      "測試輸入（均為虛構資料）": "相同內容重送、再以不同內容重送",
+      "預期結果": "同內容冪等，不同內容拒絕",
+      "驗收證據": "event hash、sequence、revision",
+      "執行狀態": "NOT_RUN"
+    },
+    {
+      "case_id": "C28",
+      "類別": "CAS / 事件",
+      "情境": "append-only/撤銷後不可修改",
+      "測試輸入（均為虛構資料）": "嘗試 UPDATE/DELETE 既有事件，撤銷後再 append",
+      "預期結果": "拒絕；無既有事件被改",
+      "驗收證據": "RLS/trigger ACL、事件前後快照",
+      "執行狀態": "NOT_RUN"
+    }
+  ]
+}

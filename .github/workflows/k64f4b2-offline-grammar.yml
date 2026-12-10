@@ -1,0 +1,101 @@
+# K64-F4B.2: no database action, no deployment, no secrets, no release.
+name: K64-F4B.2 isolated sandbox-only SQL grammar - release NO-GO
+on:
+  push:
+    branches: [codex/k64f4b2-isolated-grammar-review]
+    paths:
+      - '.k64f4b2/**'
+      - '.github/workflows/k64f4b2-offline-grammar.yml'
+permissions:
+  contents: read
+jobs:
+  static-review:
+    name: 13 isolated paths only and default-deny tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify base and exact isolated additions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess
+          base='640bd3ea088747880ae60ecc1e0a0f86f0bb5a32'
+          assert subprocess.check_output(['git','rev-parse','HEAD^'],text=True).strip()==base
+          expected={
+            '.github/workflows/k64f4b2-offline-grammar.yml',
+            *{'.k64f4b2/'+name for name in (
+              '00_PREFLIGHT_CATALOG_SELECT_ONLY.sql',
+              '01_BOOTSTRAP_DENY_ALL.sql',
+              '02_RPC_STUBS_DENIED.sql',
+              '03_DISABLED_SYNTHETIC_FIXTURES.sql',
+              '04_VERIFY_CATALOG_SELECT_ONLY.sql',
+              '05_RUNTIME_TEST_PLAN.md',
+              '06_CLEANUP_REVIEW_ONLY.md',
+              '07_28_CASES_NOT_RUN.json',
+              '08_GATE_POLICY.json',
+              'F4B2_VERIFY_OFFLINE.py',
+              'F4B2_PG17_PARSE_ONLY.py',
+              'README.md',
+              'SHA256_MANIFEST.json')}
+          }
+          raw=subprocess.check_output(['git','diff','--name-status','-z',base,'HEAD'])
+          assert raw.endswith(b'\0')
+          values=raw[:-1].split(b'\0')
+          assert len(values)%2==0
+          found={}
+          for a,b in zip(values[::2],values[1::2]):
+            status=a.decode('ascii','strict')
+            path=b.decode('utf-8','strict')
+            if status!='A' or path not in expected or path in found:
+              raise SystemExit('K64_F4B2_UNAUTHORIZED_FILE:'+path)
+            found[path]=status
+          assert set(found)==expected,(set(found)^expected)
+          print('PASS: exact 14 isolated files only')
+          PY
+      - name: Verify SHA256 manifest and offline security tests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          root=Path('.k64f4b2')
+          items=json.loads((root/'SHA256_MANIFEST.json').read_text('utf-8'))['files']
+          assert len(items)==12
+          for f in items:
+            p=root/f['path']
+            raw=p.read_bytes()
+            assert len(raw)==f['size_bytes']
+            assert hashlib.sha256(raw).hexdigest()==f['sha256']
+          print('PASS: exact source hashes')
+          PY
+          python3 .k64f4b2/F4B2_VERIFY_OFFLINE.py
+  pg17-parse:
+    name: PG17 SQL AST and PLpgSQL parse only
+    needs: [static-review]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Use verified pglast 7.25 on isolated Python 3.12
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/k64f4b2-venv"
+          "$RUNNER_TEMP/k64f4b2-venv/bin/python" .k64f314/install_verified_pglast.py
+      - name: Parse without running SQL or connecting to a database
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f4b2-venv/bin/python" .k64f4b2/F4B2_PG17_PARSE_ONLY.py
+  release-no-go:
+    name: 'EXPECTED NO-GO: no live Auth, RLS, ACL, session or CAS approval'
+    needs: [static-review, pg17-parse]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Explicit fail-closed release stop
+        run: |
+          echo 'NO-GO: no Supabase SQL, migration, production update or deploy.'
+          exit 2

@@ -1,0 +1,70 @@
+{
+  "stage": "K64-F4B.2",
+  "source_branch_commit": "640bd3ea088747880ae60ecc1e0a0f86f0bb5a32",
+  "future_target_only": "crekxqasgshghjaltvyh",
+  "live_sql_executed": 0,
+  "authorized": false,
+  "release_gate": "NO_GO",
+  "files": [
+    {
+      "path": "00_PREFLIGHT_CATALOG_SELECT_ONLY.sql",
+      "size_bytes": 737,
+      "sha256": "e0ed62188220bd14c0ec80d82ee0e453fc22befba7ae0b28d3dfe4091d3a6f6d"
+    },
+    {
+      "path": "01_BOOTSTRAP_DENY_ALL.sql",
+      "size_bytes": 7105,
+      "sha256": "c794247070483af4d8a727b742838b5b3902980f032b73df3be4c1253b2a12b2"
+    },
+    {
+      "path": "02_RPC_STUBS_DENIED.sql",
+      "size_bytes": 1816,
+      "sha256": "7f18902d0d718466c1393011fc1ac06f404ecc7d8cc6173ef2c832040e84862a"
+    },
+    {
+      "path": "03_DISABLED_SYNTHETIC_FIXTURES.sql",
+      "size_bytes": 2689,
+      "sha256": "afcb66a8fca772be1d0b12715cda9d3cdb1e779ebcb594f89131fc7fa32f9f06"
+    },
+    {
+      "path": "04_VERIFY_CATALOG_SELECT_ONLY.sql",
+      "size_bytes": 1364,
+      "sha256": "9dbf360e4dbc90092fccc479385c69a1388caba59f5f8b3df2f413d9caba8c2b"
+    },
+    {
+      "path": "05_RUNTIME_TEST_PLAN.md",
+      "size_bytes": 2499,
+      "sha256": "e2362faed9c48aeea717f9d4c21fe5bee1bba5e7df0e726fa6825b433f486301"
+    },
+    {
+      "path": "06_CLEANUP_REVIEW_ONLY.md",
+      "size_bytes": 1840,
+      "sha256": "a952c721597310689c44284cdb71f3272404007ad60e58dccfb910531ebc4ef7"
+    },
+    {
+      "path": "07_28_CASES_NOT_RUN.json",
+      "size_bytes": 9653,
+      "sha256": "428576676b688d479ca8053ed88e1871cf4aee282ab21b83072e69b2ae6e94f3"
+    },
+    {
+      "path": "08_GATE_POLICY.json",
+      "size_bytes": 1272,
+      "sha256": "6b691455df1e631b032ad86f07e479289d66648b8ddd5838c47839fbc6f61817"
+    },
+    {
+      "path": "F4B2_VERIFY_OFFLINE.py",
+      "size_bytes": 9733,
+      "sha256": "f19a521d81290adcd0452e0c39dd57a66d75b1402bc4249dc01aea5bb49b3dda"
+    },
+    {
+      "path": "F4B2_PG17_PARSE_ONLY.py",
+      "size_bytes": 2664,
+      "sha256": "3bbef964c07db3f559def031409cfa66e4bbc9b90459087b4635d8456a6a415e"
+    },
+    {
+      "path": "README.md",
+      "size_bytes": 3199,
+      "sha256": "89f548e4676d1da8f594622e1612f84e468055c47bcdcb5751594fa3ef3f2650"
+    }
+  ]
+}

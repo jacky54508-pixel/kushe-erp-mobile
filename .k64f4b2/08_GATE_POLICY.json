@@ -1,0 +1,55 @@
+{
+  "stage": "K64-F4B.2",
+  "authorization": "NOT_GRANTED_FOR_SQL_OR_GITHUB",
+  "authorized_future_project_id_only": "crekxqasgshghjaltvyh",
+  "database_denylist": [
+    "jimcybsztnwfzrnvexsp",
+    "ldktrfgzzzmklhsnfrol"
+  ],
+  "required_external_project_verification": true,
+  "allowed_now": [
+    "offline_file_creation",
+    "static_tests",
+    "archival_sha256"
+  ],
+  "forbidden_now": [
+    "execute_sql",
+    "apply_migration",
+    "create_auth_user",
+    "insert_fixture",
+    "github_push",
+    "merge",
+    "deploy",
+    "production_access"
+  ],
+  "release_gate": "NO_GO",
+  "stages": [
+    {
+      "name": "catalog_preflight",
+      "file": "00_PREFLIGHT_CATALOG_SELECT_ONLY.sql",
+      "authorized": false
+    },
+    {
+      "name": "deny_all_bootstrap",
+      "file": "01_BOOTSTRAP_DENY_ALL.sql",
+      "authorized": false
+    },
+    {
+      "name": "denied_rpc_stubs",
+      "file": "02_RPC_STUBS_DENIED.sql",
+      "authorized": false
+    },
+    {
+      "name": "inactive_synthetic_fixtures",
+      "file": "03_DISABLED_SYNTHETIC_FIXTURES.sql",
+      "authorized": false
+    },
+    {
+      "name": "catalog_verify",
+      "file": "04_VERIFY_CATALOG_SELECT_ONLY.sql",
+      "authorized": false
+    }
+  ],
+  "live_test_cases": 28,
+  "live_tests_executed": 0
+}
