@@ -1,0 +1,17 @@
+{
+  "stage": "K64-F4B",
+  "result": "PASS_OFFLINE_STATIC_AND_SYNTHETIC_ONLY",
+  "static_check_assertions": 94,
+  "review_sql_files": 3,
+  "schema_tables": 7,
+  "deny_policies": 7,
+  "denied_rpc_stubs": 3,
+  "frozen_permission_model_checks": 43,
+  "negative_mutations_rejected": 7,
+  "live_test_cases": 28,
+  "live_cases_executed": 0,
+  "pg17_native_grammar": "NOT_RUN",
+  "supabase_sql_executed": 0,
+  "github_writes": 0,
+  "release_status": "NO_GO"
+}

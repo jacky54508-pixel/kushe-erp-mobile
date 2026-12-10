@@ -1,0 +1,133 @@
+name: K64-F4B.1 isolated sandbox review SQL PG17 syntax (NO-GO)
+on:
+  push:
+    branches:
+      - codex/k64f4b1-offline-pg17-review
+    paths:
+      - 'K64_F4B_isolated_review/**'
+      - '.k64f4b1/**'
+      - '.github/workflows/k64f4b1-offline-pg17-review.yml'
+permissions:
+  contents: read
+jobs:
+  source-scope:
+    name: K64-F4B.1 13 isolated additions and offline tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact immutable baseline and 13 isolated additions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          base='dcb4ef84c7474a7b1665775912b2e513c8aa20fa'
+          assert subprocess.check_output(['git','rev-parse','HEAD^'],text=True).strip()==base
+          expected={
+            '.github/workflows/k64f4b1-offline-pg17-review.yml',
+            '.k64f4b1/native_pg17_parse.py',
+            *{'K64_F4B_isolated_review/'+f for f in (
+              '01_SCHEMA_REVIEW_ONLY.sql','02_RPC_REVIEW_ONLY.sql',
+              '03_FIXTURES_REVIEW_ONLY.sql','04_28_LIVE_TESTS_NOT_RUN.csv',
+              '05_F318_ORIGINAL_policy_model.py','06_ROLLBACK_AND_AUDIT_PLAN.md',
+              'F4B_STATIC_TEST.py','F4B_TEST_RESULT.json',
+              'K64_F4B_審查結果及下一階段准入.md','README.md',
+              'SHA256_MANIFEST.json')}
+          }
+          # -z uses NUL-separated raw names, so UTF-8 paths are not C-quoted.
+          raw=subprocess.check_output(['git','diff','--name-status','-z',base,'HEAD'])
+          if not raw.endswith(b'\0'):
+            raise SystemExit('UNAUTHORIZED_FILE:DIFF_TERMINATOR')
+          parts=raw[:-1].split(b'\0')
+          if len(parts)%2:
+            raise SystemExit('UNAUTHORIZED_FILE:DIFF_FIELDS')
+          found={}
+          for status_raw,path_raw in zip(parts[::2],parts[1::2]):
+            try:
+              status=status_raw.decode('ascii','strict')
+              path=path_raw.decode('utf-8','strict')
+            except UnicodeError:
+              raise SystemExit('UNAUTHORIZED_FILE:DIFF_ENCODING')
+            if status!='A' or path not in expected or path in found:
+              raise SystemExit('UNAUTHORIZED_FILE:'+status+':'+path)
+            found[path]=status
+          assert set(found)==expected,(set(found)^expected)
+          workflow=Path('.github/workflows/k64f4b1-offline-pg17-review.yml').read_text(encoding='utf-8')
+          assert 'permissions:\n  contents: read' in workflow
+          assert 'persist-credentials: false' in workflow
+          assert 'exit 2' in workflow
+          assert ('secrets' + '.') not in workflow
+          print('PASS: 13 isolated files, no production or ancestor changes')
+          PY
+      - name: Verify pinned review ZIP inputs and run synthetic/offline checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          root=Path('K64_F4B_isolated_review')
+          raw=(root/'SHA256_MANIFEST.json').read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='38dd3e012b0fe0c64139dc1a86fc2633736569f990d029ace32af26aeea15f96'
+          items=json.loads(raw)['files']
+          assert len(items)==10
+          for item in items:
+            data=(root/item['name']).read_bytes()
+            assert len(data)==item['size_bytes']
+            assert hashlib.sha256(data).hexdigest()==item['sha256'],item['name']
+          print('PASS: all 11 original reviewed source files unchanged')
+          PY
+          python3 K64_F4B_isolated_review/F4B_STATIC_TEST.py
+      - name: Reject external database or deployment actions in this workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path('.github/workflows/k64f4b1-offline-pg17-review.yml').read_text()
+          forbidden=['supa'+'base db', 'supabase'+' login', 'ps'+'ql ',
+                    'execute'+'_sql(', 'apply'+'_migration(',
+                    'id-token:'+' write', 'pages:'+' write',
+                    'secrets'+'.', 'cloudflare'+' deploy',
+                    'supabase functions'+' deploy']
+          assert not any(x in src for x in forbidden)
+          print('PASS: no SQL execution, DB connector, deploy or privileged token')
+          PY
+  native-pg17:
+    name: K64-F4B.1 PostgreSQL 17 SQL and PLpgSQL AST (parse only)
+    needs: [source-scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Python 3.12 environment
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/k64f4b1-venv"
+      - name: Install SHA-256 verified fixed pglast 7.25 PG17 parser
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f4b1-venv/bin/python" .k64f314/install_verified_pglast.py
+      - name: Parse three review-only SQL files and all PLpgSQL stubs (never execute)
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/k64f4b1-venv/bin/python" .k64f4b1/native_pg17_parse.py
+  release-no-go:
+    name: 'EXPECTED NO-GO: real Auth, RLS, ACL, revocation and CAS not tested'
+    needs: [source-scope, native-pg17]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Forbid SQL, migrations, merge and production deployment
+        run: |
+          echo 'EXPECTED NO-GO: Only static tests and PG17 grammar are authorized.'
+          echo 'No true Auth/JWT, session revocation, RLS, RPC, ACL, CAS or live DB validation.'
+          exit 2
