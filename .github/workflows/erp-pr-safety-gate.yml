@@ -102,6 +102,8 @@ jobs:
             python .ci-tests/sync_browser.py --mode candidate --output "$RUNNER_TEMP/erp-sync/editor-browser"
             python .k38-tests/legacy_permission_acceptance.py --output "$RUNNER_TEMP/erp-sync/permission-recovery"
             python .ci-tests/two_device_cas.py --output "$RUNNER_TEMP/erp-sync/two-device-cas"
+          elif [ "${{ matrix.group }}" = documents ]; then
+            python .customer-link-tests/document_regression.py --output "$RUNNER_TEMP/erp-documents"
           else
             python .k38-tests/run_acceptance.py --group "${{ matrix.group }}" --output "$RUNNER_TEMP/erp-${{ matrix.group }}"
           fi

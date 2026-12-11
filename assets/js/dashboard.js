@@ -275,7 +275,7 @@
       const totalCost = material + labor + other + customerDeduction;
       const profit = billed - totalCost;
       const margin = Number.isNaN(billed)?NaN:billed ? profit / billed * 100 : 0;
-      return { needsReview:!Number.isFinite(billed)||!Number.isFinite(outstanding),id, name: text(project.name) || '—', customer: entityName(maps.customers, text(project.customer), project.customerName), billed, received, outstanding, material, labor, other, customerDeduction, totalCost, profit, margin, status: text(project.status) || '進行中', activity: billed + received + outstanding + totalCost };
+      return { needsReview:!Number.isFinite(billed)||!Number.isFinite(outstanding),id, name: text(project.name) || '—', customer: window.KuSheERPStore?.customerDisplayName?.(project,project.customerName||'—',data)??entityName(maps.customers, text(project.customer), project.customerName), billed, received, outstanding, material, labor, other, customerDeduction, totalCost, profit, margin, status: text(project.status) || '進行中', activity: billed + received + outstanding + totalCost };
     }).filter((row) => row.needsReview||row.activity > 0).sort((a, b) => b.billed - a.billed || b.activity - a.activity);
     const projects = projectRows.slice(0, 6);
 
@@ -507,13 +507,13 @@
       const transactionId = text(transaction.id);
       if (usedTransactionIds.has(transactionId) || monthOf(transaction) !== month) return total;
       usedTransactionIds.add(transactionId);
-      total.push({id:transactionId,cells:[transaction.date,receivable.sourceNo,receivable.customerName,receivable.projectName,'歷史已核對本金',money(principal)]});return total;
+      total.push({id:transactionId,cells:[transaction.date,receivable.sourceNo,window.KuSheERPStore?.customerDisplayName?.(receivable,receivable.customerName||'',data)??receivable.customerName,receivable.projectName,'歷史已核對本金',money(principal)]});return total;
     }, []);
   }
 
   window.KusheKpi.register('collection',{anchor:'#kpiGrid',read(action,options={}){
     if(action!=='month')return null;const data=dashboardData(),month=options.month||selectedMonth(),used=new Set(),rows=[];
-    const add=(r,retention=false)=>{if(actualCollectionMonth(data,r,retention)!==month)return;const keys=collectionIdentityKeys(data,r,retention);if([...keys].some(k=>used.has(k)))return;keys.forEach(k=>used.add(k));const ar=data.receivables.find(a=>text(a.id)===text(r.receivableId))||{};const transaction=collectionTransaction(data,r,retention);rows.push({id:r.id,cells:[transaction?.date||r.date,ar.sourceNo,ar.customerName,ar.projectName,retention?'保留款本金':'收款本金',money(r.amount)]})};
+    const add=(r,retention=false)=>{if(actualCollectionMonth(data,r,retention)!==month)return;const keys=collectionIdentityKeys(data,r,retention);if([...keys].some(k=>used.has(k)))return;keys.forEach(k=>used.add(k));const ar=data.receivables.find(a=>text(a.id)===text(r.receivableId))||{};const transaction=collectionTransaction(data,r,retention);rows.push({id:r.id,cells:[transaction?.date||r.date,ar.sourceNo,window.KuSheERPStore?.customerDisplayName?.(r,ar.customerName||'',data)??ar.customerName,ar.projectName,retention?'保留款本金':'收款本金',money(r.amount)]})};
     data.receipts.forEach(r=>add(r));(data.retentionReceipts||[]).forEach(r=>add(r,true));rows.push(...kpiLegacyCollectionRows(data,month));
     return {title:month+' 實收本金來源',scope:'沿用報表既有正式來源辨識與銀行日期月份；本金與銀行扣除手續費後的入帳額不同。',columns:['入帳／收款日期','請款單','客戶','案場','來源','本金'],rows};
   }});

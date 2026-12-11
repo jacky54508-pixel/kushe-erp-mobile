@@ -61,7 +61,8 @@
     // Individual invoice numbers/statuses/amounts stay exclusively in the originals.
     const invoiceStatus=t.tax===0&&d.sourceSnapshots.every(s=>s.invoiceStatus==='no_invoice')?'no_invoice':'invoice_pending';
     const fileName=('酷舍_請款單_'+d.displayProjectName+'_'+String(d.documentDate).slice(0,7)).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.pdf';
-    const view={schema:'kushe-external-document-v1',documentType:'billing',title:'請款單',number:'',customer:d.customerName,project:d.displayProjectName,date:d.documentDate,taxMode,pricingMode:'',invoiceStatus,lines,salesAmount:t.untaxed,taxAmount:t.tax,totalAmount:t.grossTotal,retentionAmount:t.retention,receivableAmount:t.receivable,publicNote,company,fileName,mergedBillingProjects,isMergedExternalBilling:true,referenceTemplateStyle:'dali-standard-2026-11'};
+    const customer=!payload.historical&&typeof payload.displayCustomerName==='string'&&payload.displayCustomerName.trim()?payload.displayCustomerName:d.customerName;
+    const view={schema:'kushe-external-document-v1',documentType:'billing',title:'請款單',number:'',customer,project:d.displayProjectName,date:d.documentDate,taxMode,pricingMode:'',invoiceStatus,lines,salesAmount:t.untaxed,taxAmount:t.tax,totalAmount:t.grossTotal,retentionAmount:t.retention,receivableAmount:t.receivable,publicNote,company,fileName,mergedBillingProjects,isMergedExternalBilling:true,referenceTemplateStyle:'dali-standard-2026-11'};
     if(payload.billingAdjustment!==undefined){
       const adjustmentPrint=window.KusheBillingAdjustmentPrint;
       if(typeof adjustmentPrint?.validate!=='function'||typeof adjustmentPrint?.amountsFromView!=='function')throw new Error('折讓列印核對元件未載入，請由 ERP 重新開啟');
@@ -122,7 +123,7 @@
       view.isMergedExternalBilling=(houses>9||items>5||view.lines.length>12);
       view.mergedBillingProjects=[d.displayProjectName];
     }
-    const url=new URL('billing-print.html?v=p41-k32-seals-collection-20261129-1&print=0',location.href);
+    const url=new URL('billing-print.html?v=k63-customer-name-20261211&print=0',location.href);
     url.hash=encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(view)))));
     if(url.href.length>1500000)throw new Error('文件內容過大，請減少對外明細後再匯出');
     location.replace(url.href);return;
