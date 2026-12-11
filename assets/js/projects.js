@@ -27,7 +27,7 @@
   const filters={customer:'',project:'',status:'',year:String(new Date().getFullYear()),query:''};
   function state(){return store.getState()}
   function projectById(id){return state().projects.find((row)=>String(row.id)===String(id))}
-  function customerName(project){return state().customers.find((row)=>row.id===project.customer)?.name||project.customerName||'未指定客戶'}
+  function customerName(project){const data=state();return store.customerDisplayName?.(project,project.customerName||'未指定客戶',data)??(data.customers.find((row)=>row.id===project.customer)?.name||project.customerName||'未指定客戶')}
   function projectRows(key,project){return (state()[key]||[]).filter((row)=>String(row.project||row.projectId||'')===String(project.id)||(!row.project&&text(row.projectName)===text(project.name)))}
   function dailyEntries(project){
     const groups=new Map();

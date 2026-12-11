@@ -47,6 +47,65 @@
   let storeLoadPromise = null;
   let lastStoreTransactionResult = null;
 
+  // A combined customer document requires a direct, unambiguous ID on each
+  // billing. A name or a project alone is never proof of common ownership.
+  function directBillingCustomerId(row) {
+    const values=[row?.customer,row?.customerId].filter(v=>v!==null&&v!==undefined&&v!=='');
+    if(!values.length||values.some(v=>typeof v!=='string'&&!Number.isSafeInteger(v)))return '';
+    const ids=new Set(values.map(v=>String(v).trim()));
+    return ids.size===1?[...ids][0]:'';
+  }
+  function confirmedBillingCustomerId(row) {
+    const id=directBillingCustomerId(row);
+    if(!id||!Array.isArray(state?.customers))return '';
+    const matches=state.customers.filter(c=>String(c?.id??'').trim()===id);
+    return matches.length===1&&typeof matches[0].name==='string'&&matches[0].name.trim()?id:'';
+  }
+
+  // Current customer labels are a read projection. Never rewrite documentary
+  // snapshots, transaction identities or fingerprints just to display a rename.
+  function customerDisplayName(recordOrId, fallback = '', sourceState = state) {
+    const text=value=>typeof value==='string'||typeof value==='number'?String(value).trim():'';
+    const data=sourceState||{},record=recordOrId&&typeof recordOrId==='object'&&!Array.isArray(recordOrId)?recordOrId:null;
+    const saved=String(fallback||record?.customerName||record?.customerLabel||'');
+    const rows=key=>Array.isArray(data[key])?data[key]:[];
+    const aliases=(row,keys)=>[...new Set(keys.map(key=>text(row?.[key])).filter(Boolean))];
+    function identity(value,ancestors=new Set()) {
+      if(typeof value==='string'||typeof value==='number')return text(value);
+      if(!value||typeof value!=='object'||Array.isArray(value)||ancestors.has(value)||ancestors.size>=8)return '';
+      const direct=aliases(value,['customer','customerId']);
+      // An explicit document customer wins over later project reassignment.
+      // Conflicting aliases and missing masters never fall through to a new ID.
+      if(direct.length)return direct.length===1?direct[0]:'';
+      const next=new Set(ancestors);next.add(value);
+      const type=text(value.sourceType)||((value.invoiceType==='output'||value.type==='銷項')?'billing':'');
+      const links=[
+        ['billings',['billingId'],['billing']],
+        ['receivables',['receivableId'],['receivable']],
+        ['receipts',['receiptId'],['receipt','receivable_receipt']],
+        ['retentionReceipts',['retentionReceiptId'],['retention_receipt']]
+      ];
+      const found=[];
+      for(const [collection,keys,types] of links){
+        const ids=aliases(value,types.includes(type)?[...keys,'sourceId']:keys);
+        if(ids.length>1)return '';
+        if(!ids.length)continue;
+        const matches=rows(collection).filter(row=>text(row?.id)===ids[0]);
+        if(matches.length!==1)return '';
+        // Some imported receipt records repeat their own ID as an alias.
+        if(matches[0]===value)continue;
+        const id=identity(matches[0],next);if(!id)return '';found.push(id);
+      }
+      if(found.length)return new Set(found).size===1?found[0]:'';
+      const projects=aliases(value,['project','projectId']);
+      if(projects.length!==1)return '';
+      const matches=rows('projects').filter(row=>text(row?.id)===projects[0]);
+      return matches.length===1?identity(matches[0],next):'';
+    }
+    const id=identity(recordOrId),matches=id?rows('customers').filter(row=>text(row?.id)===id):[];
+    return matches.length===1&&text(matches[0].name)?text(matches[0].name):saved;
+  }
+
   function storeCurrentUserId() {
     const gate=window.KusheAuthGate;
     return gate?.session?.()?.access_token ? String(gate.user?.()?.id||'') : '';
@@ -2737,7 +2796,7 @@
       const customerId = first.customer || project.customer || '';
       const customer = (source.customers || []).find((row) => String(row.id) === String(customerId)) || {};
       const key = `${customerId}__${first.project || first.projectName || ''}`;
-      if (!projects.has(key)) projects.set(key, {key,customerId,customerName:customer.name||first.customerName||project.customerName||'未指定客戶',projectId:first.project||'',projectName:project.name||first.projectName||'未指定案場',pricingMode:projectPricingMode(first.project,source),amount:0,actualAmount:0,contractAmount:0,count:0,dates:[],details:[],contractDetails:[]});
+      if (!projects.has(key)) projects.set(key, {key,customerId,customerName:customerDisplayName(first,first.customerName||project.customerName||'未指定客戶',source),projectId:first.project||'',projectName:project.name||first.projectName||'未指定案場',pricingMode:projectPricingMode(first.project,source),amount:0,actualAmount:0,contractAmount:0,count:0,dates:[],details:[],contractDetails:[]});
       const target = projects.get(key);
       const employees = [...new Set(group.logs.map((log) => (source.employees || []).find((row) => row.id === log.employee)?.name || log.employeeName).filter(Boolean))].join('、') || '—';
       group.items.forEach(({item,index,groupKey}) => {
@@ -2751,7 +2810,7 @@
       const project=(source.projects || []).find((row)=>String(row.id)===String(quote.project))||{},customer=(source.customers || []).find((row)=>String(row.id)===String(quote.customer||project.customer))||{},key=`${quote.customer||project.customer||''}__${quote.project||project.name||''}`;
       const sources=contractSources(quote).map((contract)=>{const billedAmount=billedContractAmount(contract.contractKey,source),remainingAmount=Math.max(0,contract.contractAmount-billedAmount);return {...contract,billedAmount,remainingAmount,date:quote.date||''};}).filter((source)=>source.remainingAmount>0);
       if(!sources.length)return;
-      if(!projects.has(key))projects.set(key,{key,customerId:quote.customer||project.customer||'',customerName:quote.customerName||customer.name||project.customerName||'未指定客戶',projectId:quote.project||'',projectName:quote.projectName||project.name||'未指定案場',pricingMode:pricingMode(quote.pricingMode),amount:0,actualAmount:0,contractAmount:0,count:0,dates:[],details:[],contractDetails:[]});
+      if(!projects.has(key))projects.set(key,{key,customerId:quote.customer||project.customer||'',customerName:customerDisplayName(quote,quote.customerName||project.customerName||'未指定客戶',source),projectId:quote.project||'',projectName:quote.projectName||project.name||'未指定案場',pricingMode:pricingMode(quote.pricingMode),amount:0,actualAmount:0,contractAmount:0,count:0,dates:[],details:[],contractDetails:[]});
       const target=projects.get(key);sources.forEach((source)=>{target.contractDetails.push(source);target.contractAmount+=source.remainingAmount;target.amount+=source.remainingAmount;target.count+=1;target.dates.push(source.date)});
     });
     return [...projects.values()].map((row) => ({...row,earliest:row.dates.filter(Boolean).sort()[0]||'—',latest:row.dates.filter(Boolean).sort().at(-1)||'—'})).sort((a,b) => String(a.earliest).localeCompare(String(b.earliest)));
@@ -3617,8 +3676,14 @@
   }
   function normalizedInvoice(row) {
     const type=row.invoiceType||(/進項/.test(String(row.type||''))?'input':'output'),billing=type==='output'?state.billings.find((item)=>String(item.id)===String(row.sourceId||row.billingId||'')):null,payable=type==='input'?legacyInvoicePayable(row):null;
+    const nameIds=(record,keys)=>[...new Set(keys.map(key=>String(record?.[key]||'').trim()).filter(Boolean))],
+      billingNameIds=nameIds(row,['sourceId','billingId']),
+      billingNameMatches=type==='output'&&(!row.sourceType||row.sourceType==='billing')&&billingNameIds.length===1?state.billings.filter(item=>String(item.id)===billingNameIds[0]):[],
+      invoiceCustomerIds=nameIds(row,['customer','customerId']),sourceCustomerIds=billingNameMatches.length===1?nameIds(billingNameMatches[0],['customer','customerId']):[],
+      sameNameIdentity=invoiceCustomerIds.length===0&&sourceCustomerIds.length===1||invoiceCustomerIds.length===1&&sourceCustomerIds.length===1&&invoiceCustomerIds[0]===sourceCustomerIds[0],
+      savedCustomerName=row.party||row.customerName||(billingNameMatches.length===1&&sameNameIdentity?billingNameMatches[0].customerName:'')||'';
     const number=String(row.invoiceNumber??row.number??'').trim(),status=invoiceStatus(row.status,number),date=status==='pending'?'':row.invoiceDate||row.date||billing?.date||payable?.date||'',net=num(row.netAmount??row.amount),tax=num(row.taxAmount??row.tax),gross=num(row.grossAmount??row.total)||(net+tax);
-    return {...row,id:row.id||row.invoiceId,invoiceId:row.invoiceId||row.id,invoiceType:type,invoiceNumber:number,invoiceDate:date,customerId:row.customerId||row.customer||billing?.customer||'',vendorId:row.vendorId||row.vendor||payable?.vendor||'',projectId:row.projectId||row.project||billing?.project||payable?.project||'',sourceType:type==='input'?(payable?'payable':'legacy_invoice'):(row.sourceType||(row.billingId?'billing':'legacy_invoice')),sourceId:type==='input'?(payable?.id||''):(row.sourceId||row.billingId||row.payableId||''),taxMode:row.taxMode||billing?.taxMode||'未稅',netAmount:net,taxAmount:tax,grossAmount:gross,status,party:row.party||billing?.customerName||payable?.vendorName||'',projectName:row.projectName||billing?.projectName||payable?.projectName||'',sourceNo:row.sourceNo||billing?.number||payable?.payableNo||''};
+    return {...row,id:row.id||row.invoiceId,invoiceId:row.invoiceId||row.id,invoiceType:type,invoiceNumber:number,invoiceDate:date,customerId:row.customerId||row.customer||billing?.customer||'',vendorId:row.vendorId||row.vendor||payable?.vendor||'',projectId:row.projectId||row.project||billing?.project||payable?.project||'',sourceType:type==='input'?(payable?'payable':'legacy_invoice'):(row.sourceType||(row.billingId?'billing':'legacy_invoice')),sourceId:type==='input'?(payable?.id||''):(row.sourceId||row.billingId||row.payableId||''),taxMode:row.taxMode||billing?.taxMode||'未稅',netAmount:net,taxAmount:tax,grossAmount:gross,status,party:type==='output'?customerDisplayName({...row,invoiceType:type},savedCustomerName):row.party||payable?.vendorName||'',projectName:row.projectName||billing?.projectName||payable?.projectName||'',sourceNo:row.sourceNo||billing?.number||payable?.payableNo||''};
   }
   function invoiceRows() {
     const rows=state.invoices.map(normalizedInvoice),keys=new Set(rows.filter((row)=>row.sourceId).map((row)=>`${row.sourceType}:${row.sourceId}`));
@@ -3860,7 +3925,7 @@
   }
   function accountingDeletionSummary(plan) {
     const {receivable,billing,receipts,retentionReceipts,transactions}=plan;
-    return {receivableId:receivable.id,billingId:billing.id,billingNo:billing.number||receivable.sourceNo||'',customerName:billing.customerName||receivable.customerName||'',projectName:billing.projectName||receivable.projectName||'',billingDate:billing.date||receivable.date||'',grossTotal:num(billing.grossTotal??receivable.grossTotal??billing.total??receivable.amount),receiptCount:receipts.length,retentionReceiptCount:retentionReceipts.length,bankTransactionCount:transactions.length,commissionCount:plan.linkedCommissions.length};
+    return {receivableId:receivable.id,billingId:billing.id,billingNo:billing.number||receivable.sourceNo||'',customerName:customerDisplayName(billing,billing.customerName||receivable.customerName||''),projectName:billing.projectName||receivable.projectName||'',billingDate:billing.date||receivable.date||'',grossTotal:num(billing.grossTotal??receivable.grossTotal??billing.total??receivable.amount),receiptCount:receipts.length,retentionReceiptCount:retentionReceipts.length,bankTransactionCount:transactions.length,commissionCount:plan.linkedCommissions.length};
   }
   async function receivableAccountingDeletePreview(receivableId) { await load();return accountingDeletionSummary(accountingDeletionPreflight(receivableId)); }
   function normalizedBillingLineInput(value, label) {
@@ -4512,7 +4577,7 @@
   function receivableChequeRows(receivableId='',asOf=businessDate(),sourceState=state) {
     const today=chequeDate(asOf,'查詢日期'),data=sourceState||{};
     return (data.receivables||[]).filter(ar=>!receivableId||String(ar.id)===String(receivableId)).flatMap(ar=>{
-      const context={receivableId:ar.id,billingId:ar.billingId||'',sourceNo:ar.sourceNo||'',customerName:ar.customerName||(data.customers||[]).find(c=>c.id===ar.customer)?.name||'—',projectName:ar.projectName||(data.projects||[]).find(p=>p.id===ar.project)?.name||'—'};
+      const context={receivableId:ar.id,billingId:ar.billingId||'',sourceNo:ar.sourceNo||'',customerName:customerDisplayName(ar,ar.customerName||'—',data),projectName:ar.projectName||(data.projects||[]).find(p=>p.id===ar.project)?.name||'—'};
       if(ar.receivableCheques!==undefined&&!Array.isArray(ar.receivableCheques))return [{...context,id:'invalid-'+ar.id,status:'invalid',reminderState:'invalid',amount:0,number:'資料待核對'}];
       return (ar.receivableCheques||[]).map(row=>{
         let reminderState=row?.status||'invalid',days=null;
@@ -6316,9 +6381,12 @@
       const ctx=billingDocumentContext(id),info=billingDocumentState(id),{billing,ar,invoice}=ctx;
       if(info.issues.length)throw new Error((billing.number||id)+'：'+info.issues.join('；'));
       if(!billing.customer||!billing.project||!ar?.id)throw new Error('原單缺少客戶、案場或應收識別；不能依名稱猜測');
+      const owner=confirmedBillingCustomerId(billing);
+      if(!owner||owner!==String(billing.customer)||
+          ((ar.customer||ar.customerId)&&directBillingCustomerId(ar)!==owner))throw new Error('請款與應收的客戶識別無法核對，請先確認原單');
       for(const key of ['customer','project'])if(ar[key]&&String(ar[key])!==String(billing[key]))throw new Error('原單與應收歸屬不同');
       const projects=state.projects.filter(p=>String(p.id)===String(billing.project)),customers=state.customers.filter(c=>String(c.id)===String(billing.customer));
-      if(projects.length!==1||customers.length!==1||String(projects[0].customer||projects[0].customerId||'')!==String(billing.customer))throw new Error('原單客戶／案場主檔無法唯一核對');
+      if(projects.length!==1||customers.length!==1||directBillingCustomerId(projects[0])!==owner)throw new Error('原單客戶／案場主檔無法唯一核對');
       const anchors=historicalBillingAnchors(ctx.amounts),received=externalBillingMoney(ar.received??0,'原單已沖銷'),retentionReceived=externalBillingMoney(ar.retentionReceived??billing.retentionReceived??0,'已收保留款');
       if(received>anchors.receivable||retentionReceived>anchors.retention)throw new Error('已沖銷／保留款收回超過原帳款，請先核對');
       const pending=pendingChequeAmount(ar);
@@ -6473,6 +6541,18 @@
     state.meta.externalBillingDocuments=records.map(d=>d.id===id?next:d);
     persist('解除對外請款分組 '+doc.displayProjectName,{externalBillingDocumentId:id,documentOnly:true});return next;
   }
+  function externalBillingSourceTermsEqual(current,saved) {
+    if(!Array.isArray(current)||!Array.isArray(saved)||current.length!==saved.length)return false;
+    return current.every((document,index)=>{
+      const previous=saved[index];if(!document||!previous)return false;
+      // A verified, unchanged customer ID may have a new display name. Compare
+      // every other source field exactly and leave both snapshots untouched.
+      const sameCustomer=typeof document.customerId==='string'&&document.customerId.trim()&&document.customerId===previous.customerId&&
+        typeof document.customerName==='string'&&typeof previous.customerName==='string';
+      const comparison=sameCustomer?{...document,customerName:previous.customerName}:document;
+      return storeStateFingerprint(comparison)===storeStateFingerprint(previous);
+    });
+  }
   function externalBillingDocumentIndex() {
     let records;try{records=externalBillingRecords()}catch(error){return {documents:[],issues:[error.message]}}
     const documents=records.map(doc=>{
@@ -6481,6 +6561,10 @@
         sources=externalBillingSources(doc.sourceIds);totals=externalBillingTotals(sources);
         if(records.some(d=>d!==doc&&d.status==='active'&&doc.status==='active'&&d.sourceIds.some(id=>doc.sourceIds.includes(id))))throw new Error('原單重複出現在多組有效文件，不隱藏原單');
         if(!Array.isArray(doc.sourceSnapshots)||!Array.isArray(doc.settlementSnapshots)||doc.sourceSnapshots.length!==doc.sourceIds.length||doc.settlementSnapshots.length!==doc.sourceIds.length)throw new Error('保存文件的來源快照格式待核對');
+        const owner=directBillingCustomerId(doc);
+        if(!owner||owner!==doc.customerId||sources.some(s=>s.document.customerId!==owner)||
+            doc.sourceSnapshots.some(s=>s?.customerId!==owner||directBillingCustomerId(s)!==owner))
+          throw new Error('合併文件、原單與保存快照的客戶識別不同，請先核對');
         const savedSources=doc.sourceSnapshots.map((document,i)=>{
           if(document.billingId!==doc.sourceIds[i]||doc.settlementSnapshots[i]?.billingId!==document.billingId)throw new Error('保存文件的原單對照不一致');
           return {document,settlement:doc.settlementSnapshots[i]};
@@ -6495,7 +6579,7 @@
           if(doc.status==='active')externalBillingSections(doc.sections,savedSources,true);
         }
       }catch(error){issues.push(error.message)}
-      const termsChanged=issues.length>0||storeStateFingerprint(sources.map(s=>s.document))!==storeStateFingerprint(doc.sourceSnapshots);
+      const termsChanged=issues.length>0||!externalBillingSourceTermsEqual(sources.map(s=>s.document),doc.sourceSnapshots);
       const settlementChanged=issues.length>0||storeStateFingerprint(sources.map(s=>s.settlement))!==storeStateFingerprint(doc.settlementSnapshots);
       return {document:storeStateClone(doc),documentSnapshot:storeStateFingerprint(doc),sources,totals,effectiveTotals:issues.length?null:externalBillingEffectiveTotals(sources),issues,termsChanged,settlementChanged,canGroup:doc.status==='active'&&issues.length===0};
     });
@@ -9106,7 +9190,7 @@
       const matches=receivables.filter(row=>String(row?.id||'')===arId),ar=matches.length===1?matches[0]:null,plans=ledger.filter(row=>row.receivableId===arId),plan=plans.at(-1)||null;
       const linkedBills=billings.filter(bill=>matches.some(item=>item.billingId&&String(item.billingId)===String(bill.id||'')||item.sourceNo&&String(item.sourceNo)===String(bill.number||'')));
       if(!id&&!plan&&!matches.some(retentionClaimRelevant)&&!linkedBills.some(retentionClaimRelevant)&&!receipts.some(receipt=>String(receipt.receivableId||'')===arId||linkedBills.some(bill=>receipt.billingId&&String(receipt.billingId)===String(bill.id||''))))continue;
-      const row={receivableId:arId,billingId:String(ar?.billingId||plan?.billingId||''),sourceNo:String(ar?.sourceNo||''),customerName:String(ar?.customerName||''),projectName:String(ar?.projectName||''),
+      const row={receivableId:arId,billingId:String(ar?.billingId||plan?.billingId||''),sourceNo:String(ar?.sourceNo||''),customerName:customerDisplayName(ar,ar?.customerName||'',source),projectName:String(ar?.projectName||''),
         retentionAmount:null,retentionReceived:null,outstanding:null,claimDate:plan?.claimDate||'',conditionNote:plan?.conditionNote||'',conditionsConfirmed:plan?.conditionsConfirmed===true,
         reminderState:'invalid',issues:[],snapshot:'',hasPlan:Boolean(plan),planRevision:plan?.revision||0,legacyStatus:String(ar?.retentionStatus||''),valid:false,canSave:false};
       try{
@@ -9114,7 +9198,7 @@
         const relation=retentionClaimRelation(arId,source),{billing,project,customer}=relation,financial=retentionClaimFinancial(relation,source);
         if(plan&&['billingId','projectId','customerId'].some(key=>plan[key]!==String(key==='billingId'?billing.id:relation[key])))throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款規劃與現行應收來源歸屬不一致');
         if(plan&&plan.companyId!==commissionCorrectionOwner().companyId)throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款規劃公司與目前登入公司不一致');
-        Object.assign(row,{billingId:String(billing.id),sourceNo:String(ar.sourceNo||billing.number||''),customerName:String(ar.customerName||billing.customerName||customer.name||''),projectName:String(ar.projectName||billing.projectName||project.name||''),
+        Object.assign(row,{billingId:String(billing.id),sourceNo:String(ar.sourceNo||billing.number||''),customerName:customerDisplayName(ar,ar.customerName||billing.customerName||customer.name||'',source),projectName:String(ar.projectName||billing.projectName||project.name||''),
           retentionAmount:financial.retentionAmount,retentionReceived:financial.retentionReceived,outstanding:financial.outstanding,valid:true,snapshot:retentionClaimSnapshot(arId,source)});
         row.reminderState=financial.outstanding===0?'settled':!row.claimDate?'unplanned':row.claimDate<=asOf?(row.conditionsConfirmed?'claimable':'conditions_pending'):
           (collectionDate(row.claimDate,'保留款可請領日期').getTime()-collectionDate(asOf,'保留款提醒基準日').getTime())/86400000<=7?'upcoming':'scheduled';
@@ -9124,7 +9208,7 @@
     }
     if(!id)for(const [index,bill] of billings.entries()){
       if(!retentionClaimRelevant(bill)||receivables.some(ar=>bill.id&&String(ar.billingId||'')===String(bill.id)||bill.number&&String(ar.sourceNo||'')===String(bill.number)))continue;
-      result.push({receivableId:'orphan-billing:'+String(bill.id||'missing')+':'+index,billingId:String(bill.id||''),sourceNo:String(bill.number||''),customerName:String(bill.customerName||''),projectName:String(bill.projectName||''),
+      result.push({receivableId:'orphan-billing:'+String(bill.id||'missing')+':'+index,billingId:String(bill.id||''),sourceNo:String(bill.number||''),customerName:customerDisplayName(bill,bill.customerName||'',source),projectName:String(bill.projectName||''),
         retentionAmount:null,retentionReceived:null,outstanding:null,claimDate:'',conditionNote:'',conditionsConfirmed:false,reminderState:'invalid',issues:['原請款保留款找不到唯一應收帳款，請核對來源'],
         snapshot:'',hasPlan:false,planRevision:0,legacyStatus:String(bill.retentionStatus||''),valid:false,canSave:false,orphanBilling:true});
     }
@@ -9205,7 +9289,7 @@
     };
   }
   const rawStore={ commissionCorrectionPreview, commissionCorrectionReviews, createCommissionCorrectionReview, p33Oct07CommissionRepairPreview, p33Oct07CommissionRepair, externalBillingContext, externalBillingDocumentIndex, saveExternalBillingDocument, archiveExternalBillingDocument, historicalQuotationChoices, billingDocumentState, billingDocumentLines, saveHistoricalBillingDetails, dailyDraftSnapshot, dailyDraftReview, receivableChequeRows, receivableChequeCapacity, receivableChequeSnapshot, saveReceivableCheque, cancelReceivableCheque, clearReceivableCheque, dailyBillingLinkRepairPreview, repairDailyBillingLinks, saveSystemSettings, load, masterOptions, materialVendorOptions, CUSTOMER_DEDUCTION_CATEGORIES, receiptCashAmount, receiptDeductionAmount, receiptSettlementAmount, receiptDeductions, projectCustomerDeductions, projectCustomerDeductionCost, payrollHistoryLock, payrollPaymentTruth, financialIntegrityAudit, financialIntegrityPhase2Audit, dailyLogPayrollDeleteLock, commissionBillingLink, saveCommission, deleteCommission, saveDailyBatch, dailyUnbilledEditPreview, saveDailyUnbilledItems, deleteDailyBatch, dailyManualItems, unbilledWork, dailyWorkAmount, taxValues, grossFromUntaxed, projectCommissionBasisAmounts, calculateBilling, billingCollectionDefaults, planBillingCollection, nextBillingNumber, createBilling, billingEditable, billingDeletable, updateBilling, deleteBilling, receivableAccountingDeletePreview, deleteReceivableAccounting, billingReceiptState, addReceipt, updateReceipt, deleteReceipt, completeEmployeeCashHandover, cancelEmployeeCashHandover, addRetentionReceipt, updateRetentionReceipt, deleteRetentionReceipt, nextPayableNumber, savePayable, payableDeletePreview, deletePayable, materialPayableTestCleanupPreview, cleanupMaterialPayableTestData, mergedPayableRepairPreview, repairMergedPayableHistory, addPayablePayment, updatePayablePayment, deletePayablePayment, monthlyPayrollGroups, salaryPaymentSummary, salaryPaymentPlan, employeePerformanceSummary, commissionHouseAllocations, commissionReleasePool, projectCommissionSettlementPreview, commissionSettlementLock, dailyLogCommissionSettlementLock, payrollAdjustmentSnapshot, updatePayrollAdjustments, addSalaryPayment, updateSalaryPayment, deleteSalaryPayment, addProjectCommissionSettlement, deleteProjectCommissionSettlement, updateBillingInvoice, invoiceAmounts, invoiceRows, saveInvoice, saveCustomer, customerDeletePreview, deleteCustomer, companyProjectDefaults, saveProject, projectDeletePreview, deleteProject, projectMergePreview, mergeProject, saveEmployee, employeeUsage, deleteEmployee, saveVendor, saveMaterial, deleteMaterial, materialInventorySummary, setMaterialOpeningStock, addInventoryReceipt, inventoryReceiptPayablePreview, recordInventoryReceiptPayable, saveMaterialUsage, assignMaterialUsageEmployee, deleteMaterialUsage, saveProjectCost, deleteProjectCost, quotationTotals, nextQuotationNumber, quotationPriceFor, saveQuotationPrice, saveQuotationBundle, saveQuotationUnitPreset, quotationPublicNotePresets, saveQuotationPublicNotePreset, deleteQuotationPublicNotePreset, saveQuotation, setQuotationStatus, quotationUsage, deleteQuotation, cancelQuotationConfirmation, createQuotationRevision, saveQuotationTemplate, confirmedQuotationItems, projectPricingMode, contractSources, billedContractAmount, num };
-  Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows,inputInvoiceSourceIds});
+  Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows,inputInvoiceSourceIds,customerDisplayName,confirmedBillingCustomerId});
   Object.assign(rawStore,{commissionAgreementScopes,createCommissionAgreement,commissionFinalizationPreview,finalizeCommissionAgreements,cancelCommissionAgreement});
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});

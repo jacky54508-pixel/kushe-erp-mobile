@@ -184,7 +184,7 @@
           const horizon=new Date(now+'T12:00:00Z').getTime(),target=new Date(date+'T12:00:00Z').getTime();
           const days=Math.round((target-horizon)/86400000);
           if(days < -7 || days > 45)continue;
-          result.push({projectId:project.id,projectName:project.name,customerName:project.customerName||customers.get(project.customer)?.name||'',
+          result.push({projectId:project.id,projectName:project.name,customerName:(typeof window!=='undefined'?window.KuSheERPStore?.customerDisplayName?.(project,project.customerName||'',data):undefined)??(project.customerName||customers.get(project.customer)?.name||''),
             kind,date,days,cycle:cycle.index,reminderDays:cycle.reminderDays,needsHolidayConfirmation:true});
         }
       }
@@ -203,7 +203,7 @@
     ).flatMap(p=>{
       const c=customerMap.get(p.customer);
       try{return c&&normalize(c.paymentCalendar)?
-        [{projectName:p.name||'未命名案場',customerName:c.name||'未命名建商'}]:[];}
+        [{projectName:p.name||'未命名案場',customerName:(typeof window!=='undefined'?window.KuSheERPStore?.customerDisplayName?.(p,p.customerName||c.name||'未命名建商',data):undefined)??(c.name||'未命名建商')}]:[];}
       catch(_){return [];}
     }).sort((a,b)=>a.customerName.localeCompare(b.customerName,'zh-Hant')||
       a.projectName.localeCompare(b.projectName,'zh-Hant'));

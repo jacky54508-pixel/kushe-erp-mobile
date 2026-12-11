@@ -130,6 +130,18 @@
     return Object.fromEntries(keys.map(key => [key, source[key]]));
   }
 
+  function sameSourceIdentity(current, saved) {
+    const liveIdentity = sourceIdentity(current), savedIdentity = sourceIdentity(saved);
+    // A display-name update is allowed only for the same nonempty stable ID.
+    // Compare every other identity field and leave both saved sources untouched.
+    if (typeof liveIdentity.customerId === 'string' && liveIdentity.customerId.trim() &&
+        liveIdentity.customerId === savedIdentity.customerId &&
+        typeof liveIdentity.customerName === 'string' && typeof savedIdentity.customerName === 'string') {
+      liveIdentity.customerName = savedIdentity.customerName;
+    }
+    return canonical(liveIdentity) === canonical(savedIdentity);
+  }
+
   function add(target, input, keys) {
     keys.forEach(key => {
       target[key] += integer(input[key]);
@@ -155,7 +167,7 @@
     for (const billingId of doc.sourceIds) {
       const current = group.sources.filter(source => source.document?.billingId === billingId), saved = doc.sourceSnapshots.filter(source => source.billingId === billingId);
       if (current.length !== 1 || saved.length !== 1 ||
-          canonical(sourceIdentity(current[0].document)) !== canonical(sourceIdentity(saved[0]))) fail('原請款身分、施工明細或原金額已變動，不能沿用此合併文件出具目前請款單。');
+          !sameSourceIdentity(current[0].document, saved[0])) fail('原請款身分、施工明細或原金額已變動，不能沿用此合併文件出具目前請款單。');
       const result = financial(store, state, String(billingId));
       if (!sameAmounts(amounts(saved[0].anchors), amounts(result.original))) fail('合併文件與原請款金額不一致，已停止匯出。');
       add(original, result.original, KEYS); add(adjustment, result.adjustment, KEYS); add(effective, result.effective, KEYS);

@@ -1,7 +1,7 @@
 (function(){
   'use strict';
-  const QUOTATION_EXPORT_VERSION='p41-k32-seals-collection-20261129-1';
-  const BILLING_EXPORT_VERSION='p41-k32-seals-collection-20261129-1';
+  const QUOTATION_EXPORT_VERSION='k63-customer-name-20261211';
+  const BILLING_EXPORT_VERSION='k63-customer-name-20261211';
   const num=value=>Number(value)||0;
   const text=value=>String(value??'').trim();
   const safeFile=value=>text(value).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'');
@@ -45,8 +45,9 @@
     }
     const documentInfo=type==='billing'?window.KuSheERPStore.billingDocumentState?.(record.id):null;if(documentInfo?.protected&&documentInfo.issues.length)throw new Error('歷史請款金額或來源待核對，暫停匯出');const lines=publicLines(record,type,Array.isArray(data.quotationPrices)?data.quotationPrices:[]),sales=documentInfo?.protected?documentInfo.amounts.untaxed:num(record.amount)||lines.reduce((sum,line)=>sum+line.amount,0),tax=documentInfo?.protected?documentInfo.amounts.tax:num(record.tax),total=documentInfo?.protected?documentInfo.amounts.grossTotal:num(record.grossTotal)||num(record.total)||sales+tax;
     const legacyNote=text(record.note),publicNote=text(record.publicNote||(type==='quotation'||!/每日業績|施工紀錄.*彙總|確認後儲存|內部|ERP/i.test(legacyNote)?legacyNote:''));
-    const pricing=text(record.pricingMode);
-    const view={schema:'kushe-external-document-v1',documentType:type==='quotation'?'quotation':'billing',title:type==='quotation'?'報價單':'請款單',number:text(record.number||record.externalNo),customer:text(record.customerName||record.customerLabel),project:text(record.projectName||record.projectLabel),date:text(record.date),taxMode:text(documentInfo?.supplement?.taxMode||record.taxMode),pricingMode:pricing,invoiceStatus:text(record.invoiceStatus),lines,salesAmount:sales,taxAmount:tax,totalAmount:total,retentionAmount:type==='billing'?(documentInfo?.protected?documentInfo.amounts.retention:num(record.retentionAmount??record.retention)):0,receivableAmount:type==='billing'?(documentInfo?.protected?documentInfo.amounts.receivable:num(record.total)):total,publicNote,company:companyView(data.settings)};
+    const pricing=text(record.pricingMode),savedCustomerName=text(record.customerName||record.customerLabel);
+    const customer=options.edition==='original'?savedCustomerName:text(window.KuSheERPStore.customerDisplayName?.(record,savedCustomerName,data)??savedCustomerName);
+    const view={schema:'kushe-external-document-v1',documentType:type==='quotation'?'quotation':'billing',title:type==='quotation'?'報價單':'請款單',number:text(record.number||record.externalNo),customer,project:text(record.projectName||record.projectLabel),date:text(record.date),taxMode:text(documentInfo?.supplement?.taxMode||record.taxMode),pricingMode:pricing,invoiceStatus:text(record.invoiceStatus),lines,salesAmount:sales,taxAmount:tax,totalAmount:total,retentionAmount:type==='billing'?(documentInfo?.protected?documentInfo.amounts.retention:num(record.retentionAmount??record.retention)):0,receivableAmount:type==='billing'?(documentInfo?.protected?documentInfo.amounts.receivable:num(record.total)):total,publicNote,company:companyView(data.settings)};
     if(billingAdjustment){
       if(typeof adjustmentPrint.validate!=='function'||typeof adjustmentPrint.amountsFromView!=='function')throw new Error('折讓列印核對元件不完整，請重新整理後再匯出');
       view.billingAdjustment=adjustmentPrint.validate(billingAdjustment,adjustmentPrint.amountsFromView(view));

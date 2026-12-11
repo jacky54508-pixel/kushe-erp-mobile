@@ -819,7 +819,7 @@
     const modules=Object.entries(labels).filter(([key])=>key!=='dashboard'&&key!=='billing-draft').map(([module,label])=>({module,label,sub:'功能模組'}));
     const projects=(data.projects||[]).map((row)=>({module:'projects',label:row.name||'—',sub:'案場',targetId:row.id}));
     const customers=(data.customers||[]).map((row)=>({module:'customers',label:row.name||'—',sub:'客戶',targetId:row.id}));
-    const docs=[],documentItem=(module,type,row,label)=>({module,label,targetId:String(row.id),sub:[type,row.date,row.customerName,row.projectName,row.invoiceNo].filter(Boolean).join(' · ')});
+    const docs=[],documentItem=(module,type,row,label)=>({module,label,targetId:String(row.id),sub:[type,row.date,window.KuSheERPStore?.customerDisplayName?.(row,row.customerName||'',data)??row.customerName,row.projectName,row.invoiceNo].filter(Boolean).join(' · ')});
     (data.billings||[]).forEach((row)=>{if(row.id!=null&&String(row.id)!=='')docs.push(documentItem('billings','請款單',row,row.number||row.sourceNo||'—'))});
     (data.receivables||[]).forEach((row)=>{if(row.id!=null&&String(row.id)!==''&&(row.invoiceNo||row.sourceNo))docs.push(documentItem('receivables','應收帳款',row,row.sourceNo||row.invoiceNo))});
     return [...modules,...projects,...customers,...docs].filter((row)=>row.label&&row.label!=='—'&&window.KusheAuthGate?.canView?.(row.module));

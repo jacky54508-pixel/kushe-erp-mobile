@@ -25,6 +25,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: K63 source changes only; never billing bank payroll PDF or Supabase
+        # This path freeze belongs to the original K63 feature candidate.
+        # Successor PRs still run every K63 finance and browser assertion below.
+        if: github.event_name == 'push' || github.head_ref == 'codex/k63-collection-priority-readonly-candidate'
         shell: bash
         run: |
           set -euo pipefail

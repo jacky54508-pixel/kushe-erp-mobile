@@ -5,6 +5,7 @@
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money=v=>Number.isFinite(v)?'$'+v.toLocaleString('zh-TW',{maximumFractionDigits:0}):'待核對';
   const copy=v=>JSON.parse(JSON.stringify(v));
+  const customerName=record=>store.customerDisplayName?.(record,record?.customerName||record?.customerLabel||'')??String(record?.customerName||record?.customerLabel||'');
   const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const expand=new Set(),rawModes=new Set();
   let indexState=null,indexCache=null;
@@ -49,7 +50,7 @@
       const f={...filters,view:'all',receipt:'',status:''};
       if(f.project){if(!g.sources.some(s=>s.document.projectId===f.project))return;f.project=''}
       const term=String(f.query||'').toLocaleLowerCase('zh-Hant');
-      if(term&&g.document.displayProjectName.toLocaleLowerCase('zh-Hant').includes(term))f.query='';
+      if(term&&[g.document.displayProjectName,customerName(g.document)].some(value=>String(value||'').toLocaleLowerCase('zh-Hant').includes(term)))f.query='';
       if(members.some(r=>match(r,f)))result.push(...members);
     });
     return result;
@@ -104,7 +105,7 @@
   function groupSummary(g,kind){
     const d=g.document,t=groupTotals(g),isReceivable=kind==='receivable';
     // P31-5: one primary amount per view, using the existing validated read model.
-    return '<div class="bg-summary bg-summary-single"><div class="bg-identity"><div class="bg-titleline"><h3>'+esc(d.displayProjectName)+'</h3><span class="bg-kind">合併請款</span></div><p class="bg-caption">'+esc(d.customerName)+'</p></div>'+
+    return '<div class="bg-summary bg-summary-single"><div class="bg-identity"><div class="bg-titleline"><h3>'+esc(d.displayProjectName)+'</h3><span class="bg-kind">合併請款</span></div><p class="bg-caption">'+esc(customerName(d))+'</p></div>'+
       '<div class="bg-money-grid"><div class="bg-metric bg-amount"><small>'+(isReceivable?'本期未沖銷':'請款合計')+'</small><strong>'+money(isReceivable?t.outstanding:t.grossTotal)+'</strong><span class="bg-state">'+statusText(g)+'</span></div></div>'+
       '<div class="bg-actions"><button type="button" class="commission-primary" data-bg-edit>編輯明細</button>'+groupPrintActions(g,'commission-secondary')+(isReceivable?'':'<button type="button" class="commission-secondary" data-bg-discount>議價／折讓</button>')+'<button type="button" class="bg-original-toggle" data-bg-expand aria-expanded="false">原單 '+d.sourceIds.length+' 張</button></div></div>'+
       '<div class="bg-mobile-audit">'+documentAuditMarkup(d)+'</div>'+
@@ -124,11 +125,11 @@
     const extras=(t.retentionOutstanding?'<small class="bg-inline-attention">保留款待收 '+money(t.retentionOutstanding)+'</small>':'')+(t.pendingCheque?'<small class="bg-inline-attention">待兌現預留 '+money(t.pendingCheque)+'</small>':'');
     const warning=groupPrintNotice(g,true);
     const values=billing?{
-      '選取':toggle,'請款單號':identity,'日期':documentAuditMarkup(d),'客戶':esc(d.customerName),'案場':'<b class="bg-inline-project">'+esc(d.displayProjectName)+'</b>'+extras+warning,
+      '選取':toggle,'請款單號':identity,'日期':documentAuditMarkup(d),'客戶':esc(customerName(d)),'案場':'<b class="bg-inline-project">'+esc(d.displayProjectName)+'</b>'+extras+warning,
       '請款金額':'<b class="bg-inline-primary">'+money(t.grossTotal)+'</b>','保留款':money(t.retention),'應收金額':money(t.receivable),'已沖銷':money(t.received),'未沖銷':money(t.outstanding),'發票':invoiceOverview(g),'狀態':'<span class="bg-inline-state">'+statusText(g)+'</span>','操作':actions
     }:{
       '請款資訊':'<div class="bg-document-reference">'+toggle+'<div>'+identity+'</div></div>'+documentAuditMarkup(d),
-      '客戶／案場':esc(d.customerName)+'<b class="bg-inline-project">'+esc(d.displayProjectName)+'</b>'+extras+warning,
+      '客戶／案場':esc(customerName(d))+'<b class="bg-inline-project">'+esc(d.displayProjectName)+'</b>'+extras+warning,
       '本期應收':money(t.receivable),'應收沖銷':'<small class="bg-inline-amount-label">本期未沖銷</small><b class="bg-inline-primary">'+money(t.outstanding)+'</b>',
       '收款進度':'<small class="bg-inline-amount-label">本期未沖銷</small><b class="bg-inline-primary">'+money(t.outstanding)+'</b>',
       '保留款':money(t.retention),'狀態':'<span class="bg-inline-state">'+statusText(g)+'</span>','操作':actions
@@ -423,6 +424,7 @@
       // P31-4: current documents reuse the selected original's public template only.
       // This read-only projection never changes the original bill or the saved group.
       if(!historical){
+        payload.displayCustomerName=customerName(d);
         const primary=store.getState().billings.find(row=>String(row.id)===d.targetBillingId);
         if(!primary||!window.KusheBillingPrint?.buildExternalView)throw new Error('原請款列印模組未完整載入，請保留輸入後重新整理；未修改帳款');
         const view=window.KusheBillingPrint.buildExternalView(primary);
@@ -446,7 +448,7 @@
         transport.postMessage({type:'KUSHE_PRINT_DATA',ticket,serialized});
         window.setTimeout(closeTransport,1000);
       };
-      const url=new URL('external-billing-print.html?v=p41-k32-seals-collection-20261129-1',location.href);
+      const url=new URL('external-billing-print.html?v=k63-customer-name-20261211',location.href);
       url.searchParams.set('ksprint',ticket);
       const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener';
       document.body.append(a);a.click();a.remove();

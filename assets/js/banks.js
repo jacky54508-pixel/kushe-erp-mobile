@@ -87,7 +87,7 @@
   }
 
   function counterpartyLabel(row) {
-    const party = row.customerName || row.vendorName || row.employeeName || '';
+    const party = customerCounterparty(row, row.customerName || row.vendorName || row.employeeName || '');
     const project = row.projectName || '';
     if (party && project && party !== project) return `<strong>${esc(party)}</strong><small>${esc(project)}</small>`;
     if (party || project) return `<strong>${esc(party || project)}</strong>`;
@@ -104,6 +104,45 @@
 
   function cleanId(value) {
     return String(value || '').trim();
+  }
+
+  function customerCounterparty(transaction, fallback = '', state = store.getState(), sourceRow = null, kind = '') {
+    if (typeof store.customerDisplayName !== 'function') return fallback;
+    const row = transaction || {}, sourceType = cleanId(row.sourceType);
+    if (['payable', 'salary'].includes(kind) || ['payable', 'payable-payment', 'payable_payment', 'payroll', 'salary_payment'].includes(sourceType)
+      || transactionDirection(row) === 'out' || [row.vendor, row.vendorId, row.employee, row.employeeId, row.payableId, row.payrollId].some(cleanId)) return fallback;
+
+    // Display names follow only unique, consistent receipt identities; accounting links stay untouched.
+    let invalid = false;
+    const one = (key, values) => {
+      const ids = [...new Set(values.map(cleanId).filter(Boolean))];
+      if (ids.length > 1) { invalid = true; return null; }
+      if (!ids.length) return null;
+      const matches = collection(state, key).filter(item => cleanId(item.id) === ids[0]);
+      if (matches.length !== 1) { invalid = true; return null; }
+      return matches[0];
+    };
+    const receiptIds = [row.receiptId, ['receipt', 'receivable_receipt'].includes(sourceType) ? row.sourceId : '', kind === 'receipt' ? sourceRow?.id : ''];
+    const retentionIds = [row.retentionReceiptId, sourceType === 'retention_receipt' ? row.sourceId : '', kind === 'retention' ? sourceRow?.id : ''];
+    if (receiptIds.some(cleanId) && retentionIds.some(cleanId)) return fallback;
+    const receipt = one('receipts', receiptIds) || one('retentionReceipts', retentionIds);
+    if (receipt && row.id && receipt.bankTransactionId && cleanId(receipt.bankTransactionId) !== cleanId(row.id)) invalid = true;
+    const records = [row, sourceRow, receipt].filter(Boolean);
+    let receivable = one('receivables', [...records.map(item => item.receivableId), sourceType === 'receivable' ? row.sourceId : '']);
+    if (receivable) records.push(receivable);
+    const billing = one('billings', records.map(item => item.billingId));
+    if (billing) {
+      records.push(billing);
+      if (billing.receivableId) {
+        const linked = one('receivables', [receivable?.id, billing.receivableId]);
+        if (linked && !receivable) { receivable = linked; records.push(linked); }
+      }
+      if (receivable?.billingId && cleanId(receivable.billingId) !== cleanId(billing.id)) invalid = true;
+    }
+    const customerIds = [...new Set(records.flatMap(item => [item.customer, item.customerId]).map(cleanId).filter(Boolean))];
+    if (invalid || customerIds.length > 1) return fallback;
+    if (customerIds.length === 1) return store.customerDisplayName(customerIds[0], fallback, state);
+    return receivable ? store.customerDisplayName(receivable, fallback, state) : fallback;
   }
 
   function transactionAmount(row) {
@@ -169,7 +208,9 @@
     if (['receipt', 'retention'].includes(kind)) {
       source = collection(state, 'receivables').find((item) => cleanId(item.id) === cleanId(row.receivableId));
       const customer = collection(state, 'customers').find((item) => cleanId(item.id) === cleanId(source?.customer));
-      party ||= source?.customerName || customer?.name || '';
+      party = typeof store.customerDisplayName === 'function'
+        ? customerCounterparty(transaction, party || source?.customerName || '', state, row, kind)
+        : party || source?.customerName || customer?.name || '';
       project ||= source?.projectName || '';
       sourceNo ||= source?.sourceNo || '';
     } else if (kind === 'payable') {
@@ -1091,7 +1132,7 @@
     const data=store.getState(),month=selectedMonth,view=bankMonthView(data,month);
     if(['opening','closing'].includes(action))return {title:month+' 各銀行餘額明細',scope:'沿用月初＋本月收入－本月支出；不是修改銀行餘額。',columns:['銀行','月初餘額','本月收入','本月支出','期末餘額'],rows:data.banks.map(bank=>{const v=bankMonthView({...data,banks:[bank]},month);return {id:bank.id,cells:[bankName(bank),money(v.monthOpening),money(v.monthIncome),money(v.monthExpense),money(v.monthClosing)]}})};
     if(!['income','expense'].includes(action))return null;
-    return {title:month+' '+(action==='income'?'銀行收入':'銀行支出')+'流水',scope:'與銀行摘要同一月份及正式銀行帳戶；只查看，不新增入帳。',columns:['日期','銀行','來源','對象','案場','說明','金額'],rows:view.rows.filter(r=>r.direction===(action==='income'?'in':'out')).map(({row,bank})=>({id:row.id,cells:[row.date,bankName(bank),sourceLabel(row),row.customerName||row.vendorName||row.employeeName,row.projectName,descriptionLabel(row),money(row.amount)]}))};
+    return {title:month+' '+(action==='income'?'銀行收入':'銀行支出')+'流水',scope:'與銀行摘要同一月份及正式銀行帳戶；只查看，不新增入帳。',columns:['日期','銀行','來源','對象','案場','說明','金額'],rows:view.rows.filter(r=>r.direction===(action==='income'?'in':'out')).map(({row,bank})=>({id:row.id,cells:[row.date,bankName(bank),sourceLabel(row),customerCounterparty(row,row.customerName||row.vendorName||row.employeeName||'',data),row.projectName,descriptionLabel(row),money(row.amount)]}))};
   }});
   window.KusheKpi.register('reconciliation',{anchor:'.bank-reconciliation-summary,.bank-reconciliation-breakdown',active:()=>active,read(action){
     const v=bankReconciliationView(store.getState()),tests={issues:r=>r.statusGroup==='abnormal',history:r=>r.status==='history-pending','normal-group':r=>r.status==='normal'||r.status==='history-normal'};

@@ -128,7 +128,7 @@
     modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-label','議價折讓唯讀試算');
     const top=el('div',modal,null,'p40-12-top'),titles=el('div',top);
     el('h2',titles,'議價折讓｜唯讀試算');
-    el('p',titles,snap.number+'　'+snap.customerName+'／'+snap.projectName);
+    el('p',titles,snap.number+'　'+(store.customerDisplayName?.({billingId:snap.billingId},snap.customerName)??snap.customerName)+'／'+snap.projectName);
     const close=el('button',top,'關閉','commission-secondary');close.type='button';
     el('p',modal,'只核對建商核定含稅總額（未扣保留款）；不改原請款、戶別、施工明細、發票、抽成、薪資或銀行。');
     const label=el('label',modal,'建商核定含稅／總請款金額（NT$）');

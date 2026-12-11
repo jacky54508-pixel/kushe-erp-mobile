@@ -16,8 +16,8 @@
         // Never group by display names or house names. Missing identities stay separate.
         const key=text(row.projectId)?JSON.stringify(['project',text(row.projectId)]):JSON.stringify(['source',kind,text(row.allocationKey)||index]);
         const project=projects.get(text(row.projectId));
-        if(!byProject.has(key))byProject.set(key,{key,project:text(row.projectName)||text(project?.name)||'未指定案場',customer:text(row.customerName)||text(customers.get(text(row.customerId)||text(project?.customer))),available:[],locked:[]});
-        const group=byProject.get(key);if(!group.customer&&row.customerName)group.customer=text(row.customerName);
+        if(!byProject.has(key))byProject.set(key,{key,project:text(row.projectName)||text(project?.name)||'未指定案場',customer:window.KuSheERPStore?.customerDisplayName?.(row,text(row.customerName),data)??(text(row.customerName)||text(customers.get(text(row.customerId)||text(project?.customer)))),available:[],locked:[]});
+        const group=byProject.get(key);if(!group.customer&&row.customerName)group.customer=window.KuSheERPStore?.customerDisplayName?.(row,text(row.customerName),data)??text(row.customerName);
         if(group.project==='未指定案場'&&row.projectName)group.project=text(row.projectName);
         group[kind].push(row);
       });
