@@ -8,17 +8,13 @@
   const invoiceLabel=(value)=>value==='no_invoice'?'免開發票':value==='invoiced'?'已開發票':value==='invoice_pending'?'待開發票':text(value);
 
   function customerIdentity(row){
-    const customerId=text(row?.customer);
-    if(customerId)return `id:${customerId}`;
-    const legacyName=normalizeName(row?.customerName||row?.customerLabel);
-    return legacyName?`name:${legacyName}`:'';
+    const id=window.KuSheERPStore?.confirmedBillingCustomerId?.(row);
+    return id?`id:${id}`:'';
   }
 
   function sameCustomer(left,right){
-    const leftId=text(left?.customer),rightId=text(right?.customer);
-    if(leftId&&rightId)return leftId===rightId;
-    const leftName=normalizeName(left?.customerName||left?.customerLabel),rightName=normalizeName(right?.customerName||right?.customerLabel);
-    return Boolean(leftName)&&leftName===rightName;
+    const identity=customerIdentity(left);
+    return Boolean(identity)&&identity===customerIdentity(right);
   }
 
   function commonLabel(values){
@@ -36,7 +32,8 @@
       if(ids.some(id=>!id)||new Set(ids).size!==ids.length||!Array.isArray(state.billings))throw new Error('請款來源識別重複或缺漏，請重新選取並核對。');
       rows=ids.map(id=>{const matches=state.billings.filter(row=>text(row.id)===id);if(matches.length!==1)throw new Error('來源請款已變動或不唯一，請重新選取並核對。');return matches[0]});
     }
-    if(!customerIdentity(rows[0])||rows.some((row)=>!sameCustomer(rows[0],row)))throw new Error('合併請款只能選擇同一客戶／設計公司的請款單');
+    const customerId=window.KuSheERPStore?.confirmedBillingCustomerId?.(rows[0]);
+    if(!customerId||rows.some(row=>customerIdentity(row)!==`id:${customerId}`))throw new Error('合併請款只能選擇可確認屬於同一客戶的請款單');
     const externalViews=rows.map((row)=>window.KusheBillingPrint.buildExternalView(row,options));
     const adjustmentPrint=window.KusheBillingAdjustmentPrint;
     if(!adjustmentPrint&&externalViews.some(view=>view.billingAdjustment))throw new Error('折讓列印核對元件尚未載入，請重新整理後再匯出。');
@@ -73,7 +70,7 @@
       title:'請款單',
       subtitle:'多案場合併請款明細',
       customer,
-      customerId:text(rows[0]?.customer),
+      customerId,
       dateStart:dates[0]||'',
       dateEnd:dates.at(-1)||'',
       taxMode:commonLabel(billings.map((row)=>row.taxMode)),
@@ -90,7 +87,7 @@
 
   function openView(view,autoPrint){
     const payload=encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(view)))));
-    const url=new URL(`billing-bundle-print.html?v=p41-k32-seals-collection-20261129-1&print=${autoPrint?'1':'0'}`,location.href);
+    const url=new URL(`billing-bundle-print.html?v=k63-customer-name-20261211&print=${autoPrint?'1':'0'}`,location.href);
     url.hash=payload;
     location.assign(url.href);
   }

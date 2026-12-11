@@ -105,6 +105,94 @@ async function invoiceNameFallbackGuards() {
   }
 }
 
+async function issuedUnpaidBill() {
+  const data = seed(), id = fixtures.ids[2], invoiceNo = 'SYNTHETIC-ISSUED-03';
+  const bill = data.billings.find(row => row.id === id);
+  const ar = data.receivables.find(row => row.billingId === id);
+  const amounts = {preTaxAmount:201500,tax:10075,taxAmount:10075,grossTotal:211575,taxIncludedAmount:211575,
+    retention:0,retentionAmount:0,retentionEnabled:false,remainingRetention:0,retentionStatus:'no_retention',
+    invoiceNo,invoiceStatus:'invoiced'};
+  Object.assign(bill, amounts, {amount:201500,total:211575,hasInvoice:true,invoiceDate:bill.date});
+  Object.assign(bill.lines[0], {price:201500,subtotal:201500,amount:201500});
+  Object.assign(ar, amounts, {amount:211575,untaxedAmount:201500});
+  const invoiceId = id + '-INVOICE';
+  data.invoices.push({id:invoiceId,invoiceId,invoiceType:'output',type:'銷項',sourceType:'billing',
+    sourceId:id,billingId:id,sourceNo:bill.number,customer:CUSTOMER,customerId:CUSTOMER,party:OLD,
+    project:bill.project,projectId:bill.project,taxMode:bill.taxMode,status:'issued',
+    invoiceNumber:invoiceNo,number:invoiceNo,invoiceDate:bill.date,date:bill.date,
+    netAmount:201500,amount:201500,taxAmount:10075,tax:10075,grossAmount:211575,total:211575});
+  const c = await boot(data); c.printers();
+  const before = c.state();
+  await rename(c);
+  const after = c.state(), writes = c.commits.length;
+  const current = after.billings.find(row => row.id === id), due = after.receivables.find(row => row.billingId === id);
+  const invoice = c.call('invoiceRows').find(row => row.id === invoiceId);
+  const financial = c.call('billingFinancialState', id);
+  const printed = c.env.KusheBillingPrint.buildExternalView(current);
+  equal([c.call('customerDisplayName', current),c.call('customerDisplayName', due),invoice.party,printed.customer],
+    [NEW,NEW,NEW,NEW], 'issued unpaid bill, receivable, invoice list and current print use the new master name');
+  equal([current.invoiceNo,current.invoiceStatus,due.invoiceNo,invoice.invoiceNumber,invoice.status,invoice.grossAmount],
+    [invoiceNo,'invoiced',invoiceNo,invoiceNo,'issued',211575], 'issued invoice number, stage and gross remain intact');
+  equal([financial.valid,financial.effective.grossTotal,financial.effective.retention,financial.effective.receivable,
+    financial.settlement.received,financial.settlement.outstanding,financial.settlement.status],
+    [true,211575,0,211575,0,211575,'未收'], 'issued unpaid financial amounts and zero retention remain intact');
+  equal([printed.totalAmount,printed.retentionAmount,printed.receivableAmount,printed.invoiceStatus],
+    [211575,0,211575,'invoiced'], 'issued current print preserves gross, retention, outstanding and invoice stage');
+  for (const key of ['billings','receivables','invoices']) equal(after[key], before[key], 'issued rename preserves saved ' + key);
+  equal(c.state(), after, 'issued projection preserves entire Store state');
+  equal(c.commits.length, writes, 'issued projection has no commits');
+  equal(c.prohibited, [], 'issued projection has no external access');
+}
+
+async function bundleCustomerGuards() {
+  const other = 'SYN-BUNDLE-OTHER';
+  const cases = [
+    ['different customerId values with identical saved names', {customerId:CUSTOMER}, {customerId:other}],
+    ['both bills lack direct customer IDs', {}, {}],
+    ['only one bill has a direct customer ID', {customer:CUSTOMER}, {}],
+    ['conflicting customer aliases', {customer:CUSTOMER,customerId:other}, {customer:CUSTOMER}],
+    ['duplicate master ID', {customer:CUSTOMER}, {customer:CUSTOMER}, data => {
+      data.customers.push({...data.customers.find(row => row.id === CUSTOMER),name:'虛構重複主檔'});
+    }],
+    ['missing master ID', {customer:'SYN-MISSING'}, {customer:'SYN-MISSING'}],
+    ['matching aliases despite different saved names', {customerId:CUSTOMER},
+      {customer:CUSTOMER,customerName:'虛構更早名稱'}, null, true],
+  ];
+  for (const [label,first,second,mutate,allowed] of cases) {
+    const data = seed();
+    data.customers.find(row => row.id === CUSTOMER).name = NEW;
+    data.customers.push({id:other,name:'虛構另一家公司'});
+    [first,second].forEach((fields,index) => {
+      const row = data.billings.find(item => item.id === fixtures.ids[index]);
+      delete row.customer; delete row.customerId;
+      Object.assign(row, fields);
+      if (fields.customerId === other && !fields.customer) {
+        data.projects.find(item => item.id === row.project).customer = other;
+        data.receivables.find(item => item.billingId === row.id).customer = other;
+        Object.assign(data.invoices.find(item => item.billingId === row.id), {customer:other,customerId:other});
+      }
+    });
+    if (mutate) mutate(data);
+    const c = await boot(data); c.printers();
+    const before = c.state(), printer = c.env.KusheBillingBundlePrint;
+    const rows = fixtures.ids.slice(0,2).map(id => before.billings.find(row => row.id === id));
+    for (const pair of [rows, [...rows].reverse()]) {
+      equal(printer.sameCustomer(...pair), Boolean(allowed), label + ' selection in order ' + pair[0].id);
+      if (allowed) {
+        const view = printer.buildCombinedView(pair);
+        equal([view.customer,view.customerId,view.billings.length,view.totals.totalAmount],
+          [NEW,CUSTOMER,2,189000], label + ' combined current name, ID and totals in order ' + pair[0].id);
+      } else {
+        assert.throws(() => printer.buildCombinedView(pair), /客戶/, label);
+        checks.push(label + ' prevents combined output in order ' + pair[0].id);
+      }
+    }
+    equal(c.state(), before, label + ' never rewrites originals');
+    equal(c.commits.length, 0, label + ' performs no commits');
+    equal(c.prohibited, [], label + ' performs no external access');
+  }
+}
+
 async function prints() {
   const c = await boot(); c.printers();
   const original = c.state(), bills = original.billings.filter(row => fixtures.ids.slice(0,2).includes(row.id));
@@ -161,6 +249,13 @@ async function savedGroups(withAllowance) {
   for (const key of ledgerCollections) equal(after[key], before[key], 'group rename preserves ' + key + ', allowance=' + withAllowance);
   equal(after.meta.externalBillingDocuments, before.meta.externalBillingDocuments, 'saved group source snapshots are never rewritten');
   const mutations = [
+    ['saved header customer differs from source', state => {
+      state.customers.push({id:'SYN-OTHER-HEADER',name:'虛構不同抬頭'});
+      state.meta.externalBillingDocuments[0].customerId = 'SYN-OTHER-HEADER';
+    }],
+    ['saved header aliases conflict', state => state.meta.externalBillingDocuments[0].customer = 'SYN-WRONG'],
+    ['source billing aliases conflict', state => state.billings.find(row => row.id === fixtures.ids[0]).customerId = 'SYN-WRONG'],
+    ['source receivable aliases conflict', state => state.receivables.find(row => row.billingId === fixtures.ids[0]).customerId = 'SYN-WRONG'],
     ['customer ID', state => state.billings.find(row => row.id === fixtures.ids[0]).customer = 'SYN-WRONG'],
     ['original work line', state => state.billings.find(row => row.id === fixtures.ids[0]).lines[0].item = 'SYN-ALTERED-WORK'],
     ['money alias', state => state.billings.find(row => row.id === fixtures.ids[0]).preTaxAmount++],
@@ -196,6 +291,8 @@ async function savedGroups(withAllowance) {
   await displayAndPreservation();
   await identityGuards();
   await invoiceNameFallbackGuards();
+  await issuedUnpaidBill();
+  await bundleCustomerGuards();
   await prints();
   await savedGroups(false);
   await savedGroups(true);

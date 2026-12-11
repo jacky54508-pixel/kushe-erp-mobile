@@ -37,6 +37,14 @@
     }
     if(count>300||!d.totals||keys.some(k=>!Number.isSafeInteger(sums[k])||sums[k]!==d.totals[k]))throw new Error('總額與原單加總不同');
     if(!Array.isArray(d.sourceIds)||d.sourceIds.length!==ids.size||new Set(d.sourceIds).size!==ids.size||d.sourceIds.some(id=>!ids.has(id))||!d.sourceSnapshots.some(s=>s.billingId===d.targetBillingId&&s.projectName===d.displayProjectName)||new Set(d.sourceSnapshots.map(s=>s.customerId)).size!==1)throw new Error('客戶／對外案場來源不一致');
+    // Older print payloads may only carry a saved name. A current name
+    // projection must always be bound to the same ID as every source.
+    if(!payload.historical&&(payload.displayCustomerName!==undefined||d.customerId!==undefined)){
+      const id=d.customerId;
+      if(typeof id!=='string'||!id.trim()||d.sourceSnapshots.some(s=>s.customerId!==id)||
+          [d,...d.sourceSnapshots].some(s=>s.customer!=null&&s.customer!==''&&String(s.customer)!==id))
+        throw new Error('合併文件的客戶與原單不符，已停止匯出');
+    }
     return d;
   }
   // P31-4: adapt validated document data to the existing single-billing renderer.

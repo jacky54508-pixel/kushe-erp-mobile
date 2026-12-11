@@ -47,6 +47,21 @@
   let storeLoadPromise = null;
   let lastStoreTransactionResult = null;
 
+  // A combined customer document requires a direct, unambiguous ID on each
+  // billing. A name or a project alone is never proof of common ownership.
+  function directBillingCustomerId(row) {
+    const values=[row?.customer,row?.customerId].filter(v=>v!==null&&v!==undefined&&v!=='');
+    if(!values.length||values.some(v=>typeof v!=='string'&&!Number.isSafeInteger(v)))return '';
+    const ids=new Set(values.map(v=>String(v).trim()));
+    return ids.size===1?[...ids][0]:'';
+  }
+  function confirmedBillingCustomerId(row) {
+    const id=directBillingCustomerId(row);
+    if(!id||!Array.isArray(state?.customers))return '';
+    const matches=state.customers.filter(c=>String(c?.id??'').trim()===id);
+    return matches.length===1&&typeof matches[0].name==='string'&&matches[0].name.trim()?id:'';
+  }
+
   // Current customer labels are a read projection. Never rewrite documentary
   // snapshots, transaction identities or fingerprints just to display a rename.
   function customerDisplayName(recordOrId, fallback = '', sourceState = state) {
@@ -6366,9 +6381,12 @@
       const ctx=billingDocumentContext(id),info=billingDocumentState(id),{billing,ar,invoice}=ctx;
       if(info.issues.length)throw new Error((billing.number||id)+'：'+info.issues.join('；'));
       if(!billing.customer||!billing.project||!ar?.id)throw new Error('原單缺少客戶、案場或應收識別；不能依名稱猜測');
+      const owner=confirmedBillingCustomerId(billing);
+      if(!owner||owner!==String(billing.customer)||
+          ((ar.customer||ar.customerId)&&directBillingCustomerId(ar)!==owner))throw new Error('請款與應收的客戶識別無法核對，請先確認原單');
       for(const key of ['customer','project'])if(ar[key]&&String(ar[key])!==String(billing[key]))throw new Error('原單與應收歸屬不同');
       const projects=state.projects.filter(p=>String(p.id)===String(billing.project)),customers=state.customers.filter(c=>String(c.id)===String(billing.customer));
-      if(projects.length!==1||customers.length!==1||String(projects[0].customer||projects[0].customerId||'')!==String(billing.customer))throw new Error('原單客戶／案場主檔無法唯一核對');
+      if(projects.length!==1||customers.length!==1||directBillingCustomerId(projects[0])!==owner)throw new Error('原單客戶／案場主檔無法唯一核對');
       const anchors=historicalBillingAnchors(ctx.amounts),received=externalBillingMoney(ar.received??0,'原單已沖銷'),retentionReceived=externalBillingMoney(ar.retentionReceived??billing.retentionReceived??0,'已收保留款');
       if(received>anchors.receivable||retentionReceived>anchors.retention)throw new Error('已沖銷／保留款收回超過原帳款，請先核對');
       const pending=pendingChequeAmount(ar);
@@ -6543,6 +6561,10 @@
         sources=externalBillingSources(doc.sourceIds);totals=externalBillingTotals(sources);
         if(records.some(d=>d!==doc&&d.status==='active'&&doc.status==='active'&&d.sourceIds.some(id=>doc.sourceIds.includes(id))))throw new Error('原單重複出現在多組有效文件，不隱藏原單');
         if(!Array.isArray(doc.sourceSnapshots)||!Array.isArray(doc.settlementSnapshots)||doc.sourceSnapshots.length!==doc.sourceIds.length||doc.settlementSnapshots.length!==doc.sourceIds.length)throw new Error('保存文件的來源快照格式待核對');
+        const owner=directBillingCustomerId(doc);
+        if(!owner||owner!==doc.customerId||sources.some(s=>s.document.customerId!==owner)||
+            doc.sourceSnapshots.some(s=>s?.customerId!==owner||directBillingCustomerId(s)!==owner))
+          throw new Error('合併文件、原單與保存快照的客戶識別不同，請先核對');
         const savedSources=doc.sourceSnapshots.map((document,i)=>{
           if(document.billingId!==doc.sourceIds[i]||doc.settlementSnapshots[i]?.billingId!==document.billingId)throw new Error('保存文件的原單對照不一致');
           return {document,settlement:doc.settlementSnapshots[i]};
@@ -9267,7 +9289,7 @@
     };
   }
   const rawStore={ commissionCorrectionPreview, commissionCorrectionReviews, createCommissionCorrectionReview, p33Oct07CommissionRepairPreview, p33Oct07CommissionRepair, externalBillingContext, externalBillingDocumentIndex, saveExternalBillingDocument, archiveExternalBillingDocument, historicalQuotationChoices, billingDocumentState, billingDocumentLines, saveHistoricalBillingDetails, dailyDraftSnapshot, dailyDraftReview, receivableChequeRows, receivableChequeCapacity, receivableChequeSnapshot, saveReceivableCheque, cancelReceivableCheque, clearReceivableCheque, dailyBillingLinkRepairPreview, repairDailyBillingLinks, saveSystemSettings, load, masterOptions, materialVendorOptions, CUSTOMER_DEDUCTION_CATEGORIES, receiptCashAmount, receiptDeductionAmount, receiptSettlementAmount, receiptDeductions, projectCustomerDeductions, projectCustomerDeductionCost, payrollHistoryLock, payrollPaymentTruth, financialIntegrityAudit, financialIntegrityPhase2Audit, dailyLogPayrollDeleteLock, commissionBillingLink, saveCommission, deleteCommission, saveDailyBatch, dailyUnbilledEditPreview, saveDailyUnbilledItems, deleteDailyBatch, dailyManualItems, unbilledWork, dailyWorkAmount, taxValues, grossFromUntaxed, projectCommissionBasisAmounts, calculateBilling, billingCollectionDefaults, planBillingCollection, nextBillingNumber, createBilling, billingEditable, billingDeletable, updateBilling, deleteBilling, receivableAccountingDeletePreview, deleteReceivableAccounting, billingReceiptState, addReceipt, updateReceipt, deleteReceipt, completeEmployeeCashHandover, cancelEmployeeCashHandover, addRetentionReceipt, updateRetentionReceipt, deleteRetentionReceipt, nextPayableNumber, savePayable, payableDeletePreview, deletePayable, materialPayableTestCleanupPreview, cleanupMaterialPayableTestData, mergedPayableRepairPreview, repairMergedPayableHistory, addPayablePayment, updatePayablePayment, deletePayablePayment, monthlyPayrollGroups, salaryPaymentSummary, salaryPaymentPlan, employeePerformanceSummary, commissionHouseAllocations, commissionReleasePool, projectCommissionSettlementPreview, commissionSettlementLock, dailyLogCommissionSettlementLock, payrollAdjustmentSnapshot, updatePayrollAdjustments, addSalaryPayment, updateSalaryPayment, deleteSalaryPayment, addProjectCommissionSettlement, deleteProjectCommissionSettlement, updateBillingInvoice, invoiceAmounts, invoiceRows, saveInvoice, saveCustomer, customerDeletePreview, deleteCustomer, companyProjectDefaults, saveProject, projectDeletePreview, deleteProject, projectMergePreview, mergeProject, saveEmployee, employeeUsage, deleteEmployee, saveVendor, saveMaterial, deleteMaterial, materialInventorySummary, setMaterialOpeningStock, addInventoryReceipt, inventoryReceiptPayablePreview, recordInventoryReceiptPayable, saveMaterialUsage, assignMaterialUsageEmployee, deleteMaterialUsage, saveProjectCost, deleteProjectCost, quotationTotals, nextQuotationNumber, quotationPriceFor, saveQuotationPrice, saveQuotationBundle, saveQuotationUnitPreset, quotationPublicNotePresets, saveQuotationPublicNotePreset, deleteQuotationPublicNotePreset, saveQuotation, setQuotationStatus, quotationUsage, deleteQuotation, cancelQuotationConfirmation, createQuotationRevision, saveQuotationTemplate, confirmedQuotationItems, projectPricingMode, contractSources, billedContractAmount, num };
-  Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows,inputInvoiceSourceIds,customerDisplayName});
+  Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows,inputInvoiceSourceIds,customerDisplayName,confirmedBillingCustomerId});
   Object.assign(rawStore,{commissionAgreementScopes,createCommissionAgreement,commissionFinalizationPreview,finalizeCommissionAgreements,cancelCommissionAgreement});
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
