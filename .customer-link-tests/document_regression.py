@@ -35,6 +35,48 @@ def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
+def require_original_success(name, result):
+    """Read each frozen reporter's success protocol without rewriting its result."""
+    if not isinstance(result, dict):
+        raise RuntimeError('Original machine report must be an object')
+    if name != 'quotations':
+        if result.get('status') != 'PASS':
+            raise RuntimeError('Original machine report must independently be PASS')
+        return
+    # K27 keeps its publish gate BLOCKED even after all export checks pass.
+    # Accept only its exact completed-test status, never a generic PASS or prefix.
+    if (result.get('schema') != 'p41-k27-actual-quotation-export-route-v1' or
+            result.get('status') != 'K27_ACTUAL_EXPORT_ROUTE_VERIFIED'):
+        raise RuntimeError('Original quotation report schema or success status is invalid')
+    tests, outcomes = result.get('tests'), result.get('caseOutcomes')
+    expected_cases = (
+        'baseline-real-ui-route', 'legacy-producer-note-omission',
+        'route-actual', 'route-mixed', 'route-total', 'route-legacy',
+        'route-manual', 'route-long', 'route-toolbar',
+        'recovered-old-bridge', 'recovered-missing-bridge', 'recovered-incomplete-bridge',
+        'blocked-network-failure', 'blocked-wrong-version', 'blocked-rendered-note-removal',
+        'canceled-delayed-producer-reload', 'accepted-contract-spacing', 'unchanged-billing',
+    )
+    if (not isinstance(tests, list) or not tests or
+            any(not isinstance(test, dict) or test.get('result') != 'PASS' for test in tests) or
+            not isinstance(outcomes, list) or
+            any(not isinstance(outcome, dict) or outcome.get('status') != 'VERIFIED' for outcome in outcomes) or
+            tuple(outcome.get('name') for outcome in outcomes) != expected_cases or
+            result.get('caseFailures') != [] or result.get('failure', 'MISSING') is not None or
+            'completionFailure' in result or result.get('externalRequests') != []):
+        raise RuntimeError('Original quotation assertions or complete case outcomes did not all pass')
+    next_assertion = 1
+    for outcome in outcomes:
+        count = outcome.get('assertionsRecorded')
+        if (type(outcome.get('firstAssertion')) is not int or outcome['firstAssertion'] != next_assertion or
+                type(count) is not int or count <= 0):
+            raise RuntimeError('Original quotation case assertion coverage is incomplete')
+        next_assertion += count
+    if (next_assertion != len(tests) or
+            tests[-1].get('name') != 'all K27 browser requests stay on the synthetic asset allowlist'):
+        raise RuntimeError('Original quotation completion assertion is missing or cases are truncated')
+
+
 def frozen_sources(root):
     """Compare original test/fixture bytes to the pinned pre-change commit."""
     names = subprocess.check_output(
@@ -91,8 +133,8 @@ def run_suite(root, output, name):
         code = successor.main() or 0
         if code == 0:
             result = json.loads((output / 'RESULT.json').read_text(encoding='utf-8'))
-            if result.get('status') != 'PASS':
-                raise RuntimeError('Original machine report must independently be PASS')
+            require_original_success(name, result)
+            evidence['originalMachineResult'] = {'schema': result.get('schema'), 'status': result['status']}
     except Exception:
         evidence['failure'] = traceback.format_exc()
         print(evidence['failure'], flush=True)
@@ -164,9 +206,9 @@ def main():
                 if (adapter.get('status') != 'PASS' or adapter.get('exitCode') != 0 or
                         adapter.get('originalSourcesVerifiedBeforeAndAfter') is not True or
                         adapter.get('historicalTestFilesModified') is not False or
-                        adapter.get('onlyAdditionalAdaptation', {}).get('to') != CANDIDATE_VERSION or
-                        original_result.get('status') != 'PASS'):
+                        adapter.get('onlyAdditionalAdaptation', {}).get('to') != CANDIDATE_VERSION):
                     raise RuntimeError('Worker evidence and original result must both independently pass')
+                require_original_success(name, original_result)
             except Exception:
                 log += '\n' + traceback.format_exc()
                 code = 125

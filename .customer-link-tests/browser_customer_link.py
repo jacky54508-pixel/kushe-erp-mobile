@@ -108,6 +108,10 @@ def ui_case(browser,server,report,device,seed):
         name_check(page,report,device,billing_list,'billing search results')
         report.check(device+': new-name billing search finds original IDs',page.locator('[data-billing-detail="'+IDS[0]+'"]:visible').count()>0)
         page.screenshot(path=str(report.qa/(device+'-billing-new-name.png')),full_page=True)
+        if device=='mobile':
+            card=page.locator('#billingsApp .mobile-billing-card:has([data-billing-detail="'+IDS[0]+'"])')
+            card.scroll_into_view_if_needed()
+            card.screenshot(path=str(report.qa/'mobile-billing-card-new-name.png'))
         page.locator('[data-billing-detail="'+IDS[0]+'"]:visible').first.click()
         name_check(page,report,device,'.erp-detail-overlay','billing detail')
         page.evaluate("()=>document.querySelectorAll('.erp-detail-overlay').forEach(x=>x.remove())")
