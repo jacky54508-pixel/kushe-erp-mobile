@@ -1,0 +1,295 @@
+name: C18 disposable PostgreSQL 17 synthetic only
+'on':
+  push:
+    branches:
+      - codex/k64f4c18-pg17-disposable-only
+permissions: {}
+jobs:
+  synthetic:
+    if: >-
+      github.repository == 'jacky54508-pixel/kushe-erp-mobile' &&
+      github.ref == 'refs/heads/codex/k64f4c18-pg17-disposable-only' &&
+      github.run_attempt == '1' &&
+      github.event.created == true &&
+      github.event.before == '0000000000000000000000000000000000000000'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Two private clusters on this runner only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          exec env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" C18_RUN=creation-only /usr/bin/python3 -I -S -B - <<'C18_CONTROLLER'
+          # Review template. Only the separately approved workflow may supply the controller.
+          import hashlib, json, os, re, select, signal, subprocess as sp, sys, tempfile, time, uuid
+
+          IMAGE = "docker.io/library/postgres@sha256:c7a16500f728a9c09731e772f228ee7a29615585e8019772f05b620522f62d03"
+          IMAGE_ID = "sha256:850a2f036953dbe09006295666ee46737e4a15f9ede370bf3bf5718ec0a9e087"
+          P = "/usr/lib/postgresql/17/bin/"
+          D = "/lab/db"
+          S = "/lab/socket"
+          TARGET = ["-h", S, "-p", "5432", "-U", "postgres", "-d", "postgres"]
+          PSQL = [P+"psql", "-XAtw", "-P", "pager=off", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate", *TARGET]
+          CLEAN = ["/usr/bin/env", "-i", "PATH="+P+":/usr/bin:/bin", "HOME=/lab", "LC_ALL=C", "PGCONNECT_TIMEOUT=5"]
+          ROWS = "SELECT string_agg(k::text||'='||label,',' ORDER BY k) FROM c18_synth.probe;"
+          BASE = "1=seed,2=anchor"
+          NEW = "1=changed,2=anchor"
+          SETUP = "CREATE SCHEMA c18_synth; CREATE TABLE c18_synth.probe(k integer PRIMARY KEY,label text NOT NULL); INSERT INTO c18_synth.probe VALUES (1,'seed'),(2,'anchor');"
+          ACT = "UPDATE c18_synth.probe SET label='changed' WHERE k=1 AND label='seed';"
+          ACTID = "SELECT pg_backend_pid(),(extract(epoch FROM backend_start)*1000000)::bigint FROM pg_stat_activity WHERE pid=pg_backend_pid() AND application_name='c18_actor';"
+          IDENT = """SELECT current_setting('server_version_num'),current_setting('data_directory'),
+          current_setting('listen_addresses'),current_setting('unix_socket_directories'),current_user,
+          current_database(),inet_server_addr() IS NULL,(SELECT count(*) FROM pg_event_trigger),
+          (SELECT count(*) FROM pg_namespace WHERE nspname='c18_synth'),system_identifier FROM pg_control_system();"""
+          STAMP = """SELECT json_build_array(
+           (SELECT array_agg(ARRAY[c.relname::text,c.relkind::text,pg_get_userbyid(c.relowner),coalesce(c.relacl::text,'-'),c.relrowsecurity::text,c.relforcerowsecurity::text] ORDER BY c.relname)
+            FROM pg_class c WHERE c.relnamespace='c18_synth'::regnamespace),
+           (SELECT array_agg(ARRAY[attname::text,format_type(atttypid,atttypmod),attnotnull::text] ORDER BY attnum)
+            FROM pg_attribute WHERE attrelid='c18_synth.probe'::regclass AND attnum>0 AND NOT attisdropped),
+           (SELECT array_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='c18_synth.probe'::regclass),
+           (SELECT json_agg(json_build_array(k,label) ORDER BY k) FROM c18_synth.probe)
+          );"""
+          SHAPE = [[["probe","r","postgres","-","false","false"],["probe_pkey","i","postgres","-","false","false"]],
+                   [["k","integer","true"],["label","text","true"]],["PRIMARY KEY (k)"],[[1,"seed"],[2,"anchor"]]]
+          TMPFS = {"/lab":"rw,noexec,nosuid,nodev,mode=1777,size=384m",
+                   "/tmp":"rw,noexec,nosuid,nodev,mode=1777,size=32m",
+                   "/var/lib/postgresql/data":"rw,noexec,nosuid,nodev,mode=0700,size=8m"}
+          CLI = ["/usr/bin/docker","--host","unix:///var/run/docker.sock"]
+          HOSTENV = {"PATH":"/usr/bin:/bin","HOME":os.environ["HOME"],"LC_ALL":"C"}
+          claims = {}
+          owned = []
+          actor = None
+          actor_err = None
+          phase = "preflight"
+          proof = {}
+          def require(ok):
+              if not ok:
+                  raise ValueError("unexpected result")
+          def digest(b):
+              return hashlib.sha256(b).hexdigest()
+          def docker(*args, data=b"", timeout=40):
+              p = sp.run([*CLI, *args],env=HOSTENV,input=data,capture_output=True,timeout=timeout)
+              require(p.returncode == 0 and not p.stderr)
+              return p.stdout
+          def inside(cid,*argv,data=b""):
+              require(cid in owned)
+              return docker("exec","-i",cid,*CLEAN,*argv,data=data)
+          def read(cid,stmt):
+              b = inside(cid,"PGAPPNAME=c18_observer",*PSQL,"-q","-c",stmt)
+              require(b.endswith(b"\n") and b.count(b"\n")==1)
+              return b[:-1].decode("ascii")
+          def start(suffix):
+              name = "c18-"+uuid.uuid4().hex+"-"+suffix
+              opts = [item for k,v in TMPFS.items() for item in ("--tmpfs",k+":"+v)]
+              token = uuid.uuid4().hex
+              claims[name] = token
+              cid = docker("create","--name",name,"--label","c18.job="+token,"--pull=never","--platform=linux/amd64",
+                           "--network=none","--init","--ipc=private","--user=999:999","--read-only","--cap-drop=ALL",
+                           "--security-opt=no-new-privileges","--pids-limit=128","--memory=768m",
+                           "--entrypoint=/bin/sleep",*opts,IMAGE,"infinity").decode().strip()
+              require(re.fullmatch("[0-9a-f]{64}",cid) and cid not in owned)
+              owned.append(cid)
+              require(docker("start",cid).decode().strip()==cid)
+              meta, = json.loads(docker("container","inspect",cid))
+              h = meta["HostConfig"]
+              require(meta["Image"]==IMAGE_ID and meta["Id"]==cid and meta["Name"]=="/"+name
+                      and meta["Config"]["Labels"]["c18.job"]==token and meta["Config"]["User"]=="999:999" and meta["State"]["Running"]
+                      and h["NetworkMode"]=="none" and h["IpcMode"]=="private" and h["Init"] and h["ReadonlyRootfs"] and not h["Privileged"]
+                      and not h["Binds"] and not h["PortBindings"] and not h["VolumesFrom"]
+                      and h["CapDrop"]==["ALL"] and any(x in h["SecurityOpt"] for x in ("no-new-privileges","no-new-privileges=true"))
+                      and h["Tmpfs"]==TMPFS and all(m["Type"]=="tmpfs" and m["Destination"] in TMPFS for m in meta["Mounts"]))
+              inside(cid,"mkdir","-m","700",S)
+              inside(cid,P+"initdb","-D",D,"-U","postgres","--encoding=UTF8","--locale=C","--auth-local=trust","--auth-host=reject")
+              opts = "-k "+S+" -c listen_addresses= -c unix_socket_permissions=0700 -c statement_timeout=15000 -c idle_in_transaction_session_timeout=60000"
+              inside(cid,P+"pg_ctl","-D",D,"-l","/lab/server.log","-o",opts,"-t","25","-w","start")
+              ident = read(cid,IDENT).split("|")
+              require(ident[:-1]==["170012",D,"",S,"postgres","postgres","t","0","0"] and re.fullmatch("[0-9]{16,20}",ident[-1]))
+              return cid,ident
+          def stamp(cid):
+              raw = read(cid,STAMP)
+              require(json.loads(raw)==SHAPE)
+              return digest(raw.encode())
+          def schema(cid):
+              b = inside(cid,P+"pg_dump",*TARGET,"-w","--schema-only","--schema=c18_synth")
+              key = re.findall(rb"(?m)^\\restrict ([A-Za-z0-9]+)$",b)
+              require(len(key)==1 and re.findall(rb"(?m)^\\unrestrict ([A-Za-z0-9]+)$",b)==key)
+              require(b"CREATE TABLE c18_synth.probe" in b and b"PRIMARY KEY (k)" in b)
+              return digest(re.sub(rb"(?m)^(\\(?:un)?restrict) [A-Za-z0-9]+$",rb"\1 NORMALIZED",b))
+          def exchange(statement,expected=None,*,fault=False):
+              require(actor.poll() is None and os.fstat(actor_err.fileno()).st_size==0)
+              if fault:
+                  require(statement=="SELECT 1/0;" and expected==[])
+              payload = (("\\set ON_ERROR_STOP off\n" if fault else "")+statement+"\n"+
+                         ("\\set ON_ERROR_STOP on\n" if fault else "")+"\\echo C18_END :SQLSTATE\n")
+              actor.stdin.write(payload.encode())
+              actor.stdin.flush()
+              buf = b""
+              until = time.monotonic()+12
+              while b"C18_END " not in buf or not buf.endswith(b"\n"):
+                  require(len(buf)<1024 and select.select([actor.stdout],[],[],max(0,until-time.monotonic()))[0])
+                  chunk = os.read(actor.stdout.fileno(),1024)
+                  require(chunk)
+                  buf += chunk
+              lines = buf.decode("ascii").splitlines()
+              require(lines.pop()==("C18_END 22012" if fault else "C18_END 00000"))
+              if fault:
+                  require(len(lines)==1 and re.fullmatch("ERROR: +22012",lines.pop()))
+              require(actor.poll() is None and os.fstat(actor_err.fileno()).st_size==0 and (expected is None or lines==expected))
+              return lines
+          def observe(cid,identity,state):
+              pid,stamp_us = identity.split("|")
+              require(re.fullmatch("[0-9]+",pid) and re.fullmatch("[0-9]{15,18}",stamp_us))
+              # A fresh connection must see this exact backend, the required state and only the original rows.
+              q = ("SELECT state,pg_backend_pid()<>pid,xact_start IS NULL,("+ROWS[:-1]+") "
+                   "FROM pg_stat_activity WHERE application_name='c18_actor' AND datname=current_database() "
+                   "AND pid="+pid+" AND (extract(epoch FROM backend_start)*1000000)::bigint="+stamp_us+";")
+              row = read(cid,q).split("|")
+              require(len(row)==4 and row[0]==state and row[1]=="t" and row[3]==BASE)
+              if state=="idle":
+                  require(row[2]=="t")
+              elif state=="idle in transaction":
+                  require(row[2]=="f")
+              proof.setdefault("observer",[]).append(state)
+          def exercise(a):
+              global actor,actor_err,phase
+              with tempfile.TemporaryFile() as err:
+                  actor_err = err
+                  actor = sp.Popen([*CLI,"exec","-i",a,*CLEAN,"PGAPPNAME=c18_actor",
+                                    "/bin/sh","-c",'exec "$@" 2>&1',"actor","/usr/bin/stdbuf","-oL","-eL",*PSQL],env=HOSTENV,stdin=sp.PIPE,stdout=sp.PIPE,stderr=err)
+                  identity, = exchange(ACTID)
+                  observe(a,identity,"idle")
+                  for fault in (False,True):
+                      phase = "expected-error" if fault else "regular"
+                      exchange(ACTID,[identity])
+                      exchange(ROWS,[BASE])
+                      exchange("BEGIN;",["BEGIN"])
+                      exchange(ACT,["UPDATE 1"])
+                      exchange(ROWS,[NEW])
+                      observe(a,identity,"idle in transaction")
+                      if fault:
+                          exchange("SELECT 1/0;",[],fault=True)
+                          observe(a,identity,"idle in transaction (aborted)")
+                      exchange("ROLLBACK;",["ROLLBACK"])
+                      observe(a,identity,"idle")
+                      exchange(ACTID,[identity])
+                      exchange(ROWS,[BASE])
+                      observe(a,identity,"idle")
+                      proof[phase] = "rollback-confirmed"
+                  actor.stdin.close()
+                  require(actor.wait(12)==0 and actor.stdout.read()==b"")
+                  err.seek(0)
+                  require(not err.read())
+                  require(read(a,"SELECT count(*) FROM pg_stat_activity WHERE application_name='c18_actor';")=="0")
+                  proof["actor"] = "same PID and backend_start, then closed"
+          def execute():
+              global phase
+              require(os.environ.get("C18_RUN")=="creation-only" and os.uname().machine=="x86_64")
+              require(os.path.isabs(HOSTENV["HOME"]) and os.path.isdir(HOSTENV["HOME"]))
+              phase = "image"
+              docker("pull","--platform=linux/amd64",IMAGE,timeout=150)
+              img, = json.loads(docker("image","inspect",IMAGE))
+              require(img["Id"]==IMAGE_ID and img["Architecture"]=="amd64" and img["Os"]=="linux")
+              phase = "two-fresh-clusters"
+              a,ia = start("a")
+              b,ib = start("b")
+              require(ia[-1]!=ib[-1] and a!=b)
+              proof["clusters"] = "17.12 distinct"
+              phase = "fixture"
+              require(inside(a,*PSQL,"-v","SHOW_ALL_RESULTS=on","-c",SETUP)==b"CREATE SCHEMA\nCREATE TABLE\nINSERT 0 2\n")
+              ref = stamp(a)
+              ddl = schema(a)
+              phase = "actor-open"
+              exercise(a)
+              phase = "pre-dump"
+              require(stamp(a)==ref and schema(a)==ddl)
+              dump = inside(a,P+"pg_dump",*TARGET,"-w","-Fc","--schema=c18_synth")
+              require(dump.startswith(b"PGDMP") and len(dump)<1048576)
+              phase = "transfer"
+              path = "/lab/synthetic.dump"
+              require(inside(b,"tee",path,data=dump)==dump)
+              check = digest(dump)+"  "+path+"\n"
+              require(inside(b,"sha256sum",path).decode()==check and read(b,IDENT).split("|")==ib)
+              phase = "single-restore"
+              inside(b,P+"pg_restore",*TARGET,"-w","--single-transaction","--exit-on-error",path)
+              phase = "post-restore"
+              require(inside(b,"sha256sum",path).decode()==check)
+              for cid in (a,b):
+                  require(stamp(cid)==ref and schema(cid)==ddl)
+              proof.update(dump_sha256=digest(dump),structure_sha256=ddl,contents_sha256=ref,restored_rows=2)
+              phase = "shutdown"
+              for cid in (b,a):
+                  inside(cid,P+"pg_ctl","-D",D,"-w","-t","25","-m","fast","stop")
+          def clean():
+              ok = True
+              if actor is not None and actor.poll() is None:
+                  try:
+                      actor.kill()
+                      actor.wait(5)
+                  except Exception:
+                      ok = False
+              removed = set()
+              for name,token in reversed(list(claims.items())):
+                  try:
+                      filt = ["ps","-aq","--no-trunc","--filter","name=^/"+name+"$","--filter","label=c18.job="+token]
+                      cid = docker(*filt).decode().strip()
+                      require(re.fullmatch("[0-9a-f]{64}",cid))
+                      meta, = json.loads(docker("container","inspect",cid))
+                      require(meta["Id"]==cid and meta["Image"]==IMAGE_ID and meta["Name"]=="/"+name
+                              and meta["Config"]["Labels"]["c18.job"]==token)
+                      require(docker("rm","-f","-v",cid).decode().strip()==cid)
+                      require(not docker("ps","-aq","--no-trunc","--filter","id="+cid).strip() and not docker(*filt).strip())
+                      removed.add(cid)
+                  except Exception:
+                      ok = False
+              return ok and removed==set(owned) and len(removed)==len(claims)
+          def interrupt(*_):
+              raise InterruptedError()
+          def conforms(proof):
+              if type(proof) is not dict:
+                  return False
+              expected = {
+                  "clusters":"17.12 distinct",
+                  "observer":["idle","idle in transaction","idle","idle","idle in transaction",
+                              "idle in transaction (aborted)","idle","idle"],
+                  "regular":"rollback-confirmed",
+                  "expected-error":"rollback-confirmed",
+                  "actor":"same PID and backend_start, then closed",
+                  "restored_rows":2,
+                  "removed_containers":2,
+                  "release":"P1 HOLD / NO-GO"
+              }
+              fields = {"dump_sha256","structure_sha256","contents_sha256"}
+              if set(proof)!=set(expected)|fields:
+                  return False
+              if any(type(proof[k]) is not type(v) or proof[k]!=v for k,v in expected.items()):
+                  return False
+              return (all(type(proof[k]) is str and re.fullmatch("[0-9a-f]{64}",proof[k]) for k in fields)
+                      and len({proof[k] for k in fields})==3)
+
+          def main():
+              done = False
+              for sig in (signal.SIGINT,signal.SIGTERM):
+                  signal.signal(sig,interrupt)
+              try:
+                  execute()
+                  done = True
+              except (Exception,KeyboardInterrupt):
+                  print("STOP phase="+phase,flush=True)
+              finally:
+                  cleared = clean()
+              if not (done and cleared and len(owned)==2):
+                  print("NO-GO cleanup="+("checked-for-tracked-ids" if cleared else "unconfirmed"))
+                  return 1
+              proof.update(removed_containers=len(owned),release="P1 HOLD / NO-GO")
+              if not conforms(proof):
+                  print("STOP incomplete evidence")
+                  return 1
+              print("C18_SYNTH_ONLY "+json.dumps(proof,sort_keys=True))
+              print("TWO_CONTAINERS_REMOVED / P1 HOLD / NO-GO")
+              return 0
+          if __name__=="__main__":
+              sys.exit(main())
+          C18_CONTROLLER
