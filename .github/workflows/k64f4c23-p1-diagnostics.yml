@@ -1,0 +1,1093 @@
+name: C23 P1 synthetic PG17 rollback and bounded diagnostics
+'on':
+  push:
+    branches:
+      - codex/k64f4c23-p1-diagnostics-only
+permissions: {}
+jobs:
+  synthetic:
+    if: >-
+      github.repository == 'jacky54508-pixel/kushe-erp-mobile' &&
+      github.ref == 'refs/heads/codex/k64f4c23-p1-diagnostics-only' &&
+      github.run_attempt == '1' &&
+      github.event.created == true &&
+      github.event.before == '0000000000000000000000000000000000000000'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: One newly initialized offline container only
+        shell: bash
+        env:
+          C21_FIXTURE: |2
+            DO $fixture$
+            BEGIN
+              IF current_user <> 'c21_bootstrap' OR session_user <> 'c21_bootstrap'
+                 OR current_database() <> 'postgres' OR inet_server_addr() IS NOT NULL
+                 OR current_setting('server_version_num') <> '170012'
+                 OR current_setting('data_directory') <> '/lab/db'
+                 OR current_setting('listen_addresses') <> ''
+                 OR current_setting('unix_socket_directories') <> '/lab/socket'
+                 OR current_setting('c21.identity',true) IS DISTINCT FROM '@@IDENTITY@@'
+                 OR EXISTS (SELECT FROM pg_event_trigger)
+                 OR EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('public','information_schema'))
+                 OR EXISTS (SELECT FROM pg_roles WHERE rolname !~ '^pg_' AND rolname <> 'c21_bootstrap')
+                 OR EXISTS (SELECT FROM pg_roles WHERE oid=10 AND rolname<>'c21_bootstrap')
+              THEN RAISE EXCEPTION 'C21_FRESH_CLUSTER_REQUIRED'; END IF;
+            END;
+            $fixture$;
+            CREATE ROLE postgres LOGIN NOSUPERUSER INHERIT BYPASSRLS;
+            CREATE ROLE anon NOLOGIN NOSUPERUSER INHERIT NOBYPASSRLS;
+            CREATE ROLE authenticated NOLOGIN NOSUPERUSER INHERIT NOBYPASSRLS;
+            CREATE ROLE service_role NOLOGIN NOSUPERUSER INHERIT BYPASSRLS;
+            CREATE ROLE authenticator NOLOGIN NOSUPERUSER NOINHERIT;
+            CREATE ROLE supabase_realtime_admin NOLOGIN NOSUPERUSER NOINHERIT;
+            GRANT CONNECT, CREATE ON DATABASE postgres TO postgres;
+            GRANT anon TO authenticator WITH ADMIN FALSE GRANTED BY c21_bootstrap;
+            GRANT anon TO postgres WITH ADMIN TRUE GRANTED BY c21_bootstrap;
+            GRANT anon TO supabase_realtime_admin WITH ADMIN FALSE GRANTED BY c21_bootstrap;
+            GRANT authenticated TO authenticator WITH ADMIN FALSE GRANTED BY c21_bootstrap;
+            GRANT authenticated TO postgres WITH ADMIN TRUE GRANTED BY c21_bootstrap;
+            GRANT authenticated TO supabase_realtime_admin WITH ADMIN FALSE GRANTED BY c21_bootstrap;
+            GRANT service_role TO authenticator WITH ADMIN FALSE GRANTED BY c21_bootstrap;
+            GRANT service_role TO postgres WITH ADMIN TRUE GRANTED BY c21_bootstrap;
+            GRANT service_role TO supabase_realtime_admin WITH ADMIN FALSE GRANTED BY c21_bootstrap;
+          C21_PRE: |2
+            DO $c21_synthetic$
+            DECLARE
+              v_phase text := 'entry';
+              v_unwound boolean := false;
+              v_owner oid;
+              v_ns oid;
+              v_fun oid;
+              v_pid integer;
+              v_role record;
+              v_tab record;
+              v_attr record;
+              v_priv text;
+              v_schema_n integer := 0;
+              v_table_n integer := 0;
+              v_column_n integer := 0;
+              v_function_n integer := 0;
+              lab_ref oid;
+              lab_record text[] := ARRAY[]::text[];
+              lab_keys text;
+              lab_hit record;
+              lab_count integer;
+              lab_clock timestamptz;
+              lab_start timestamptz;
+              lab_end timestamptz;
+              lab_flag boolean;
+              lab_second boolean;
+              lab_rev bigint;
+              lab_good integer := 0;
+              lab_bad integer := 0;
+              lab_mutations integer := 0;
+              lab_defs integer := 0;
+              lab_err_table text;
+              lab_err_schema text;
+              lab_err_name text;
+              lab_expected_constraint text;
+              lab_inserted boolean;
+              lab_a constant uuid := '00000000-0000-4000-8000-000000000001';
+              lab_b constant uuid := '00000000-0000-4000-8000-000000000002';
+              lab_u constant uuid := '00000000-0000-4000-8000-000000000003';
+              lab_v constant uuid := '00000000-0000-4000-8000-000000000004';
+            BEGIN
+              IF current_setting('c21.identity',true) IS DISTINCT FROM '@@IDENTITY@@'
+                 OR inet_server_addr() IS NOT NULL OR inet_client_addr() IS NOT NULL
+                 OR pg_catalog.pg_has_role(current_user,'pg_read_all_settings','USAGE') IS DISTINCT FROM false
+                 OR current_setting('listen_addresses') <> '' OR current_setting('server_encoding') <> 'UTF8'
+                 OR NOT EXISTS (SELECT FROM pg_roles WHERE oid=10 AND rolname='c21_bootstrap' AND rolsuper)
+                 OR EXISTS (SELECT FROM pg_event_trigger)
+                 OR EXISTS (SELECT FROM pg_namespace WHERE nspname='c21_reference')
+                 OR EXISTS (SELECT FROM pg_roles WHERE rolname='postgres' AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR NOT rolcanlogin))
+                 OR coalesce(current_setting('c21.receipt',true),'')<>''
+              THEN RAISE EXCEPTION 'C21_DISPOSABLE_CONTEXT_ONLY'; END IF;
+              IF (WITH desired(r,m,adm,inh,can_set,grantor) AS (VALUES
+                    ('anon','authenticator',false,false,true,'c21_bootstrap'),
+                    ('anon','postgres',true,true,true,'c21_bootstrap'),
+                    ('anon','supabase_realtime_admin',false,false,true,'c21_bootstrap'),
+                    ('authenticated','authenticator',false,false,true,'c21_bootstrap'),
+                    ('authenticated','postgres',true,true,true,'c21_bootstrap'),
+                    ('authenticated','supabase_realtime_admin',false,false,true,'c21_bootstrap'),
+                    ('service_role','authenticator',false,false,true,'c21_bootstrap'),
+                    ('service_role','postgres',true,true,true,'c21_bootstrap'),
+                    ('service_role','supabase_realtime_admin',false,false,true,'c21_bootstrap')
+                  ), found_rows AS (
+                    SELECT r.rolname::text,m.rolname::text,g.admin_option,g.inherit_option,g.set_option,by_role.rolname::text
+                    FROM pg_auth_members g JOIN pg_roles r ON r.oid=g.roleid JOIN pg_roles m ON m.oid=g.member
+                    JOIN pg_roles by_role ON by_role.oid=g.grantor
+                    WHERE r.rolname IN ('anon','authenticated','service_role') OR m.rolname IN ('anon','authenticated','service_role')
+                  )
+                  SELECT EXISTS((SELECT * FROM desired EXCEPT ALL SELECT * FROM found_rows) UNION ALL (SELECT * FROM found_rows EXCEPT ALL SELECT * FROM desired)))
+              THEN RAISE EXCEPTION 'C21_MEMBERSHIP_OR_GRANTOR'; END IF;
+              v_pid := pg_catalog.pg_backend_pid();
+              IF current_user <> 'postgres' OR session_user <> 'postgres'
+                 OR pg_catalog.current_database() <> 'postgres'
+                 OR pg_catalog.current_setting('server_version_num') IS DISTINCT FROM '170012'
+                 OR pg_catalog.current_setting('search_path') IS DISTINCT FROM 'pg_catalog, pg_temp'
+                 OR pg_catalog.pg_my_temp_schema() <> 0
+                 OR pg_catalog.current_setting('session_replication_role') IS DISTINCT FROM 'origin'
+                 OR pg_catalog.current_setting('event_triggers', true) IS DISTINCT FROM 'on'
+                 OR pg_catalog.current_setting('transaction_read_only') IS DISTINCT FROM 'off'
+                 OR pg_catalog.current_setting('lock_timeout') IS DISTINCT FROM '3s'
+                 OR pg_catalog.current_setting('statement_timeout') IS DISTINCT FROM '20s'
+                 OR pg_catalog.current_setting('idle_in_transaction_session_timeout') IS DISTINCT FROM '15s'
+                 OR pg_catalog.current_setting('transaction_timeout') IS DISTINCT FROM '45s'
+              THEN RAISE EXCEPTION 'C8_SESSION_MISMATCH'; END IF;
+
+              -- Original preflight body, nested without its DO wrapper.
+            BEGIN
+              IF current_user <> 'postgres' OR
+                 pg_catalog.current_setting('server_version_num')::integer < 170000 THEN
+                RAISE EXCEPTION 'K64_F4B2_EXPECTED_PG17_SANDBOX_ADMIN';
+              END IF;
+              IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace
+                         WHERE nspname IN ('k64f4b2_private','k64f4b_private','k64f319_private','k64_private'))
+                  OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname LIKE 'k64%') THEN
+                RAISE EXCEPTION 'K64_F4B2_NONEMPTY_K64_BASELINE_STOP';
+              END IF;
+            END;
+              SELECT r.oid INTO STRICT v_owner FROM pg_catalog.pg_roles r
+                WHERE r.rolname = 'postgres' AND r.rolbypassrls AND NOT r.rolsuper;
+              IF (SELECT count(*) FROM pg_catalog.pg_roles r
+                   WHERE r.rolname IN ('anon','authenticated','service_role')
+                     AND NOT r.rolsuper AND NOT r.rolcanlogin AND r.rolinherit
+                     AND r.rolbypassrls = (r.rolname = 'service_role')) <> 3
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m
+                   JOIN pg_catalog.pg_roles r ON r.oid=m.member
+                   WHERE r.rolname IN ('anon','authenticated','service_role'))
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_default_acl d
+                   WHERE d.defaclrole=v_owner AND d.defaclnamespace=0)
+              THEN RAISE EXCEPTION 'C8_ROLE_OR_DEFAULT_ACL_DRIFT'; END IF;
+
+              -- Historical P08 direction: each of three API roles is granted to three members.
+              IF (SELECT count(*) FROM pg_catalog.pg_auth_members m
+                   JOIN pg_catalog.pg_roles g ON g.oid=m.roleid
+                   WHERE g.rolname IN ('anon','authenticated','service_role')) <> 9
+                 OR (SELECT count(DISTINCT (m.roleid,m.member)) FROM pg_catalog.pg_auth_members m
+                   JOIN pg_catalog.pg_roles g ON g.oid=m.roleid
+                   JOIN pg_catalog.pg_roles u ON u.oid=m.member
+                   WHERE g.rolname IN ('anon','authenticated','service_role')
+                     AND u.rolname IN ('authenticator','postgres','supabase_realtime_admin')
+                     AND m.set_option AND m.inherit_option=(u.rolname='postgres')
+                     AND m.admin_option=(u.rolname='postgres')) <> 9
+              THEN RAISE EXCEPTION 'C8_ROLE_MEMBERSHIP_DRIFT'; END IF;
+
+              -- No applicable DDL hook has yet been reviewed for this target. Fail closed.
+              IF EXISTS (SELECT 1 FROM pg_catalog.pg_event_trigger e
+                   WHERE e.evtenabled IN ('A','O')
+                     AND e.evtevent IN ('ddl_command_start','ddl_command_end','sql_drop','table_rewrite')
+                     AND (e.evttags IS NULL OR e.evttags && ARRAY['CREATE SCHEMA','REVOKE',
+                       'COMMENT','CREATE TABLE','CREATE INDEX','ALTER TABLE','CREATE POLICY',
+                       'CREATE FUNCTION','CREATE TRIGGER']::text[]))
+              THEN RAISE EXCEPTION 'C8_UNREVIEWED_DDL_HOOK'; END IF;
+              IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace o WHERE pg_catalog.lower(o.nspname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles o WHERE pg_catalog.lower(o.rolname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_class o WHERE pg_catalog.lower(o.relname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc o WHERE pg_catalog.lower(o.proname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_policy o WHERE pg_catalog.lower(o.polname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_type o WHERE pg_catalog.lower(o.typname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_trigger o WHERE pg_catalog.lower(o.tgname::text) LIKE 'k64%')
+              THEN RAISE EXCEPTION 'C8_K64_RESIDUE'; END IF;
+              BEGIN
+                v_phase := 'in_probe';
+          C21_DDL: |2
+            CREATE SCHEMA k64f4b2_private;
+            REVOKE ALL ON SCHEMA k64f4b2_private FROM PUBLIC, anon, authenticated, service_role;
+            COMMENT ON SCHEMA k64f4b2_private IS 'K64-F4B2 synthetic-only deny-all isolated sandbox; NOT production ERP';
+
+            CREATE TABLE k64f4b2_private.test_companies (
+             company_id uuid PRIMARY KEY,
+             synthetic_label text NOT NULL UNIQUE CHECK (synthetic_label ~ '^SYN-[A-Z0-9_-]{3,120}$'),
+             is_active boolean NOT NULL DEFAULT false,
+             contact_feature_enabled boolean NOT NULL DEFAULT false
+            );
+            CREATE TABLE k64f4b2_private.test_company_members (
+             company_id uuid NOT NULL REFERENCES k64f4b2_private.test_companies(company_id),
+             user_id uuid NOT NULL,
+             company_role text NOT NULL CHECK (company_role IN ('owner','admin','accounting','employee')),
+             is_active boolean NOT NULL DEFAULT false,
+             revoked_at timestamptz,
+             PRIMARY KEY(company_id,user_id)
+            );
+            CREATE TABLE k64f4b2_private.test_contact_grants (
+             company_id uuid NOT NULL,
+             user_id uuid NOT NULL,
+             contact_read boolean NOT NULL DEFAULT false,
+             contact_append boolean NOT NULL DEFAULT false,
+             PRIMARY KEY(company_id,user_id),
+             FOREIGN KEY(company_id,user_id) REFERENCES k64f4b2_private.test_company_members(company_id,user_id)
+            );
+            CREATE TABLE k64f4b2_private.test_sessions (
+             company_id uuid NOT NULL,
+             user_id uuid NOT NULL,
+             session_id uuid NOT NULL,
+             synthetic_device_label text NOT NULL CHECK (synthetic_device_label ~ '^SYN-[A-Z0-9_-]{3,120}$'),
+             is_active boolean NOT NULL DEFAULT false,
+             revoked_at timestamptz,
+             PRIMARY KEY(company_id,user_id,session_id),
+             FOREIGN KEY(company_id,user_id) REFERENCES k64f4b2_private.test_company_members(company_id,user_id)
+            );
+            CREATE TABLE k64f4b2_private.test_sources (
+             company_id uuid NOT NULL REFERENCES k64f4b2_private.test_companies(company_id),
+             receivable_id text NOT NULL CHECK (receivable_id ~ '^SYN-[A-Z0-9_-]{3,120}$'),
+             is_eligible boolean NOT NULL DEFAULT false,
+             PRIMARY KEY(company_id,receivable_id)
+            );
+            CREATE TABLE k64f4b2_private.contact_heads (
+             company_id uuid PRIMARY KEY REFERENCES k64f4b2_private.test_companies(company_id),
+             revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0)
+            );
+            CREATE TABLE k64f4b2_private.contact_events (
+             company_id uuid NOT NULL,
+             event_id uuid NOT NULL,
+             sequence_no bigint NOT NULL CHECK (sequence_no > 0),
+             receivable_id text NOT NULL CHECK (receivable_id ~ '^SYN-[A-Z0-9_-]{3,120}$'),
+             memo text NOT NULL CHECK (char_length(memo) BETWEEN 1 AND 2000),
+             request_hash text NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+             created_by uuid NOT NULL,
+             created_at_server timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+             PRIMARY KEY (company_id,event_id),
+             UNIQUE (company_id,sequence_no),
+             FOREIGN KEY (company_id,receivable_id) REFERENCES k64f4b2_private.test_sources(company_id,receivable_id)
+            );
+            CREATE INDEX k64f4b2_contact_events_company_sequence_idx
+              ON k64f4b2_private.contact_events(company_id,sequence_no DESC);
+
+            REVOKE ALL ON ALL TABLES IN SCHEMA k64f4b2_private FROM PUBLIC, anon, authenticated, service_role;
+            REVOKE ALL ON ALL SEQUENCES IN SCHEMA k64f4b2_private FROM PUBLIC, anon, authenticated, service_role;
+
+            ALTER TABLE k64f4b2_private.test_companies ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_company_members ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_contact_grants ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_sessions ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_sources ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.contact_heads ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.contact_events ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_companies FORCE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_company_members FORCE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_contact_grants FORCE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_sessions FORCE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.test_sources FORCE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.contact_heads FORCE ROW LEVEL SECURITY;
+            ALTER TABLE k64f4b2_private.contact_events FORCE ROW LEVEL SECURITY;
+
+            -- RESTRICTIVE policies alone never authorize anyone and override later permissive rules.
+            -- BYPASSRLS (including postgres/service_role) is a separate trust boundary.
+            CREATE POLICY k64f4b2_deny_companies ON k64f4b2_private.test_companies
+             AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+            CREATE POLICY k64f4b2_deny_members ON k64f4b2_private.test_company_members
+             AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+            CREATE POLICY k64f4b2_deny_grants ON k64f4b2_private.test_contact_grants
+             AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+            CREATE POLICY k64f4b2_deny_sessions ON k64f4b2_private.test_sessions
+             AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+            CREATE POLICY k64f4b2_deny_sources ON k64f4b2_private.test_sources
+             AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+            CREATE POLICY k64f4b2_deny_heads ON k64f4b2_private.contact_heads
+             AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+            CREATE POLICY k64f4b2_deny_events ON k64f4b2_private.contact_events
+             AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+
+            -- Extra append-only guarantee for non-privileged future callers; table owner
+            -- or privileged DDL can still drop triggers and is out of the trust model.
+            CREATE FUNCTION k64f4b2_private.reject_event_mutation()
+            RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $k64f4b2_trigger$
+            BEGIN
+             RAISE EXCEPTION 'K64_F4B2_APPEND_ONLY';
+            END;
+            $k64f4b2_trigger$;
+            REVOKE ALL ON FUNCTION k64f4b2_private.reject_event_mutation() FROM PUBLIC, anon, authenticated, service_role;
+            CREATE TRIGGER k64f4b2_never_modify_events
+             BEFORE UPDATE OR DELETE ON k64f4b2_private.contact_events
+             FOR EACH ROW EXECUTE FUNCTION k64f4b2_private.reject_event_mutation();
+          C21_INVENTORY: |2
+                SELECT n.oid INTO STRICT v_ns FROM pg_catalog.pg_namespace n
+                  WHERE n.nspname='k64f4b2_private' AND n.nspowner=v_owner;
+                IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n
+                      CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a
+                      WHERE n.oid=v_ns AND (a.grantee<>v_owner OR a.grantor<>v_owner))
+                   OR EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+                      CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
+                      WHERE c.relnamespace=v_ns AND c.relkind='r' AND (a.grantee<>v_owner OR a.grantor<>v_owner))
+                   OR EXISTS (SELECT 1 FROM pg_catalog.pg_default_acl d WHERE d.defaclnamespace=v_ns)
+                THEN RAISE EXCEPTION 'C8_ACL_DRIFT'; END IF;
+                IF (SELECT count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace=v_ns) <> 17
+                   OR (SELECT count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace=v_ns
+                       AND c.relkind='r' AND c.relowner=v_owner AND c.relpersistence='p'
+                       AND NOT c.relispartition AND c.relrowsecurity AND c.relforcerowsecurity
+                       AND c.relname::text IN ('test_companies','test_company_members','test_contact_grants','test_sessions','test_sources','contact_heads','contact_events')) <> 7
+                   OR (SELECT count(*) FROM pg_catalog.pg_type t WHERE t.typnamespace=v_ns) <> 14
+                   OR (SELECT count(*) FROM pg_catalog.pg_class c
+                       JOIN pg_catalog.pg_type t ON t.oid=c.reltype AND t.typrelid=c.oid
+                       JOIN pg_catalog.pg_type ar ON ar.oid=t.typarray AND ar.typelem=t.oid
+                       WHERE c.relnamespace=v_ns AND c.relkind='r' AND t.typtype='c'
+                         AND t.typnamespace=v_ns AND ar.typnamespace=v_ns
+                         AND t.typowner=v_owner AND ar.typowner=v_owner) <> 7
+                THEN RAISE EXCEPTION 'C8_RELATION_OR_TYPE_DRIFT'; END IF;
+
+                IF (SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
+                      WHERE c.relnamespace=v_ns AND c.relkind='r' AND a.attnum>0) <> 32
+                   OR (SELECT count(*) FROM pg_catalog.pg_attribute a
+                      JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
+                      JOIN pg_catalog.pg_type t ON t.oid=a.atttypid
+                      JOIN (VALUES
+                        ('test_companies', 1, 'company_id', 'uuid', true, false),
+                        ('test_companies', 2, 'synthetic_label', 'text', true, false),
+                        ('test_companies', 3, 'is_active', 'bool', true, true),
+                        ('test_companies', 4, 'contact_feature_enabled', 'bool', true, true),
+                        ('test_company_members', 1, 'company_id', 'uuid', true, false),
+                        ('test_company_members', 2, 'user_id', 'uuid', true, false),
+                        ('test_company_members', 3, 'company_role', 'text', true, false),
+                        ('test_company_members', 4, 'is_active', 'bool', true, true),
+                        ('test_company_members', 5, 'revoked_at', 'timestamptz', false, false),
+                        ('test_contact_grants', 1, 'company_id', 'uuid', true, false),
+                        ('test_contact_grants', 2, 'user_id', 'uuid', true, false),
+                        ('test_contact_grants', 3, 'contact_read', 'bool', true, true),
+                        ('test_contact_grants', 4, 'contact_append', 'bool', true, true),
+                        ('test_sessions', 1, 'company_id', 'uuid', true, false),
+                        ('test_sessions', 2, 'user_id', 'uuid', true, false),
+                        ('test_sessions', 3, 'session_id', 'uuid', true, false),
+                        ('test_sessions', 4, 'synthetic_device_label', 'text', true, false),
+                        ('test_sessions', 5, 'is_active', 'bool', true, true),
+                        ('test_sessions', 6, 'revoked_at', 'timestamptz', false, false),
+                        ('test_sources', 1, 'company_id', 'uuid', true, false),
+                        ('test_sources', 2, 'receivable_id', 'text', true, false),
+                        ('test_sources', 3, 'is_eligible', 'bool', true, true),
+                        ('contact_heads', 1, 'company_id', 'uuid', true, false),
+                        ('contact_heads', 2, 'revision', 'int8', true, true),
+                        ('contact_events', 1, 'company_id', 'uuid', true, false),
+                        ('contact_events', 2, 'event_id', 'uuid', true, false),
+                        ('contact_events', 3, 'sequence_no', 'int8', true, false),
+                        ('contact_events', 4, 'receivable_id', 'text', true, false),
+                        ('contact_events', 5, 'memo', 'text', true, false),
+                        ('contact_events', 6, 'request_hash', 'text', true, false),
+                        ('contact_events', 7, 'created_by', 'uuid', true, false),
+                        ('contact_events', 8, 'created_at_server', 'timestamptz', true, true)
+                      ) AS x(tbl,pos,col,typ,nn,hasdef)
+                      ON c.relname::text=x.tbl AND a.attnum=x.pos AND a.attname::text=x.col
+                         AND t.typname::text=x.typ AND a.attnotnull=x.nn AND a.atthasdef=x.hasdef
+                      WHERE c.relnamespace=v_ns AND c.relkind='r' AND a.attnum>0 AND NOT a.attisdropped
+                         AND a.attacl IS NULL AND a.attidentity='' AND a.attgenerated=''
+                         AND t.typnamespace='pg_catalog'::regnamespace) <> 32
+                THEN RAISE EXCEPTION 'C8_COLUMN_DRIFT'; END IF;
+                -- Validated constraint classes and ordered attribute numbers.
+                IF (SELECT count(*) FROM pg_catalog.pg_constraint k WHERE k.connamespace=v_ns) <> 24
+                   OR (SELECT count(*) FROM pg_catalog.pg_constraint k
+                      JOIN pg_catalog.pg_class c ON c.oid=k.conrelid
+                      LEFT JOIN pg_catalog.pg_class parent ON parent.oid=k.confrelid
+                      JOIN (VALUES
+                        ('test_companies', 'p', '1', '', ''),
+                        ('test_companies', 'u', '2', '', ''),
+                        ('test_companies', 'c', '2', '', ''),
+                        ('test_company_members', 'p', '1,2', '', ''),
+                        ('test_company_members', 'f', '1', 'test_companies', '1'),
+                        ('test_company_members', 'c', '3', '', ''),
+                        ('test_contact_grants', 'p', '1,2', '', ''),
+                        ('test_contact_grants', 'f', '1,2', 'test_company_members', '1,2'),
+                        ('test_sessions', 'p', '1,2,3', '', ''),
+                        ('test_sessions', 'f', '1,2', 'test_company_members', '1,2'),
+                        ('test_sessions', 'c', '4', '', ''),
+                        ('test_sources', 'p', '1,2', '', ''),
+                        ('test_sources', 'f', '1', 'test_companies', '1'),
+                        ('test_sources', 'c', '2', '', ''),
+                        ('contact_heads', 'p', '1', '', ''),
+                        ('contact_heads', 'f', '1', 'test_companies', '1'),
+                        ('contact_heads', 'c', '2', '', ''),
+                        ('contact_events', 'p', '1,2', '', ''),
+                        ('contact_events', 'u', '1,3', '', ''),
+                        ('contact_events', 'f', '1,4', 'test_sources', '1,2'),
+                        ('contact_events', 'c', '3', '', ''),
+                        ('contact_events', 'c', '4', '', ''),
+                        ('contact_events', 'c', '5', '', ''),
+                        ('contact_events', 'c', '6', '', '')
+                      ) AS x(tbl,kind,cols,parent_tab,parent_cols)
+                      ON c.relname::text=x.tbl AND k.contype::text=x.kind
+                         AND pg_catalog.array_to_string(k.conkey,',')=x.cols
+                         AND ((x.kind<>'f' AND k.confrelid=0) OR
+                              (x.kind='f' AND parent.relnamespace=v_ns AND parent.relname::text=x.parent_tab
+                               AND pg_catalog.array_to_string(k.confkey,',')=x.parent_cols
+                               AND k.confupdtype='a' AND k.confdeltype='a' AND k.confmatchtype='s'))
+                      WHERE k.connamespace=v_ns AND c.relnamespace=v_ns AND k.convalidated
+                         AND NOT k.condeferrable AND NOT k.condeferred
+                         AND (k.contype<>'c' OR k.conbin IS NOT NULL)) <> 24
+                   OR (SELECT count(DISTINCT (k.conrelid,k.contype,k.conkey)) FROM pg_catalog.pg_constraint k
+                       WHERE k.connamespace=v_ns) <> 24
+                THEN RAISE EXCEPTION 'C8_CONSTRAINT_DRIFT'; END IF;
+                IF (SELECT count(*) FROM pg_catalog.pg_index i
+                      JOIN pg_catalog.pg_class c ON c.oid=i.indrelid
+                      JOIN pg_catalog.pg_class ix ON ix.oid=i.indexrelid
+                      JOIN pg_catalog.pg_am am ON am.oid=ix.relam
+                      JOIN (VALUES
+                        ('test_companies', 'test_companies_pkey', '1', '0', true, true),
+                        ('test_companies', 'test_companies_synthetic_label_key', '2', '0', false, true),
+                        ('test_company_members', 'test_company_members_pkey', '1 2', '0 0', true, true),
+                        ('test_contact_grants', 'test_contact_grants_pkey', '1 2', '0 0', true, true),
+                        ('test_sessions', 'test_sessions_pkey', '1 2 3', '0 0 0', true, true),
+                        ('test_sources', 'test_sources_pkey', '1 2', '0 0', true, true),
+                        ('contact_heads', 'contact_heads_pkey', '1', '0', true, true),
+                        ('contact_events', 'contact_events_pkey', '1 2', '0 0', true, true),
+                        ('contact_events', 'contact_events_company_id_sequence_no_key', '1 3', '0 0', false, true),
+                        ('contact_events', 'k64f4b2_contact_events_company_sequence_idx', '1 3', '0 3', false, false)
+                      ) AS x(tbl,idx,cols,opts,pk,uniq)
+                      ON c.relname::text=x.tbl AND ix.relname::text=x.idx AND i.indkey::text=x.cols
+                         AND i.indoption::text=x.opts AND i.indisprimary=x.pk AND i.indisunique=x.uniq
+                      WHERE c.relnamespace=v_ns AND ix.relnamespace=v_ns AND ix.relkind='i'
+                         AND ix.relowner=v_owner AND am.amname='btree'
+                         AND i.indisvalid AND i.indisready AND i.indislive AND i.indpred IS NULL
+                         AND i.indexprs IS NULL AND i.indnkeyatts=i.indnatts AND NOT i.indnullsnotdistinct) <> 10
+                THEN RAISE EXCEPTION 'C8_INDEX_DRIFT'; END IF;
+
+                IF (SELECT count(*) FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid=p.polrelid
+                     WHERE c.relnamespace=v_ns) <> 7
+                   OR (SELECT count(*) FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid=p.polrelid
+                      JOIN (VALUES
+                        ('test_companies', 'k64f4b2_deny_companies'),
+                        ('test_company_members', 'k64f4b2_deny_members'),
+                        ('test_contact_grants', 'k64f4b2_deny_grants'),
+                        ('test_sessions', 'k64f4b2_deny_sessions'),
+                        ('test_sources', 'k64f4b2_deny_sources'),
+                        ('contact_heads', 'k64f4b2_deny_heads'),
+                        ('contact_events', 'k64f4b2_deny_events')
+                      ) AS x(tbl,pol) ON c.relname::text=x.tbl AND p.polname::text=x.pol
+                      WHERE c.relnamespace=v_ns AND c.relkind='r' AND NOT p.polpermissive
+                        AND p.polcmd='*' AND p.polroles=ARRAY[0::oid]
+                        AND pg_catalog.pg_get_expr(p.polqual,p.polrelid)='false'
+                        AND pg_catalog.pg_get_expr(p.polwithcheck,p.polrelid)='false') <> 7
+                THEN RAISE EXCEPTION 'C8_POLICY_DRIFT'; END IF;
+                SELECT p.oid INTO STRICT v_fun FROM pg_catalog.pg_proc p
+                  JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+                  WHERE p.pronamespace=v_ns AND p.proowner=v_owner AND p.prokind='f'
+                    AND p.proname='reject_event_mutation' AND p.pronargs=0 AND NOT p.prosecdef
+                    AND NOT p.proretset AND p.prorettype='pg_catalog.trigger'::regtype
+                    AND l.lanname='plpgsql' AND pg_catalog.cardinality(p.proconfig)=1
+                    AND p.proconfig[1] IN ('search_path=""','search_path=')
+                    AND p.prosrc=$c8_source$
+            BEGIN
+             RAISE EXCEPTION 'K64_F4B2_APPEND_ONLY';
+            END;
+            $c8_source$;
+                IF (SELECT count(*) FROM pg_catalog.pg_proc p WHERE p.pronamespace=v_ns) <> 1
+                   OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+                      CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a
+                      WHERE p.oid=v_fun AND (a.grantee<>v_owner OR a.grantor<>v_owner))
+                   OR (SELECT count(*) FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+                        WHERE c.relnamespace=v_ns AND NOT t.tgisinternal) <> 1
+                   OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+                        WHERE c.relnamespace=v_ns AND c.relname='contact_events' AND NOT t.tgisinternal
+                          AND t.tgname='k64f4b2_never_modify_events' AND t.tgfoid=v_fun
+                          AND t.tgenabled='O' AND t.tgtype=27 AND t.tgnargs=0 AND t.tgqual IS NULL
+                          AND t.tgattr::text='' AND t.tgconstraint=0)
+                THEN RAISE EXCEPTION 'C8_TRIGGER_OR_EXECUTE_DRIFT'; END IF;
+
+                -- Loop over the exact inventory just matched, using OIDs, not unqualified object names.
+                FOR v_role IN SELECT r.oid,r.rolname::text AS who FROM pg_catalog.pg_roles r
+                                WHERE r.rolname IN ('anon','authenticated','service_role') ORDER BY r.rolname
+                LOOP
+                  FOREACH v_priv IN ARRAY ARRAY['USAGE','CREATE'] LOOP
+                    IF pg_catalog.has_schema_privilege(v_role.oid,v_ns,v_priv) IS DISTINCT FROM FALSE
+                    THEN RAISE EXCEPTION 'C8_SCHEMA_PRIVILEGE'; END IF;
+                    v_schema_n := v_schema_n+1;
+                      lab_record:=array_append(lab_record,concat_ws('|',v_role.who,'schema','k64f4b2_private','','',v_priv,'false'));
+                  END LOOP;
+                  IF pg_catalog.has_function_privilege(v_role.oid,v_fun,'EXECUTE') IS DISTINCT FROM FALSE
+                  THEN RAISE EXCEPTION 'C8_FUNCTION_PRIVILEGE'; END IF;
+                  v_function_n := v_function_n+1;
+                      lab_record:=array_append(lab_record,concat_ws('|',v_role.who,'function','k64f4b2_private','reject_event_mutation()','','EXECUTE','false'));
+                  FOR v_tab IN SELECT c.oid,c.relname::text AS tbl FROM pg_catalog.pg_class c
+                                WHERE c.relnamespace=v_ns AND c.relkind='r' ORDER BY c.relname
+                  LOOP
+                    IF pg_catalog.row_security_active(v_tab.oid) IS DISTINCT FROM FALSE
+                    THEN RAISE EXCEPTION 'C8_ROW_VISIBILITY_UNPROVEN'; END IF;
+                    FOREACH v_priv IN ARRAY ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN'] LOOP
+                      IF pg_catalog.has_table_privilege(v_role.oid,v_tab.oid,v_priv) IS DISTINCT FROM FALSE
+                      THEN RAISE EXCEPTION 'C8_TABLE_PRIVILEGE'; END IF;
+                      v_table_n := v_table_n+1;
+                      lab_record:=array_append(lab_record,concat_ws('|',v_role.who,'table','k64f4b2_private',v_tab.tbl,'',v_priv,'false'));
+                    END LOOP;
+                    FOR v_attr IN SELECT a.attnum,a.attname::text AS col FROM pg_catalog.pg_attribute a
+                                   WHERE a.attrelid=v_tab.oid AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum
+                    LOOP
+                      FOREACH v_priv IN ARRAY ARRAY['SELECT','INSERT','UPDATE','REFERENCES'] LOOP
+                        IF pg_catalog.has_column_privilege(v_role.oid,v_tab.oid,v_attr.attnum,v_priv) IS DISTINCT FROM FALSE
+                        THEN RAISE EXCEPTION 'C8_COLUMN_PRIVILEGE'; END IF;
+                        v_column_n := v_column_n+1;
+                      lab_record:=array_append(lab_record,concat_ws('|',v_role.who,'column','k64f4b2_private',v_tab.tbl,v_attr.col,v_priv,'false'));
+                      END LOOP;
+                    END LOOP;
+                  END LOOP;
+                END LOOP;
+                IF v_schema_n<>6 OR v_table_n<>168 OR v_column_n<>384 OR v_function_n<>3
+                THEN RAISE EXCEPTION 'C8_COVERAGE_INCOMPLETE'; END IF;
+                -- Only newly created P1 objects. The verified role must have full visibility.
+                IF EXISTS (SELECT 1 FROM ONLY k64f4b2_private.test_companies LIMIT 1)
+                   OR EXISTS (SELECT 1 FROM ONLY k64f4b2_private.test_company_members LIMIT 1)
+                   OR EXISTS (SELECT 1 FROM ONLY k64f4b2_private.test_contact_grants LIMIT 1)
+                   OR EXISTS (SELECT 1 FROM ONLY k64f4b2_private.test_sessions LIMIT 1)
+                   OR EXISTS (SELECT 1 FROM ONLY k64f4b2_private.test_sources LIMIT 1)
+                   OR EXISTS (SELECT 1 FROM ONLY k64f4b2_private.contact_heads LIMIT 1)
+                   OR EXISTS (SELECT 1 FROM ONLY k64f4b2_private.contact_events LIMIT 1)
+                THEN RAISE EXCEPTION 'C8_UNEXPECTED_ROW'; END IF;
+
+                SELECT encode(sha256(convert_to(string_agg(row_value,chr(10) ORDER BY row_value COLLATE "C"),'UTF8')),'hex')
+                  INTO lab_keys FROM unnest(lab_record) AS data(row_value);
+                IF cardinality(lab_record) IS DISTINCT FROM 561 OR lab_keys IS DISTINCT FROM '6642ffb35a714eb13cb70801f6c84aaaaf1390a91ba4c05923d1d2368d3aea8e'
+                THEN RAISE EXCEPTION 'C21_ROLE_OBJECT_OR_PRIVILEGE_MISMATCH'; END IF;
+          C21_REFERENCE: |2
+                CREATE SCHEMA c21_reference;
+                REVOKE ALL ON SCHEMA c21_reference FROM PUBLIC, anon, authenticated, service_role;
+                CREATE TABLE c21_reference.test_companies (
+                  synthetic_label text CHECK (synthetic_label ~ '^SYN-[A-Z0-9_-]{3,120}$'),
+                  is_active boolean DEFAULT false,
+                  contact_feature_enabled boolean DEFAULT false
+                );
+                CREATE TABLE c21_reference.test_company_members (
+                  company_role text CHECK (company_role IN ('owner','admin','accounting','employee')),
+                  is_active boolean DEFAULT false
+                );
+                CREATE TABLE c21_reference.test_contact_grants (
+                  contact_read boolean DEFAULT false,
+                  contact_append boolean DEFAULT false
+                );
+                CREATE TABLE c21_reference.test_sessions (
+                  synthetic_device_label text CHECK (synthetic_device_label ~ '^SYN-[A-Z0-9_-]{3,120}$'),
+                  is_active boolean DEFAULT false
+                );
+                CREATE TABLE c21_reference.test_sources (
+                  receivable_id text CHECK (receivable_id ~ '^SYN-[A-Z0-9_-]{3,120}$'),
+                  is_eligible boolean DEFAULT false
+                );
+                CREATE TABLE c21_reference.contact_heads (
+                  revision bigint DEFAULT 0 CHECK (revision >= 0)
+                );
+                CREATE TABLE c21_reference.contact_events (
+                  sequence_no bigint CHECK (sequence_no > 0),
+                  receivable_id text CHECK (receivable_id ~ '^SYN-[A-Z0-9_-]{3,120}$'),
+                  memo text CHECK (char_length(memo) BETWEEN 1 AND 2000),
+                  request_hash text CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+                  created_at_server timestamptz DEFAULT pg_catalog.clock_timestamp()
+                );
+                SELECT oid INTO STRICT lab_ref FROM pg_namespace WHERE nspname='c21_reference' AND nspowner=v_owner;
+                WITH defs(ns,tbl,col,kind,expr) AS (
+                  SELECT t.relnamespace,t.relname::text,a.attname::text,'DEFAULT'::text,pg_get_expr(d.adbin,d.adrelid,false)
+                  FROM pg_attrdef d JOIN pg_class t ON t.oid=d.adrelid
+                  JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=d.adnum
+                  WHERE t.relnamespace IN (v_ns,lab_ref)
+                  UNION ALL
+                  SELECT t.relnamespace,t.relname::text,a.attname::text,'CHECK',pg_get_expr(k.conbin,k.conrelid,false)
+                  FROM pg_constraint k JOIN pg_class t ON t.oid=k.conrelid
+                  JOIN pg_attribute a ON a.attrelid=t.oid AND k.conkey=ARRAY[a.attnum]
+                  WHERE k.contype='c' AND t.relnamespace IN (v_ns,lab_ref) AND k.convalidated
+                ), paired AS (
+                  SELECT tbl,col,kind FROM defs GROUP BY tbl,col,kind
+                  HAVING count(*)=2 AND count(*) FILTER(WHERE ns=v_ns)=1 AND count(*) FILTER(WHERE ns=lab_ref)=1
+                     AND count(expr)=2 AND count(DISTINCT expr)=1
+                )
+                SELECT CASE WHEN (SELECT count(*) FROM defs)=36
+                            AND count(*) FILTER(WHERE kind='DEFAULT')=9 AND count(*) FILTER(WHERE kind='CHECK')=9
+                            THEN count(*) ELSE 0 END INTO lab_defs FROM paired;
+                IF lab_defs IS DISTINCT FROM 18 THEN RAISE EXCEPTION 'C21_EXPR_DRIFT'; END IF;
+          C21_TESTS: |2
+                -- The seven fixture rows are inside the rollback-only probe.
+                INSERT INTO k64f4b2_private.test_companies(company_id,synthetic_label)
+                  VALUES (lab_a,'SYN-SEED') RETURNING is_active,contact_feature_enabled INTO STRICT lab_flag,lab_second;
+                IF lab_flag IS DISTINCT FROM false OR lab_second IS DISTINCT FROM false THEN RAISE EXCEPTION 'D_COMPANY'; END IF;
+                INSERT INTO k64f4b2_private.test_company_members(company_id,user_id,company_role)
+                  VALUES (lab_a,lab_u,'owner') RETURNING is_active INTO STRICT lab_flag;
+                IF lab_flag IS DISTINCT FROM false THEN RAISE EXCEPTION 'D_MEMBER'; END IF;
+                INSERT INTO k64f4b2_private.test_contact_grants(company_id,user_id)
+                  VALUES (lab_a,lab_u) RETURNING contact_read,contact_append INTO STRICT lab_flag,lab_second;
+                IF lab_flag IS DISTINCT FROM false OR lab_second IS DISTINCT FROM false THEN RAISE EXCEPTION 'D_GRANTS'; END IF;
+                INSERT INTO k64f4b2_private.test_sessions(company_id,user_id,session_id,synthetic_device_label)
+                  VALUES (lab_a,lab_u,lab_u,'SYN-SEED') RETURNING is_active INTO STRICT lab_flag;
+                IF lab_flag IS DISTINCT FROM false THEN RAISE EXCEPTION 'D_SESSION'; END IF;
+                INSERT INTO k64f4b2_private.test_sources(company_id,receivable_id)
+                  VALUES (lab_a,'SYN-SEED') RETURNING is_eligible INTO STRICT lab_flag;
+                IF lab_flag IS DISTINCT FROM false THEN RAISE EXCEPTION 'D_SOURCE'; END IF;
+                INSERT INTO k64f4b2_private.contact_heads(company_id)
+                  VALUES (lab_a) RETURNING revision INTO STRICT lab_rev;
+                IF lab_rev IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'D_REVISION'; END IF;
+                lab_start:=clock_timestamp();
+                INSERT INTO k64f4b2_private.contact_events(company_id,event_id,sequence_no,receivable_id,memo,request_hash,created_by)
+                  VALUES(lab_a,lab_u,99,'SYN-SEED','fixture',repeat('a',64),lab_u) RETURNING created_at_server INTO STRICT lab_clock;
+                lab_end:=clock_timestamp();
+                IF (lab_clock BETWEEN lab_start AND lab_end) IS DISTINCT FROM true THEN RAISE EXCEPTION 'D_CLOCK'; END IF;
+
+                FOR lab_hit IN SELECT * FROM (VALUES
+                   ('test_companies','synthetic_label','SYN-ABC',true),
+                   ('test_companies','synthetic_label','SYN-'||repeat('A',120),true),
+                   ('test_companies','synthetic_label','SYN-AB',false),
+                   ('test_companies','synthetic_label','SYN-'||repeat('A',121),false),
+                   ('test_companies','synthetic_label','SYN-abc',false),
+                   ('test_companies','synthetic_label','ALT-ABC',false),
+                   ('test_sessions','synthetic_device_label','SYN-ABC',true),
+                   ('test_sessions','synthetic_device_label','SYN-'||repeat('A',120),true),
+                   ('test_sessions','synthetic_device_label','SYN-AB',false),
+                   ('test_sessions','synthetic_device_label','SYN-'||repeat('A',121),false),
+                   ('test_sessions','synthetic_device_label','SYN-abc',false),
+                   ('test_sessions','synthetic_device_label','ALT-ABC',false),
+                   ('test_sources','receivable_id','SYN-ABC',true),
+                   ('test_sources','receivable_id','SYN-'||repeat('A',120),true),
+                   ('test_sources','receivable_id','SYN-AB',false),
+                   ('test_sources','receivable_id','SYN-'||repeat('A',121),false),
+                   ('test_sources','receivable_id','SYN-abc',false),
+                   ('test_sources','receivable_id','ALT-ABC',false),
+                   ('contact_events','receivable_id','SYN-ABC',true),
+                   ('contact_events','receivable_id','SYN-'||repeat('A',120),true),
+                   ('contact_events','receivable_id','SYN-AB',false),
+                   ('contact_events','receivable_id','SYN-'||repeat('A',121),false),
+                   ('contact_events','receivable_id','SYN-abc',false),
+                   ('contact_events','receivable_id','ALT-ABC',false),
+                   ('test_company_members','company_role','owner',true),
+                   ('test_company_members','company_role','admin',true),
+                   ('test_company_members','company_role','accounting',true),
+                   ('test_company_members','company_role','employee',true),
+                   ('test_company_members','company_role','',false),
+                   ('test_company_members','company_role','Owner',false),
+                   ('test_company_members','company_role','guest',false),
+                   ('contact_heads','revision','0',true),
+                   ('contact_heads','revision','1',true),
+                   ('contact_heads','revision','-1',false),
+                   ('contact_events','sequence_no','1',true),
+                   ('contact_events','sequence_no','0',false),
+                   ('contact_events','sequence_no','-1',false),
+                   ('contact_events','memo','字',true),
+                   ('contact_events','memo',repeat('字',2000),true),
+                   ('contact_events','memo','',false),
+                   ('contact_events','memo',repeat('字',2001),false),
+                   ('contact_events','request_hash',repeat('0a',32),true),
+                   ('contact_events','request_hash',repeat('b',63),false),
+                   ('contact_events','request_hash',repeat('b',65),false),
+                   ('contact_events','request_hash',repeat('A',64),false),
+                   ('contact_events','request_hash',repeat('g',64),false)
+                ) AS cases(tbl,col,sample,should_pass) LOOP
+                  SELECT k.conname::text INTO STRICT lab_expected_constraint
+                    FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid
+                    JOIN pg_attribute a ON a.attrelid=c.oid AND k.conkey=ARRAY[a.attnum]
+                    WHERE k.contype='c' AND c.relnamespace=v_ns AND c.relname::text=lab_hit.tbl AND a.attname::text=lab_hit.col;
+                  lab_inserted:=false;
+                  BEGIN
+                    IF lab_hit.tbl='test_companies' THEN
+                      INSERT INTO k64f4b2_private.test_companies(company_id,synthetic_label) VALUES(lab_b,lab_hit.sample);
+                    ELSIF lab_hit.tbl='test_company_members' THEN
+                      INSERT INTO k64f4b2_private.test_company_members(company_id,user_id,company_role) VALUES(lab_a,lab_v,lab_hit.sample);
+                    ELSIF lab_hit.tbl='test_sessions' THEN
+                      INSERT INTO k64f4b2_private.test_sessions(company_id,user_id,session_id,synthetic_device_label) VALUES(lab_a,lab_u,lab_v,lab_hit.sample);
+                    ELSIF lab_hit.tbl='test_sources' THEN
+                      INSERT INTO k64f4b2_private.test_sources(company_id,receivable_id) VALUES(lab_a,lab_hit.sample);
+                    ELSIF lab_hit.tbl='contact_heads' THEN
+                      INSERT INTO k64f4b2_private.test_companies(company_id,synthetic_label) VALUES(lab_b,'SYN-HEAD');
+                      INSERT INTO k64f4b2_private.contact_heads(company_id,revision) VALUES(lab_b,lab_hit.sample::bigint);
+                    ELSIF lab_hit.tbl='contact_events' THEN
+                      IF lab_hit.col='receivable_id' AND lab_hit.should_pass THEN
+                        INSERT INTO k64f4b2_private.test_sources(company_id,receivable_id) VALUES(lab_a,lab_hit.sample);
+                      END IF;
+                      INSERT INTO k64f4b2_private.contact_events(company_id,event_id,sequence_no,receivable_id,memo,request_hash,created_by)
+                      VALUES(lab_a,lab_v,CASE WHEN lab_hit.col='sequence_no' THEN lab_hit.sample::bigint ELSE 2 END,
+                         CASE WHEN lab_hit.col='receivable_id' THEN lab_hit.sample ELSE 'SYN-SEED' END,
+                         CASE WHEN lab_hit.col='memo' THEN lab_hit.sample ELSE 'probe' END,
+                         CASE WHEN lab_hit.col='request_hash' THEN lab_hit.sample ELSE repeat('a',64) END,lab_u);
+                    ELSE RAISE EXCEPTION 'C21_UNKNOWN_COLUMN'; END IF;
+                    GET DIAGNOSTICS lab_count=ROW_COUNT;
+                    IF NOT lab_hit.should_pass OR lab_count IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'C21_UNEXPECTED_INSERT'; END IF;
+                    lab_inserted:=true;
+                    RAISE EXCEPTION USING ERRCODE='Z2101',MESSAGE='C21_REVERT_POSITIVE';
+                  EXCEPTION
+                    WHEN SQLSTATE 'Z2101' THEN
+                      IF NOT lab_inserted OR NOT lab_hit.should_pass OR SQLERRM<>'C21_REVERT_POSITIVE' THEN RAISE; END IF;
+                      lab_good:=lab_good+1;
+                    WHEN check_violation THEN
+                      GET STACKED DIAGNOSTICS lab_err_schema=SCHEMA_NAME,lab_err_table=TABLE_NAME,lab_err_name=CONSTRAINT_NAME;
+                      IF lab_hit.should_pass OR lab_inserted OR lab_err_schema IS DISTINCT FROM 'k64f4b2_private'
+                         OR lab_err_table IS DISTINCT FROM lab_hit.tbl OR lab_err_name IS DISTINCT FROM lab_expected_constraint
+                      THEN RAISE; END IF;
+                      lab_bad:=lab_bad+1;
+                  END;
+                END LOOP;
+                BEGIN
+                  UPDATE k64f4b2_private.contact_events SET memo='changed' WHERE company_id=lab_a AND event_id=lab_u;
+                  RAISE EXCEPTION 'C21_MUTATION_WAS_ALLOWED';
+                EXCEPTION WHEN SQLSTATE 'P0001' THEN
+                  IF SQLERRM IS DISTINCT FROM 'K64_F4B2_APPEND_ONLY' THEN RAISE; END IF;
+                  lab_mutations:=lab_mutations+1;
+                END;
+                BEGIN
+                  DELETE FROM k64f4b2_private.contact_events WHERE company_id=lab_a AND event_id=lab_u;
+                  RAISE EXCEPTION 'C21_DELETE_WAS_ALLOWED';
+                EXCEPTION WHEN SQLSTATE 'P0001' THEN
+                  IF SQLERRM IS DISTINCT FROM 'K64_F4B2_APPEND_ONLY' THEN RAISE; END IF;
+                  lab_mutations:=lab_mutations+1;
+                END;
+                IF lab_good<>18 OR lab_bad<>28 OR lab_mutations<>2
+                   OR (SELECT count(*) FROM k64f4b2_private.contact_events WHERE event_id=lab_u AND memo='fixture')<>1
+                   OR (SELECT count(*) FROM k64f4b2_private.test_companies)<>1
+                   OR (SELECT count(*) FROM k64f4b2_private.test_company_members)<>1
+                   OR (SELECT count(*) FROM k64f4b2_private.test_contact_grants)<>1
+                   OR (SELECT count(*) FROM k64f4b2_private.test_sessions)<>1
+                   OR (SELECT count(*) FROM k64f4b2_private.test_sources)<>1
+                   OR (SELECT count(*) FROM k64f4b2_private.contact_heads)<>1
+                   OR (SELECT count(*) FROM k64f4b2_private.contact_events)<>1
+                THEN RAISE EXCEPTION 'C21_BEHAVIOR_DRIFT'; END IF;
+          C21_CLOSE: |2
+                v_phase := 'verified';
+                RAISE EXCEPTION USING ERRCODE='K6421',MESSAGE='C21_REVERT_ALL';
+              EXCEPTION WHEN SQLSTATE 'K6421' THEN
+                IF v_phase IS DISTINCT FROM 'verified' OR SQLERRM IS DISTINCT FROM 'C21_REVERT_ALL'
+                   OR v_schema_n<>6 OR v_table_n<>168 OR v_column_n<>384 OR v_function_n<>3
+                   OR lab_defs<>18 OR lab_good<>18 OR lab_bad<>28 OR lab_mutations<>2
+                THEN RAISE; END IF;
+                v_unwound := true;
+              END;
+              IF v_unwound IS DISTINCT FROM true OR pg_catalog.pg_backend_pid() IS DISTINCT FROM v_pid
+                 OR v_ns IS NULL OR v_fun IS NULL
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n WHERE n.oid=v_ns)
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_class c WHERE c.relnamespace=v_ns)
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid=v_fun OR p.pronamespace=v_ns)
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_type t WHERE t.typnamespace=v_ns)
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k WHERE k.connamespace=v_ns)
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_default_acl d WHERE d.defaclnamespace=v_ns)
+              THEN RAISE EXCEPTION 'C8_INNER_ROLLBACK_NOT_CONFIRMED'; END IF;
+              IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace o WHERE pg_catalog.lower(o.nspname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles o WHERE pg_catalog.lower(o.rolname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_class o WHERE pg_catalog.lower(o.relname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc o WHERE pg_catalog.lower(o.proname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_policy o WHERE pg_catalog.lower(o.polname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_type o WHERE pg_catalog.lower(o.typname::text) LIKE 'k64%')
+                 OR EXISTS (SELECT 1 FROM pg_catalog.pg_trigger o WHERE pg_catalog.lower(o.tgname::text) LIKE 'k64%')
+              THEN RAISE EXCEPTION 'C8_K64_RESIDUE'; END IF;
+              IF lab_ref IS NULL OR EXISTS (SELECT FROM pg_namespace WHERE oid=lab_ref OR nspname='c21_reference')
+                 OR EXISTS (SELECT FROM pg_class WHERE relnamespace=lab_ref)
+                 OR EXISTS (SELECT FROM pg_type WHERE typnamespace=lab_ref)
+                 OR EXISTS (SELECT FROM pg_constraint WHERE connamespace=lab_ref)
+                 OR EXISTS (SELECT FROM pg_event_trigger)
+              THEN RAISE EXCEPTION 'C21_REFERENCE_REMAINS'; END IF;
+              PERFORM set_config('c21.receipt',concat_ws('|',v_pid,v_schema_n,v_table_n,v_column_n,v_function_n,
+                     lab_defs,lab_good,lab_bad,lab_mutations,lab_keys,'INNER_REVERTED'),true);
+            END;
+            $c21_synthetic$ LANGUAGE plpgsql;
+          C21_TX: |2
+            BEGIN;
+            SET LOCAL search_path TO pg_catalog, pg_temp;
+            SET LOCAL lock_timeout = '3s';
+            SET LOCAL statement_timeout = '20s';
+            SET LOCAL idle_in_transaction_session_timeout = '15s';
+            SET LOCAL transaction_timeout = '45s';
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          exec env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" C21_RUN=creation-only C21_FIXTURE="$C21_FIXTURE" C21_PRE="$C21_PRE" C21_DDL="$C21_DDL" C21_INVENTORY="$C21_INVENTORY" C21_REFERENCE="$C21_REFERENCE" C21_TESTS="$C21_TESTS" C21_CLOSE="$C21_CLOSE" C21_TX="$C21_TX" /usr/bin/python3 -I -S -B - <<'C21_CONTROLLER'
+          import hashlib, json, os, re, select, signal, subprocess as sp, sys, tempfile, time, uuid
+
+          IMAGE = "docker.io/library/postgres@sha256:c7a16500f728a9c09731e772f228ee7a29615585e8019772f05b620522f62d03"
+          IMAGE_ID = "sha256:850a2f036953dbe09006295666ee46737e4a15f9ede370bf3bf5718ec0a9e087"
+          P = "/usr/lib/postgresql/17/bin/"
+          D = "/lab/db"
+          S = "/lab/socket"
+          TARGET = ["-h", S, "-p", "5432", "-U", "postgres", "-d", "postgres"]
+          PSQL = [P+"psql", "-XAtw", "-P", "pager=off", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse", *TARGET]
+          CLEAN = ["/usr/bin/env", "-i", "PATH="+P+":/usr/bin:/bin", "HOME=/lab", "LC_ALL=C", "PGCONNECT_TIMEOUT=5"]
+          ACTOR_PSQL = PSQL.copy()
+          ACTOR_PSQL[ACTOR_PSQL.index("VERBOSITY=terse")] = "VERBOSITY=verbose"
+          ACTOR_PSQL += ["-v","SHOW_CONTEXT=errors"]
+          ADMIN = PSQL.copy()
+          ADMIN[ADMIN.index("-U")+1] = "c21_bootstrap"
+          BOOT = TARGET.copy()
+          BOOT[BOOT.index("-U")+1] = "c21_bootstrap"
+          MARKER = "lab_"+uuid.uuid4().hex
+          EXPECTED = {'FIXTURE': '68cc9ec930649728c97b5d2911fb0c716211182e4217c9ec3b34dbf1df898ada', 'PRE': '77c4466f4c1bfdbe56636b26c0688ce94aeb39cd63fead53c664a03c2082f40f', 'DDL': 'e9986ad3a85810d1dea74e9657edf690c95a019ec09d3e5f6ed0d05e71acbb6b', 'INVENTORY': 'c555c7bc50e3437da32864eef17c6b347da937b76c18ac1e9e9000c085389be1', 'REFERENCE': '500a4721d8eaa9e780d7522163593072cb61afdb4cfc8c2018fe2938980d3c9b', 'TESTS': '6c3c7ce4a10f53aac03976794bbafdfdeac3b0a8ae997e02904f2d2ecec38655', 'CLOSE': 'd744b14fe328a0dda17eb32f9c65ea0a18bffab89752a112f462c862e599e725', 'TX': '3f5031f2ef339aa300f167a2734ecdd88f561870b9d7edf634d8d5393e6db94e'}
+          PARTS = {}
+          ACTID = "SELECT pg_backend_pid(),(extract(epoch FROM backend_start)*1000000)::bigint FROM pg_stat_activity WHERE pid=pg_backend_pid() AND application_name='c21_actor' AND current_user='postgres' AND session_user='postgres' AND current_setting('c21.identity')='"+MARKER+"';"
+          IDENT = """SELECT current_setting('server_version_num'),current_setting('data_directory'),
+          current_setting('listen_addresses'),current_setting('unix_socket_directories'),current_user,
+          current_database(),inet_server_addr() IS NULL,(SELECT count(*) FROM pg_event_trigger),
+          (SELECT count(*) FROM pg_namespace WHERE nspname IN ('k64f4b2_private','c21_reference')),
+          current_setting('c21.identity'),system_identifier FROM pg_control_system();"""
+          GONE = "SELECT count(*) FROM pg_namespace WHERE nspname IN ('k64f4b2_private','c21_reference');"
+          BASE = """SELECT jsonb_build_array(
+           (SELECT jsonb_agg(x ORDER BY x.oid) FROM (SELECT oid,rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolbypassrls FROM pg_roles) x),
+           (SELECT jsonb_agg(g ORDER BY g.oid) FROM pg_auth_members g),
+           (SELECT jsonb_agg(n ORDER BY n.oid) FROM pg_namespace n),
+           (SELECT jsonb_agg(d ORDER BY d.oid) FROM pg_default_acl d),
+           (SELECT jsonb_agg(e ORDER BY e.oid) FROM pg_event_trigger e),
+           (SELECT datacl FROM pg_database WHERE datname=current_database()));"""
+          TMPFS = {"/lab":"rw,noexec,nosuid,nodev,mode=1777,size=384m",
+                   "/tmp":"rw,noexec,nosuid,nodev,mode=1777,size=32m",
+                   "/var/lib/postgresql/data":"rw,noexec,nosuid,nodev,mode=0700,size=8m"}
+          CLI = ["/usr/bin/docker","--host","unix:///var/run/docker.sock"]
+          HOSTENV = {"PATH":"/usr/bin:/bin","HOME":os.environ["HOME"],"LC_ALL":"C"}
+          claims = {}
+          owned = []
+          actor = None
+          actor_err = None
+          phase = "preflight"
+          proof = {}
+          def require(ok):
+              if not ok:
+                  raise ValueError("unexpected result")
+          def digest(b):
+              return hashlib.sha256(b).hexdigest()
+          def docker(*args, data=b"", timeout=40):
+              p = sp.run([*CLI, *args],env=HOSTENV,input=data,capture_output=True,timeout=timeout)
+              require(p.returncode == 0 and not p.stderr)
+              return p.stdout
+          def inside(cid,*argv,data=b""):
+              require(cid in owned)
+              return docker("exec","-i",cid,*CLEAN,*argv,data=data)
+          def read(cid,stmt,as_admin=False):
+              cli = ADMIN if as_admin else PSQL
+              b = inside(cid,"PGAPPNAME=c21_observer",*cli,"-q","-c",stmt)
+              require(b.endswith(b"\n") and b.count(b"\n")==1)
+              return b[:-1].decode("utf-8")
+          def start(suffix):
+              name = "c21-"+uuid.uuid4().hex+"-"+suffix
+              opts = [item for k,v in TMPFS.items() for item in ("--tmpfs",k+":"+v)]
+              token = uuid.uuid4().hex
+              claims[name] = token
+              cid = docker("create","--name",name,"--label","c21.job="+token,"--pull=never","--platform=linux/amd64",
+                           "--network=none","--init","--ipc=private","--user=999:999","--read-only","--cap-drop=ALL",
+                           "--security-opt=no-new-privileges","--pids-limit=128","--memory=768m",
+                           "--entrypoint=/bin/sleep",*opts,IMAGE,"infinity").decode().strip()
+              require(re.fullmatch("[0-9a-f]{64}",cid) and cid not in owned)
+              owned.append(cid)
+              require(docker("start",cid).decode().strip()==cid)
+              meta, = json.loads(docker("container","inspect",cid))
+              h = meta["HostConfig"]
+              require(meta["Image"]==IMAGE_ID and meta["Id"]==cid and meta["Name"]=="/"+name
+                      and meta["Config"]["Labels"]["c21.job"]==token and meta["Config"]["User"]=="999:999" and meta["State"]["Running"]
+                      and h["NetworkMode"]=="none" and h["IpcMode"]=="private" and h["Init"] and h["ReadonlyRootfs"] and not h["Privileged"]
+                      and not h["Binds"] and not h["PortBindings"] and not h["VolumesFrom"]
+                      and h["CapDrop"]==["ALL"] and any(x in h["SecurityOpt"] for x in ("no-new-privileges","no-new-privileges=true"))
+                      and h["Tmpfs"]==TMPFS and all(m["Type"]=="tmpfs" and m["Destination"] in TMPFS for m in meta["Mounts"]))
+              inside(cid,"mkdir","-m","700",S)
+              inside(cid,P+"initdb","-D",D,"-U","c21_bootstrap","--encoding=UTF8","--locale=C","--auth-local=trust","--auth-host=reject")
+              opts = "-k "+S+" -c listen_addresses= -c unix_socket_permissions=0700 -c statement_timeout=15000 -c idle_in_transaction_session_timeout=60000"
+              opts += " -c c21.identity="+MARKER
+              inside(cid,P+"pg_ctl","-D",D,"-l","/lab/server.log","-o",opts,"-t","25","-w","start")
+              ident = read(cid,IDENT,True).split("|")
+              require(ident[:-1]==["170012",D,"",S,"c21_bootstrap","postgres","t","0","0",MARKER] and re.fullmatch("[0-9]{16,20}",ident[-1]))
+              return cid,ident
+          def snapshot(cid,ident):
+              require(read(cid,IDENT,True).split("|")==ident)
+              b = inside(cid,P+"pg_dump",*BOOT,"-w","--schema-only")
+              key = re.findall(rb"(?m)^\\restrict ([A-Za-z0-9]+)$",b)
+              require(len(key)==1 and re.findall(rb"(?m)^\\unrestrict ([A-Za-z0-9]+)$",b)==key)
+              require(b"k64f4b2_private" not in b and b"c21_reference" not in b)
+              ddl = re.sub(rb"(?m)^(\\(?:un)?restrict) [A-Za-z0-9]+$",rb"\1 NORMALIZED",b)
+              return [digest(ddl),digest(read(cid,BASE,True).encode())]
+          SECTIONS = ("PRE","DDL","INVENTORY","REFERENCE","TESTS","CLOSE")
+          LIMIT = 65536
+
+          def safe_diag(buf, reason, phase, parts):
+              if reason not in ("PRECHECK","WRITE","TIMEOUT","READ","EOF","LIMIT","FRAME","UNEXPECTED","PROCESS"):
+                  reason = "UNKNOWN"
+              info = dict(reason=reason,sqlstate=None,section=None,do_line=None,guard=None)
+              errors = list(re.finditer(rb'(?m)^(?:psql:<stdin>:[0-9]{1,7}: +)?(?:ERROR|FATAL|PANIC): +([0-9A-Z]{5}): +([^\r\n]*)(?=\r?\n)',buf[:LIMIT]))
+              if len(errors)!=1 or errors[0][1]==b"00000":
+                  return info
+              err=errors[0]
+              info["sqlstate"]=err[1].decode("ascii")
+              if phase!="p1-transaction":
+                  return info
+              # Only match the exact, fixed exceptions in the pinned DO. Never echo message text.
+              guard=err[2].decode("ascii","replace")
+              if err[1]==b"P0001" and re.fullmatch("[A-Z][A-Z0-9_]{1,69}",guard):
+                  hits=[k for k in SECTIONS if "RAISE EXCEPTION '"+guard+"'" in parts[k]]
+                  if hits:
+                      info["guard"]=guard
+                      if len(hits)==1:
+                          info["section"]=hits[0]
+              context=buf[err.end():LIMIT]
+              lines=re.findall(rb'(?m)^(?:CONTEXT: +)?PL/pgSQL function inline_code_block line ([1-9][0-9]{0,4}) (?:at|during|while) [^\r\n]+(?=\r?\n)',context)
+              # Compiler reports are approximate and cannot prove which section ran.
+              near=re.findall(rb'(?m)^(?:CONTEXT: +)?compilation of PL/pgSQL function "inline_code_block" near line ([1-9][0-9]{0,4})(?=\r?\n)',context)
+              if not lines and len(near)==1 and int(near[0])<=sum(parts[k].count("\n") for k in SECTIONS):
+                  info["near_line"]=int(near[0])
+              if len(lines)==1:
+                  line=int(lines[0])
+                  end=0
+                  for key in SECTIONS:
+                      end+=parts[key].count("\n")
+                      if line<=end:
+                          if info["section"] not in (None,key):
+                              info["section"]=None
+                              break
+                          info.update(do_line=line,section=key)
+                          break
+              return info
+
+          def frame(read_chunk, expected, phase, parts):
+              buf=b""
+              reason="READ"
+              try:
+                  while True:
+                      if len(buf)>=LIMIT:
+                          reason="LIMIT"
+                          break
+                      chunk=read_chunk(min(4096,LIMIT-len(buf)))
+                      if not chunk:
+                          reason="EOF"
+                          break
+                      buf+=chunk
+                      if len(buf)>LIMIT:
+                          reason="LIMIT"
+                          break
+                      if re.search(rb'(?m)^C21_END [^\n]*\n',buf):
+                          reason="FRAME"
+                          lines=buf.decode("utf-8").split("\n")
+                          if lines[-2:]!=["C21_END 00000",""] or any(x.startswith("C21_END ") for x in lines[:-2]):
+                              break
+                          if expected is not None and lines[:-2]!=expected:
+                              reason="UNEXPECTED"
+                              break
+                          return lines[:-2],None
+              except TimeoutError:
+                  reason="TIMEOUT"
+              except (OSError,UnicodeError,ValueError):
+                  pass
+              return None,safe_diag(buf,reason,phase,parts)
+
+          def exchange(statement,expected=None):
+              reason="PRECHECK"
+              diag=None
+              try:
+                  require(actor.poll() is None and os.fstat(actor_err.fileno()).st_size==0)
+                  reason="WRITE"
+                  payload=(statement.rstrip("\n")+"\n\\echo C21_END :SQLSTATE\n").encode("utf-8")
+                  require(actor.stdin.write(payload)==len(payload))
+                  actor.stdin.flush()
+                  until=time.monotonic()+27
+                  def read_chunk(size):
+                      wait=until-time.monotonic()
+                      if wait<=0 or not select.select([actor.stdout],[],[],wait)[0]:
+                          raise TimeoutError()
+                      return os.read(actor.stdout.fileno(),size)
+                  reason="READ"
+                  lines,diag=frame(read_chunk,expected,phase,PARTS)
+                  require(diag is None)
+                  reason="PROCESS"
+                  require(actor.poll() is None and os.fstat(actor_err.fileno()).st_size==0)
+                  return lines
+              except Exception:
+                  print("C23_DIAG "+json.dumps(diag or safe_diag(b"",reason,phase,PARTS),sort_keys=True),flush=True)
+                  raise
+          def observe(cid,identity,state):
+              pid,stamp_us=identity.split("|")
+              require(re.fullmatch("[0-9]+",pid) and re.fullmatch("[0-9]{15,18}",stamp_us))
+              q=("SELECT state,pg_backend_pid()<>pid,xact_start IS NULL,("+GONE[:-1]+") "
+                 "FROM pg_stat_activity WHERE application_name='c21_actor' AND datname=current_database() AND usename='postgres' "
+                 "AND pid="+pid+" AND (extract(epoch FROM backend_start)*1000000)::bigint="+stamp_us+";")
+              require(read(cid,q).split("|")==[state,"t","t" if state=="idle" else "f","0"])
+              proof.setdefault("states",[]).append(state)
+          def exercise(a,ident):
+              global actor,actor_err,phase
+              with tempfile.TemporaryFile() as err:
+                  actor_err = err
+                  actor = sp.Popen([*CLI,"exec","-i",a,*CLEAN,"PGAPPNAME=c21_actor",
+                                    "/bin/sh","-c",'exec "$@" 2>&1',"actor","/usr/bin/stdbuf","-oL","-eL",*ACTOR_PSQL],env=HOSTENV,stdin=sp.PIPE,stdout=sp.PIPE,stderr=err)
+                  identity, = exchange(ACTID)
+                  observe(a,identity,"idle")
+                  phase="begin"
+                  for i,s in enumerate(PARTS["TX"].splitlines()):
+                      exchange(s,["BEGIN" if i==0 else "SET"])
+                  observe(a,identity,"idle in transaction")
+                  phase="p1-socket-recheck"
+                  require(read(a,IDENT,True).split("|")==ident)
+                  phase="p1-transaction"
+                  exchange("".join(PARTS[k] for k in SECTIONS),["DO"])
+                  phase="inner-receipt"
+                  pid=identity.split("|")[0]
+                  exchange("SELECT current_setting('c21.receipt',true);",[pid+"|6|168|384|3|18|18|28|2|6642ffb35a714eb13cb70801f6c84aaaaf1390a91ba4c05923d1d2368d3aea8e|INNER_REVERTED"])
+                  exchange(ACTID,[identity])
+                  exchange(GONE,["0"])
+                  observe(a,identity,"idle in transaction")
+                  phase="outer-rollback"
+                  exchange("ROLLBACK;",["ROLLBACK"])
+                  observe(a,identity,"idle")
+                  exchange(ACTID,[identity])
+                  exchange("SELECT coalesce(current_setting('c21.receipt',true),'')='';",["t"])
+                  exchange(GONE,["0"])
+                  observe(a,identity,"idle")
+                  proof.update(acl_hash="6642ffb35a714eb13cb70801f6c84aaaaf1390a91ba4c05923d1d2368d3aea8e",schema=6,table=168,column=384,function=3,definitions=18,positive=18,negative=28,append_only=2,
+                               same_backend=True,inner_reverted=True,outer_rollback=True)
+                  actor.stdin.close()
+                  require(actor.wait(12)==0 and actor.stdout.read()==b"")
+                  err.seek(0)
+                  require(not err.read())
+                  require(read(a,"SELECT count(*) FROM pg_stat_activity WHERE application_name='c21_actor';")=="0")
+                  proof["actor"] = "same PID and backend_start, then closed"
+          def execute():
+              global phase
+              require(os.environ.get("C21_RUN")=="creation-only" and os.uname().machine=="x86_64")
+              require(os.path.isabs(HOSTENV["HOME"]) and os.path.isdir(HOSTENV["HOME"]))
+              for k,h in EXPECTED.items():
+                  data=os.environ["C21_"+k].rstrip("\n")+"\n"
+                  require(digest(data.encode("utf-8"))==h)
+                  PARTS[k]=data.replace("@@IDENTITY@@",MARKER)
+              phase = "image"
+              docker("pull","--platform=linux/amd64",IMAGE,timeout=150)
+              img, = json.loads(docker("image","inspect",IMAGE))
+              require(img["Id"]==IMAGE_ID and img["Architecture"]=="amd64" and img["Os"]=="linux")
+              phase="fresh-lab"
+              a,ident=start("only")
+              phase="synthetic-members"
+              require(inside(a,*ADMIN,"-q","-1","-f","-",data=PARTS["FIXTURE"].encode())==b"")
+              phase="initial-snapshot"
+              baseline=snapshot(a,ident)
+              phase="open"
+              exercise(a,ident)
+              phase="final-snapshot"
+              after=snapshot(a,ident)
+              require(after==baseline)
+              proof.update(grantors_checked=9,platform_hooks=0,pg="17.12",before=baseline,after=after)
+              phase="shutdown"
+              inside(a,P+"pg_ctl","-D",D,"-w","-t","25","-m","fast","stop")
+          def clean():
+              ok = True
+              if actor is not None and actor.poll() is None:
+                  try:
+                      actor.kill()
+                      actor.wait(5)
+                  except Exception:
+                      ok = False
+              removed = set()
+              for name,token in reversed(list(claims.items())):
+                  try:
+                      filt = ["ps","-aq","--no-trunc","--filter","name=^/"+name+"$","--filter","label=c21.job="+token]
+                      cid = docker(*filt).decode().strip()
+                      require(re.fullmatch("[0-9a-f]{64}",cid))
+                      meta, = json.loads(docker("container","inspect",cid))
+                      require(meta["Id"]==cid and meta["Image"]==IMAGE_ID and meta["Name"]=="/"+name
+                              and meta["Config"]["Labels"]["c21.job"]==token)
+                      require(docker("rm","-f","-v",cid).decode().strip()==cid)
+                      require(not docker("ps","-aq","--no-trunc","--filter","id="+cid).strip() and not docker(*filt).strip())
+                      removed.add(cid)
+                  except Exception:
+                      ok = False
+              return ok and removed==set(owned) and len(removed)==len(claims)
+          def interrupt(*_):
+              raise InterruptedError()
+          def main():
+              done=False
+              for sig in (signal.SIGINT,signal.SIGTERM):
+                  signal.signal(sig,interrupt)
+              try:
+                  execute()
+                  done=True
+              except (Exception,KeyboardInterrupt):
+                  print("STOP phase="+phase,flush=True)
+              finally:
+                  cleared=clean()
+              if not (done and cleared and len(owned)==1):
+                  print("NO-GO cleanup="+("checked-for-tracked-ids" if cleared else "unconfirmed"))
+                  return 1
+              require(proof["states"]==["idle","idle in transaction","idle in transaction","idle","idle"])
+              proof.update(removed=1,release="P1 HOLD / NO-GO")
+              print("C23_DISPOSABLE_ONLY "+json.dumps(proof,sort_keys=True))
+              print("ONE_CONTAINER_REMOVED / P1 HOLD / NO-GO")
+              return 0
+          if __name__=="__main__":
+              sys.exit(main())
+          C21_CONTROLLER
