@@ -1,8 +1,8 @@
-name: K65 UI01D chromium browser without apt actual-CSS proof
+name: K65 UI01E CJK font-enabled isolated ERP payment layout proof
 
 on:
   push:
-    branches: [codex/k65ui01d-chromium-no-apt-20261214]
+    branches: [codex/k65ui01e-cjk-font-evidence-20261214]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ env:
 
 jobs:
   scope:
-    if: github.ref == 'refs/heads/codex/k65ui01d-chromium-no-apt-20261214'
+    if: github.ref == 'refs/heads/codex/k65ui01e-cjk-font-evidence-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PARENT=05a097079a68248b8b6dbce78e8b951543bcf9e5
+          PARENT=ba6b67e4c361ca844d31669da25b712b8ec2019d
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $PARENT"
           git diff --check "$PARENT" HEAD
           git diff --name-only "$PARENT" HEAD | sort > /tmp/k65-files
@@ -51,6 +51,19 @@ jobs:
         run: |
           python -m pip install playwright==1.57.0
           python -m playwright install chromium
+      - name: Verify Traditional Chinese CJK fonts using official Ubuntu sources only
+        shell: bash
+        run: |
+          set -euo pipefail
+          UBUNTU_SOURCES=/etc/apt/sources.list.d/ubuntu.sources
+          test -r "$UBUNTU_SOURCES"
+          # Disable all third-party APT sources for these commands; never use Microsoft's 403 endpoint.
+          sudo apt-get -o Dir::Etc::sourcelist="$UBUNTU_SOURCES" -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist="$UBUNTU_SOURCES" -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk
+          fc-cache -f
+          fc-match -f '%{family}\n' 'sans-serif:lang=zh-tw' | tee /tmp/k65-font-match.txt
+          grep -Eiq 'Noto Sans CJK|Noto Sans TC' /tmp/k65-font-match.txt
+          echo 'PASS: Traditional Chinese font is available to isolated Chromium'
       - name: Exercise shipped payment UI and CSS at five widths with synthetic records only
         run: python .k65-ui01b-tests/payment_cards_actual_browser.py
       - name: Preserve screenshots and checks even after failure
