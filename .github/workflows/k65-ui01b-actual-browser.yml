@@ -1,8 +1,8 @@
-name: K65 UI01B isolated payment cards actual-CSS browser proof
+name: K65 UI01C corrected 900px expectation actual-CSS browser proof
 
 on:
   push:
-    branches: [codex/k65ui01b-actual-ui-proof-20261214]
+    branches: [codex/k65ui01c-900px-expectation-20261214]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ env:
 
 jobs:
   scope:
-    if: github.ref == 'refs/heads/codex/k65ui01b-actual-ui-proof-20261214'
+    if: github.ref == 'refs/heads/codex/k65ui01c-900px-expectation-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PARENT=952bfb5c3f87a7d1433975bb6e715a8e89cf314b
+          PARENT=bb71bb7ffc74066df517831425679d6431d431c7
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $PARENT"
           git diff --check "$PARENT" HEAD
           git diff --name-only "$PARENT" HEAD | sort > /tmp/k65-files
