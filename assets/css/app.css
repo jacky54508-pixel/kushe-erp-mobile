@@ -1623,3 +1623,39 @@ html,body,.app-shell{max-width:100%;overflow-x:hidden}
 #mfaView .mfa-trust-option input{width:18px;height:18px;flex:0 0 18px;margin:1px 0 0;accent-color:#176fe8}
 #mfaView .mfa-trust-hint{max-width:390px;margin:7px auto 13px;color:#6a7a8d;font-size:11px;line-height:1.55}
 @media(max-width:620px){#mfaView .mfa-trust-option{font-size:12px}#mfaView .mfa-trust-hint{font-size:10.5px}}
+
+/* K65-UI-01 payment card layout fallback.
+   Presentation only. Applies when optional payment CSS is missing or stale.
+   All selectors are scoped to existing read-only payment components. */
+.k592-panel .k592-tiles,.k62-panel .k62-grid,.k63-panel .k63-grid,.k593-panel .k593-buttons{display:grid;gap:10px;min-width:0;margin:13px 0}
+.k592-panel .k592-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.k62-panel .k62-grid,.k63-panel .k63-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+.k593-panel .k593-buttons{grid-template-columns:repeat(3,minmax(0,1fr))}
+.k592-panel .k592-card,.k62-panel .k62-tile,.k63-panel .k63-tile,.k593-panel .k593-button{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0;min-height:112px;padding:12px;border:1px solid #dbe6ee;border-radius:10px;background:#f7fafc;color:#24445c;font:inherit;text-align:left;white-space:normal;cursor:pointer}
+.k592-panel .k592-card span,.k62-panel .k62-tile span,.k63-panel .k63-tile span{font-size:.8rem;line-height:1.5;color:#597187}
+.k592-panel .k592-card strong,.k62-panel .k62-tile strong,.k63-panel .k63-tile strong{font-size:1.12rem;line-height:1.3;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.k592-panel .k592-card small,.k62-panel .k62-tile small,.k63-panel .k63-tile small,.k593-panel .k593-button small{font-size:.72rem;line-height:1.5;color:#657d90;overflow-wrap:anywhere}
+.k593-panel .k593-button{position:relative;padding-right:40px}
+.k593-panel .k593-button strong{font-size:.84rem;line-height:1.4;overflow-wrap:anywhere}
+.k593-panel .k593-state{position:absolute;top:12px;right:10px;font-size:.72rem}
+.k592-panel .k592-card:hover,.k62-panel .k62-tile:hover,.k63-panel .k63-tile:hover,.k593-panel .k593-button:hover{border-color:#6698b9}
+@media(max-width:1280px){.k62-panel .k62-grid,.k63-panel .k63-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){.k592-panel .k592-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){.k593-panel .k593-buttons{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.k62-panel .k62-grid,.k63-panel .k63-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.k592-panel .k592-tiles,.k62-panel .k62-grid,.k63-panel .k63-grid,.k593-panel .k593-buttons{gap:7px}.k592-panel .k592-card,.k62-panel .k62-tile,.k63-panel .k63-tile,.k593-panel .k593-button{min-height:0;padding:10px}.k592-panel .k592-card strong,.k62-panel .k62-tile strong,.k63-panel .k63-tile strong{font-size:1.02rem}}
+@media(max-width:350px){.k62-panel .k62-grid,.k63-panel .k63-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* K65-UI-01B: stronger, #projectsApp-only payment card layout guard.
+   Deliberately presentation-only; no visibility, pressed-state or event changes. */
+#projectsApp > .k592-panel .k592-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;min-width:0}
+#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;min-width:0}
+#projectsApp > .k593-panel .k593-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;min-width:0}
+#projectsApp > .k592-panel .k592-card,#projectsApp > .k62-panel .k62-tile,#projectsApp > .k63-panel .k63-tile,#projectsApp > .k593-panel .k593-button{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;width:100%;min-width:0;max-width:100%;gap:7px;text-align:left;white-space:normal;font:inherit}
+#projectsApp > .k592-panel .k592-card :is(span,strong,small),#projectsApp > .k62-panel .k62-tile :is(span,strong,small),#projectsApp > .k63-panel .k63-tile :is(span,strong,small),#projectsApp > .k593-panel .k593-button :is(span,strong,small){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:1280px){#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){#projectsApp > .k592-panel .k592-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){#projectsApp > .k593-panel .k593-buttons{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){#projectsApp > .k592-panel .k592-tiles,#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid,#projectsApp > .k593-panel .k593-buttons{gap:7px}}
+@media(max-width:350px){#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid{grid-template-columns:minmax(0,1fr)}}
