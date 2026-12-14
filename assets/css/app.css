@@ -1645,3 +1645,17 @@ html,body,.app-shell{max-width:100%;overflow-x:hidden}
 @media(max-width:720px){.k62-panel .k62-grid,.k63-panel .k63-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.k592-panel .k592-tiles,.k62-panel .k62-grid,.k63-panel .k63-grid,.k593-panel .k593-buttons{gap:7px}.k592-panel .k592-card,.k62-panel .k62-tile,.k63-panel .k63-tile,.k593-panel .k593-button{min-height:0;padding:10px}.k592-panel .k592-card strong,.k62-panel .k62-tile strong,.k63-panel .k63-tile strong{font-size:1.02rem}}
 @media(max-width:350px){.k62-panel .k62-grid,.k63-panel .k63-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* K65-UI-01B: stronger, #projectsApp-only payment card layout guard.
+   Deliberately presentation-only; no visibility, pressed-state or event changes. */
+#projectsApp > .k592-panel .k592-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;min-width:0}
+#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;min-width:0}
+#projectsApp > .k593-panel .k593-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;min-width:0}
+#projectsApp > .k592-panel .k592-card,#projectsApp > .k62-panel .k62-tile,#projectsApp > .k63-panel .k63-tile,#projectsApp > .k593-panel .k593-button{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;width:100%;min-width:0;max-width:100%;gap:7px;text-align:left;white-space:normal;font:inherit}
+#projectsApp > .k592-panel .k592-card :is(span,strong,small),#projectsApp > .k62-panel .k62-tile :is(span,strong,small),#projectsApp > .k63-panel .k63-tile :is(span,strong,small),#projectsApp > .k593-panel .k593-button :is(span,strong,small){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:1280px){#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){#projectsApp > .k592-panel .k592-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){#projectsApp > .k593-panel .k593-buttons{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){#projectsApp > .k592-panel .k592-tiles,#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid,#projectsApp > .k593-panel .k593-buttons{gap:7px}}
+@media(max-width:350px){#projectsApp > .k62-panel .k62-grid,#projectsApp > .k63-panel .k63-grid{grid-template-columns:minmax(0,1fr)}}
