@@ -1,0 +1,78 @@
+name: K66-03 actual ERP daily multi-house synthetic end-to-end audit
+on:
+  push:
+    branches: [codex/k66-03-daily-multi-house-audit-20261214]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/codex/k66-03-daily-multi-house-audit-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Strictly allow only the two new isolated test files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=913804a1917244c6a57e61038ca3634af2ba67dd
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort > /tmp/k66-03-files
+          printf '%s\n' '.github/workflows/k66-03-daily-multi-house.yml' '.k66-03-tests/daily_multi_house.py' | sort | diff -u - /tmp/k66-03-files
+          test "$(git rev-parse HEAD:assets/js/commissions.js)" = "$(git rev-parse "$BASE":assets/js/commissions.js)"
+          test "$(git rev-parse HEAD:assets/js/erp-store.js)" = "$(git rev-parse "$BASE":assets/js/erp-store.js)"
+          test "$(git rev-parse HEAD:index.html)" = "$(git rev-parse "$BASE":index.html)"
+          python -m py_compile .k66-03-tests/daily_multi_house.py
+          echo 'PASS: only new disposable browser source/tests; no formal ERP writers altered'
+
+  browser:
+    needs: [source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned isolated Chromium without third-party APT repositories
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+      - name: Real original ERP UI, Store, reload, unbilled, salary, commission and billing synthetic integration
+        run: python .k66-03-tests/daily_multi_house.py
+      - name: Preserve failed or successful fabricated-only evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k66-03-daily-multi-house-evidence
+          path: /tmp/k66-03-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  required:
+    needs: [source, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed if any individual protection or browser acceptance failed
+        env:
+          SOURCE: ${{ needs.source.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE" = success
+          test "$BROWSER" = success
+          echo 'PASS: synthetic K66-03 only, no main/beta merge or production deployment'
