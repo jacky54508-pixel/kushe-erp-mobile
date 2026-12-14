@@ -1,0 +1,79 @@
+name: K65 UI01B isolated payment cards actual-CSS browser proof
+
+on:
+  push:
+    branches: [codex/k65ui01b-actual-ui-proof-20261214]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  scope:
+    if: github.ref == 'refs/heads/codex/k65ui01b-actual-ui-proof-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fail closed on any source modification or nonisolated parent
+        shell: bash
+        run: |
+          set -euo pipefail
+          PARENT=952bfb5c3f87a7d1433975bb6e715a8e89cf314b
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $PARENT"
+          git diff --check "$PARENT" HEAD
+          git diff --name-only "$PARENT" HEAD | sort > /tmp/k65-files
+          printf '%s\n' '.github/workflows/k65-ui01b-actual-browser.yml' '.k65-ui01b-tests/payment_cards_actual_browser.py' | sort | diff -u - /tmp/k65-files
+          test "$(git show "$PARENT:assets/css/app.css" | sha256sum | cut -d' ' -f1)" = "$(sha256sum assets/css/app.css | cut -d' ' -f1)"
+          test "$(git show "$PARENT:index.html" | sha256sum | cut -d' ' -f1)" = "$(sha256sum index.html | cut -d' ' -f1)"
+          python -m py_compile .k65-ui01b-tests/payment_cards_actual_browser.py
+          echo 'PASS: exact source unchanged; isolated evidence-only branch'
+
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Exercise shipped payment UI and CSS at five widths with synthetic records only
+        run: python .k65-ui01b-tests/payment_cards_actual_browser.py
+      - name: Preserve screenshots and checks even after failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k65-ui01b-actual-browser-evidence
+          path: /tmp/k65-ui01b-browser-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed until every actual CSS browser proof passes
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'PASS: candidate presentation isolated browser evidence only; no formal release.'
