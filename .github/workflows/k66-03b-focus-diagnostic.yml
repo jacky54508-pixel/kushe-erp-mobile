@@ -1,0 +1,80 @@
+name: K66-03B isolated original ERP salary focus diagnosis (no saves)
+
+on:
+  push:
+    branches: [codex/k66-03b-focus-repro-20261214]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/codex/k66-03b-focus-repro-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: One-parent, two-test-files, unchanged genuine ERP safety source gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=913804a1917244c6a57e61038ca3634af2ba67dd
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort >/tmp/k66-03b-diff
+          printf '%s\n' '.github/workflows/k66-03b-focus-diagnostic.yml' '.k66-03b-tests/focus_diagnostic.py' | sort | diff -u - /tmp/k66-03b-diff
+          for path in assets/js/commissions.js assets/js/erp-store.js assets/js/cloud-sync.js assets/js/daily-draft-review.js index.html; do
+            test "$(git rev-parse "HEAD:$path")" = "$(git rev-parse "$BASE:$path")"
+          done
+          python -m py_compile .k66-03b-tests/focus_diagnostic.py
+          echo 'PASS K66-03B: no production source change; only synthetic evidence scripts'
+
+  browser:
+    needs: [source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare original ERP isolated Chromium fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+      - name: Original daily form DOM/focus instrumentation on disposable fake records
+        run: python .k66-03b-tests/focus_diagnostic.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k66-03b-focus-only-trace-evidence
+          path: /tmp/k66-03b-focus-proof/
+          if-no-files-found: warn
+          retention-days: 14
+
+  required:
+    if: always()
+    needs: [source, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed if source or diagnostic browser evidence is missing
+        env:
+          SOURCE: ${{ needs.source.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE" = success
+          test "$BROWSER" = success
+          echo 'PASS diagnostic only; NOT financial/formal release acceptance'
