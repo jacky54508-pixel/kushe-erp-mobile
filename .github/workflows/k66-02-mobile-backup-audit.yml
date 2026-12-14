@@ -1,0 +1,75 @@
+name: K66-02 isolated mobile safe-backup original JS verification
+on:
+  push:
+    branches: [codex/k66-02-mobile-backup-audit-20261214]
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/codex/k66-02-mobile-backup-audit-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fail closed on modifications beyond the two isolated test files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=913804a1917244c6a57e61038ca3634af2ba67dd
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort > /tmp/k66-changes
+          printf '%s\n' '.github/workflows/k66-02-mobile-backup-audit.yml' '.k66-02-tests/mobile_backup_browser.py' | sort | diff -u - /tmp/k66-changes
+          test "$(git rev-parse HEAD:assets/js/settings.js)" = 8ba0f1b3fb9c92cd0e3924094cb68dcc2be9de93
+          test "$(git rev-parse "$BASE":assets/js/settings.js)" = "$(git rev-parse HEAD:assets/js/settings.js)"
+          python -m py_compile .k66-02-tests/mobile_backup_browser.py
+          echo 'PASS K66-02 source-only test gate; production assets byte-identical'
+
+  browser:
+    needs: [source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install isolated Playwright and Chromium without external APT dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+      - name: Test trusted mobile backup downloads, denied temporary mode and failure safety
+        shell: bash
+        run: python .k66-02-tests/mobile_backup_browser.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k66-02-synthetic-mobile-backup-proof
+          path: /tmp/k66-02-backup/
+          if-no-files-found: warn
+          retention-days: 14
+
+  required:
+    needs: [source, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed on any missing or unsuccessful safety proof
+        env:
+          SOURCE: ${{ needs.source.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE" = success
+          test "$BROWSER" = success
+          echo 'PASS: isolated K66-02 only; no formal release'
