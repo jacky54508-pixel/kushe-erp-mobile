@@ -106,7 +106,40 @@ def draft_and_save(page,device):
     com=form.locator('input[name=dailyCommissionRate][data-employee-id="'+EMPLOYEE+'"]')
     com.fill('50')
     check('employee commission is based on untaxed 6,000', '3,000' in form.locator('#dailyCommissionTotal').inner_text())
-    check('one day work salary is 2,000', '2,000' in form.locator('#dailyWorkTotal').inner_text())
+    salaryProbe=page.evaluate(r"""() => {
+      const form=document.querySelector('#dailyWorkForm');
+      const el=s=>form.querySelector(s);
+      const value=s=>el(s)?.value ?? null;
+      const visible=s=>el(s)?.textContent?.trim() ?? null;
+      const selected=[...form.querySelectorAll('input[name="dailyEmployees"]:checked')].map(x=>x.value);
+      const rateInputs=[...form.querySelectorAll('input[name="dailyWorkRate"]')].map(x=>({
+        employee:x.dataset.employeeId,value:x.value,disabled:x.disabled,connected:x.isConnected
+      }));
+      const qty=Number(value('input[name="workQty"]')||0);
+      const rates=Object.fromEntries(rateInputs.map(x=>[x.employee,Number(x.value)||0]));
+      return {
+        deviceWidth:innerWidth,mode:value('select[name="workMode"]'),
+        entryMode:value('input[name="entryMode"]:checked'),
+        qtyRaw:value('input[name="workQty"]'),selectedEmployees:selected,
+        rateInputs,
+        expectedFromVisibleFields:selected.reduce((sum,id)=>sum+qty*(rates[id]||0),0),
+        dailyWorkTotal:visible('#dailyWorkTotal'),
+        dailyPaySummary:visible('#dailyPaySummary'),
+        totalCommission:visible('#dailyCommissionTotal'),
+        payrollPanelVisible:!el('#dailyWorkRatePanel')?.hidden,
+        payrollDetailsOpen:el('.daily-pay-details')?.open,
+        visibleWorkCards:[...form.querySelectorAll('[data-work-card-total]')].map(x=>x.textContent.trim()),
+        formErrors:[...form.querySelectorAll('[aria-invalid="true"]')].map(x=>x.name||x.id)
+      };
+    }""")
+    page.wait_for_timeout(170)
+    salaryProbe['after170ms']=form.locator('#dailyWorkTotal').inner_text()
+    (report.output/(device+'-salary-preview-diagnostic.json')).write_text(
+        json.dumps(salaryProbe,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    page.locator('#dailyWorkForm').screenshot(
+        path=str(report.qa/(device+'-salary-preview-before-assert.png')))
+    print('K66-03A_SALARY_PROBE '+device+' '+json.dumps(salaryProbe,ensure_ascii=False),flush=True)
+    check('one day work salary is 2,000', '2,000' in salaryProbe['dailyWorkTotal'], salaryProbe)
     page.locator('#dailyWorkForm').screenshot(path=str(report.qa/(device+'-two-houses-draft.png')))
     form.locator('button[type=submit]').click()
     page.wait_for_function("""date=>{

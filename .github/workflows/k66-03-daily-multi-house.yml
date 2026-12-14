@@ -1,7 +1,7 @@
-name: K66-03 actual ERP daily multi-house synthetic end-to-end audit
+name: K66-03A isolated daily-salary UI preview diagnostic
 on:
   push:
-    branches: [codex/k66-03-daily-multi-house-audit-20261214]
+    branches: [codex/k66-03a-daily-salary-preview-diagnostic-20261214]
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ env:
 
 jobs:
   source:
-    if: github.ref == 'refs/heads/codex/k66-03-daily-multi-house-audit-20261214'
+    if: github.ref == 'refs/heads/codex/k66-03a-daily-salary-preview-diagnostic-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=913804a1917244c6a57e61038ca3634af2ba67dd
+          BASE=ae45d6f91dfac1c2a43fa465d82cd2ac151cdfcd
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
           git diff --check "$BASE" HEAD
           git diff --name-only "$BASE" HEAD | sort > /tmp/k66-03-files
