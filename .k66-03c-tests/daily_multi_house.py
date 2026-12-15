@@ -162,7 +162,7 @@ def draft_and_save(page,device):
           and {x['house']:round(float(x['subtotal'])) for x in details}=={'3E':5000,'3J':1000})
     # A separate local browser reload proves actual IndexedDB persisted it.
     page.reload(wait_until='load')
-    page.add_script_tag(url=page.url.replace('/fixture.html','')+'/assets/js/erp-store.js')
+    page.add_script_tag(url=page.url.split('#',1)[0].replace('/fixture.html','')+'/assets/js/erp-store.js')
     load=app.finance.call(page,'load')
     check('real Store reload succeeds',load['ok'])
     restored=app.finance.public(page)
