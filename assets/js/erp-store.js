@@ -3810,11 +3810,17 @@
     const sourceRefs = (values.sourceItemRefs || []).filter(Boolean).map((ref)=>cloneBillingRef(ref));
     const sourceContractRefs=(values.sourceContractRefs||[]).filter((ref)=>ref&&ref.contractKey&&num(ref.billingAmount)>0).map((ref)=>cloneBillingRef(ref));
     if (!sourceRefs.length&&!sourceContractRefs.length) throw new Error('請至少選擇一筆施工紀錄或總價進度款');
-    const canonical = [];
+    const canonical = [], seenCanonicalSources = new Set();
     sourceRefs.forEach((ref) => {
       const copies = availableSourceCopies(ref);
       if (!copies.length) throw new Error('找不到施工來源，請重新開啟請款草稿');
       if (copies.some(({item}) => item.billingStatus !== '未請款' || item.billingId)) throw new Error('部分施工紀錄已被請款，請重新整理後再試');
+      if (ref.workItemId && copies.some(({item}) => String(item.workItemId || '') !== String(ref.workItemId))) throw new Error('施工來源識別已變更，請重新開啟請款草稿');
+      const identities = new Set(copies.map(({log,item,index}) => JSON.stringify([String(log.groupId || log.id),index,String(item.workItemId || '')])));
+      if (identities.size !== 1) throw new Error('施工來源副本不一致，請核對施工紀錄');
+      const key = JSON.stringify([String(copies[0].log.groupId || copies[0].log.id), copies[0].index]);
+      if (seenCanonicalSources.has(key)) throw new Error('同一施工來源不可重複請款');
+      seenCanonicalSources.add(key);
       canonical.push({ref,copies});
     });
     const canonicalContracts=sourceContractRefs.map((ref)=>{const source=contractSourceByKey(ref.contractKey);if(!source)throw new Error('找不到總價報價來源，請重新開啟請款草稿');const billed=billedContractAmount(ref.contractKey),available=Math.max(0,source.contractAmount-billed),amount=Math.round(num(ref.billingAmount));if(amount<=0)throw new Error('總價進度請款金額必須大於 0');if(amount>available)throw new Error(`${source.item} 累計請款不可超過合約總價`);return {...ref,quotationId:source.quotationId,quotationLineId:source.quotationLineId,contractKey:source.contractKey,item:source.item,contractAmount:source.contractAmount,priorBilled:billed,billingAmount:amount,pricingType:'lump_sum'};});
