@@ -1,0 +1,140 @@
+name: K66-03F minimal candidate source, focus and accounting safety review
+
+on:
+  push:
+    branches: [codex/k66-03f-minimal-release-review-20261215]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+
+jobs:
+  scope:
+    if: github.ref == 'refs/heads/codex/k66-03f-minimal-release-review-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify one pinned formal main parent and exactly five narrow candidate paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=913804a1917244c6a57e61038ca3634af2ba67dd
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort > /tmp/k66f-changed
+          printf '%s\n' \
+            '.github/workflows/k66-03f-minimal-release-review.yml' \
+            '.k66-03f-tests/daily_multi_house.py' \
+            '.k66-03f-tests/focus_diagnostic.py' \
+            'assets/js/commissions.js' \
+            'index.html' | sort | diff -u - /tmp/k66f-changed
+          git diff --name-status "$BASE" HEAD | sort > /tmp/k66f-status
+          printf '%s\n' \
+            'A	.github/workflows/k66-03f-minimal-release-review.yml' \
+            'A	.k66-03f-tests/daily_multi_house.py' \
+            'A	.k66-03f-tests/focus_diagnostic.py' \
+            'M	assets/js/commissions.js' \
+            'M	index.html' | sort | diff -u - /tmp/k66f-status
+          test "$(git hash-object .k66-03f-tests/focus_diagnostic.py)" = acd967d78e789a746da9e1773590302f935d2922
+          test "$(git hash-object .k66-03f-tests/daily_multi_house.py)" = 88e66a35570e2b8ea184da126a374c9d100be0f9
+          test "$(git hash-object assets/js/commissions.js)" = aaf35b3231de32ea3f577b0f966b5facb6a3050d
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          base='913804a1917244c6a57e61038ca3634af2ba67dd'
+          def original(path):
+              return subprocess.check_output(['git','show',base+':'+path]).decode('utf-8')
+          old="form.elements.workQty.oninput=()=>{renderWorkRatePanel();calc()};form.elements.workQty.onchange=form.elements.workQty.oninput"
+          new="form.elements.workQty.oninput=()=>{const quantity=number(form.elements.workQty.value);$$('[data-work-card]',workRatePanel).forEach(card=>{const metric=$('.daily-work-card-metric:not(.is-total) b',card);if(metric)metric.textContent=quantity||'—'});calc()};form.elements.workQty.onchange=form.elements.workQty.oninput"
+          src=original('assets/js/commissions.js')
+          assert src.count(old)==1
+          assert Path('assets/js/commissions.js').read_text(encoding='utf-8')==src.replace(old,new),'ERP source beyond one handler changed'
+          old_cache='<script src="assets/js/commissions.js?v=k40-1-20261203"></script>'
+          new_cache='<script src="assets/js/commissions.js?v=k66-03f-work-rate-focus-20261215"></script>'
+          index=original('index.html')
+          assert index.count(old_cache)==1
+          assert Path('index.html').read_text(encoding='utf-8')==index.replace(old_cache,new_cache),'Only one cache key may change'
+          print('PASS original ERP source: one daily qty handler + one JS cache version, tests blob-identical')
+          PY
+          python -m py_compile .k66-03f-tests/daily_multi_house.py .k66-03f-tests/focus_diagnostic.py
+          node --check assets/js/commissions.js
+
+  focus:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium for synthetic tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+      - name: Verify original actual ERP controls on desktop and mobile input, keyboard and stable focus
+        run: python .k66-03f-tests/focus_diagnostic.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k66-03f-focus-acceptance-evidence
+          path: /tmp/k66-03b-focus-proof/
+          if-no-files-found: warn
+          retention-days: 14
+
+  integration:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium for synthetic tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+      - name: Verify real local Store daily 3E and 3J, reload, unbilled, salary, commission and fictitious billing
+        run: python .k66-03f-tests/daily_multi_house.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k66-03f-daily-billing-integration-evidence
+          path: /tmp/k66-03-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  required:
+    needs: [scope, focus, integration]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Block if any source, focus or accounting test failed
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          FOCUS: ${{ needs.focus.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$FOCUS" = success
+          test "$INTEGRATION" = success
+          echo 'PASS: isolated pre-release review only, no main/beta merge, deployment or real ERP data touched'
