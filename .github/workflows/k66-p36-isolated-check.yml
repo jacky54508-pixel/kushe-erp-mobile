@@ -1,0 +1,94 @@
+name: K66 P36 isolated Chromium dependency test
+on:
+  push:
+    branches: [codex/k66-p36-browser-deps-lab-20261215]
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    if: github.ref == 'refs/heads/codex/k66-p36-browser-deps-lab-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Confirm exactly one original workflow line changed and fixtures are untouched
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=55347564a36620c45bf6e85dd8a07c9569c5795d
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort >/tmp/p36-diff
+          printf '%s\n' '.github/workflows/k66-p36-isolated-check.yml' '.github/workflows/p36-auth-context-recovery.yml' | sort | diff -u - /tmp/p36-diff
+          test "$(git rev-parse HEAD:.p36-tests/test_permissions.py)" = c3de0fd13a9df5e50a85b96349c1d4756349a465
+          test "$(git rev-parse HEAD:.p36-tests/navigation.html)" = 775ef2005d97b6d4b66fc9c7b719059d28ecb8cd
+          python - <<'PY'
+          import subprocess
+          from pathlib import Path
+          base='55347564a36620c45bf6e85dd8a07c9569c5795d'
+          path='.github/workflows/p36-auth-context-recovery.yml'
+          before=subprocess.check_output(['git','show',base+':'+path],text=True)
+          after=Path(path).read_text(encoding='utf-8')
+          old='python -m playwright install --with-deps chromium'
+          fix='python -m playwright install chromium'
+          assert before.count(old)==1
+          assert after==before.replace(old,fix)
+          print('PASS exact P36 install command only; business source unchanged')
+          PY
+          python -m py_compile .p36-tests/test_permissions.py
+          node --check assets/js/app.js
+          node --check assets/js/erp-store.js
+          node --check assets/js/auth-gate.js
+
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned Chromium without system APT dependency pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+      - name: Execute unchanged P36 permissions test on localhost
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m http.server 8796 --bind 127.0.0.1 >/tmp/k66-p36-http.log 2>&1 &
+          python .p36-tests/test_permissions.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k66-p36-local-fixture-log
+          path: /tmp/k66-p36-http.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  required:
+    if: always()
+    needs: [scope, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed if scope or permission browser check failed
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'PASS isolated CI-only P36 environment test; no deployment or ERP changes'
