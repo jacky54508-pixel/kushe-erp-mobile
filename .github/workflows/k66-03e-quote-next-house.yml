@@ -1,0 +1,124 @@
+name: K66-03E isolated quotation next-house operation order and full ERP regression
+on:
+  push:
+    branches: [codex/k66-03e-quote-next-house-test-20261215]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+
+jobs:
+  scope:
+    if: github.ref == 'refs/heads/codex/k66-03e-quote-next-house-test-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fail closed unless one original test URL and one isolated workflow are the entire diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=d2fdd92168571944944cc0e2fd9072d297284ce0
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort >/tmp/k66-03e-files
+          printf '%s\n' '.github/workflows/k66-03e-quote-next-house.yml' '.k66-03c-tests/daily_multi_house.py' | sort | diff -u - /tmp/k66-03e-files
+          git diff --name-status "$BASE" HEAD | sort >/tmp/k66-03e-status
+          printf '%s\n' 'A	.github/workflows/k66-03e-quote-next-house.yml' 'M	.k66-03c-tests/daily_multi_house.py' | sort | diff -u - /tmp/k66-03e-status
+          test "$(git rev-parse HEAD:assets/js/commissions.js)" = aaf35b3231de32ea3f577b0f966b5facb6a3050d
+          test "$(git rev-parse HEAD:.k66-03c-tests/focus_diagnostic.py)" = acd967d78e789a746da9e1773590302f935d2922
+          for path in assets/js/erp-store.js assets/js/cloud-sync.js assets/js/daily-draft-review.js index.html; do
+            test "$(git rev-parse "HEAD:$path")" = "$(git rev-parse "$BASE:$path")"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          base='d2fdd92168571944944cc0e2fd9072d297284ce0'
+          path='.k66-03c-tests/daily_multi_house.py'
+          before=subprocess.check_output(['git','show',base+':'+path]).decode('utf-8')
+          after=Path(path).read_text(encoding='utf-8')
+          old="    quoted=first.locator('.daily-line-choice')"
+          replacement="    # The setup first creates one unsaved blank next-house row. Remove that\n    # unused placeholder through the real UI before switching quotation source.\n    check('unsaved empty next house exists before quote selection',\n          block.locator('.daily-house-group').count()==2\n          and second.locator('.daily-house-name').input_value()==''\n          and second.locator('.daily-line-qty').input_value()=='')\n    second.locator('.daily-house-menu summary').click()\n    second.locator('.daily-house-remove').click()\n    check('empty draft removed without saving',\n          block.locator('.daily-house-group').count()==1)\n    quoted=first.locator('.daily-line-choice')"
+          assert before.count(old)==1
+          assert after==before.replace(old,replacement), 'Only quoted next-house test order may differ'
+          assert "check('cancel of quote-only draft leaves every Store mirror unchanged'" in after
+          assert "check('original billing writer accepts two independent house refs'" in after
+          print('PASS: one quote operation sequence updated; ERP files and accounting tests frozen')
+          PY
+          python -m py_compile .k66-03c-tests/daily_multi_house.py .k66-03c-tests/focus_diagnostic.py
+          node --check assets/js/commissions.js
+
+  focus:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned isolated Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+      - name: Revalidate unchanged original focus tests on desktop and mobile
+        run: python .k66-03c-tests/focus_diagnostic.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k66-03e-focus-proof
+          path: /tmp/k66-03b-focus-proof/
+          if-no-files-found: warn
+          retention-days: 14
+
+  integration:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned isolated Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+      - name: Revalidate original multi-house inputs, real local Store reload, payroll and fictional billing
+        run: python .k66-03c-tests/daily_multi_house.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k66-03e-original-daily-billing-evidence
+          path: /tmp/k66-03-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  required:
+    needs: [scope, focus, integration]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed if any original source or real synthetic browser proof is incomplete
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          FOCUS: ${{ needs.focus.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$FOCUS" = success
+          test "$INTEGRATION" = success
+          echo 'PASS isolated K66-03D ONLY: NO merge/deploy, SQL, Supabase, or real business data'

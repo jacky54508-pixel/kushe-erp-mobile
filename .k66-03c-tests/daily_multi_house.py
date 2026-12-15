@@ -202,6 +202,16 @@ def draft_and_save(page,device):
 def quote_cancel(page,device):
     before=app.finance.raw(page)
     form,block,first,second=initial_form(page,set_employee=False)
+    # The setup first creates one unsaved blank next-house row. Remove that
+    # unused placeholder through the real UI before switching quotation source.
+    check('unsaved empty next house exists before quote selection',
+          block.locator('.daily-house-group').count()==2
+          and second.locator('.daily-house-name').input_value()==''
+          and second.locator('.daily-line-qty').input_value()=='')
+    second.locator('.daily-house-menu summary').click()
+    second.locator('.daily-house-remove').click()
+    check('empty draft removed without saving',
+          block.locator('.daily-house-group').count()==1)
     quoted=first.locator('.daily-line-choice')
     value=json.dumps(['SYN-K35-QUOTE','SYN-K35-QUOTE-LINE'],separators=(',',':'))
     quoted.select_option(value)
