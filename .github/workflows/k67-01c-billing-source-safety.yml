@@ -1,7 +1,7 @@
 name: K67-01C isolated billing source identity guard
 on:
   push:
-    branches: [codex/k67-01c-billing-source-guard-20261215]
+    branches: [codex/k67-01d-ci-playwright-lab-20261215]
 permissions:
   contents: read
 env:
@@ -20,15 +20,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=282e86b392072542e6aa7628ac295c9acb89b44c
+          BASE=a56863b010991443afb6697333fc778d57c1f22c
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
           git diff --check "$BASE" HEAD
           git diff --name-only "$BASE" HEAD | sort > /tmp/k67-files
-          printf '%s\n' \
-            '.github/workflows/k67-01c-billing-source-safety.yml' \
-            '.k67-01c-tests/billing_source_regression.cjs' \
-            'assets/js/erp-store.js' | sort | diff -u - /tmp/k67-files
+          printf '%s\n' '.github/workflows/k67-01c-billing-source-safety.yml' | diff -u - /tmp/k67-files
           test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
+          test "$(git hash-object .k67-01c-tests/billing_source_regression.cjs)" = 8fcb07674c707170b1a022a29ad420c7b0c54656
           node --check assets/js/erp-store.js
           node --check .k67-01c-tests/billing_source_regression.cjs
           echo 'PASS: pinned exact minimal ERP blob and no unrelated file changes'
@@ -40,6 +38,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install Python module required by existing synthetic Store fixtures
+        run: python -m pip install playwright==1.57.0
       - name: Verify real billing core negative and cross-month synthetic data
         run: node .k67-01c-tests/billing_source_regression.cjs
       - name: Verify existing builder payment and material/invoice source rules
