@@ -205,6 +205,43 @@ def main():
                               'K69 relies on old K68 global or cache',stale)
                         check(not any('collection-workbench-k69' in e for e in errors),
                               'K69 runtime JavaScript exception',errors)
+                        # Validate the actual viewport independently of element screenshots.
+                        # A sticky ERP header may cover the top of a tall element
+                        # when Playwright automatically scrolls for locator.screenshot().
+                        # Scroll the real .page-frame to put the workbench title
+                        # safely below the sticky header, then measure both controls.
+                        if width<=390:
+                            mobile=page.evaluate("""async () => {
+                              const frame=document.querySelector('#appShell .page-frame');
+                              const bar=document.querySelector('#appShell .topbar');
+                              const panel=document.querySelector('#dashboard #k69-collection-workbench');
+                              const title=panel?.querySelector('.k69-title');
+                              const toggle=panel?.querySelector('.k69-source-toggle');
+                              if(!frame||!bar||!panel||!title||!toggle)
+                                return {missing:true};
+                              const barBottom=bar.getBoundingClientRect().bottom;
+                              const titleTop=title.getBoundingClientRect().top;
+                              frame.scrollTop+=titleTop-barBottom-14;
+                              await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                              const b=bar.getBoundingClientRect(),t=title.getBoundingClientRect(),
+                                    c=toggle.getBoundingClientRect();
+                              return {
+                                barBottom:b.bottom,titleTop:t.top,titleBottom:t.bottom,
+                                buttonTop:c.top,buttonBottom:c.bottom,
+                                scrollTop:frame.scrollTop,
+                                titleReadable:t.top>=b.bottom+6&&t.bottom<=innerHeight-6,
+                                buttonReadable:c.top>=b.bottom+6&&c.bottom<=innerHeight-6,
+                                buttonNotClipped:c.left>=-2&&c.right<=innerWidth+2,
+                                sourceStillHidden:getComputedStyle(
+                                  document.querySelector('#dashboard > .k592-panel')).display==='none'
+                              };
+                            }""")
+                            record['mobileViewport']=mobile
+                            check(not mobile.get('missing') and mobile['titleReadable'] and
+                                  mobile['buttonReadable'] and mobile['buttonNotClipped'] and
+                                  mobile['sourceStillHidden'],
+                                  'K69 mobile title/action is occluded by sticky ERP toolbar',mobile)
+                            page.screenshot(path=str(OUT/(case+'-'+str(width)+'-viewport-visible.png')))
                         page.locator('#dashboard #k69-collection-workbench').screenshot(
                             path=str(OUT/(case+'-'+str(width)+'-workbench.png')))
                         record['status']='PASS'
