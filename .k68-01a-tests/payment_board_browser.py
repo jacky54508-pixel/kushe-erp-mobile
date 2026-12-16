@@ -33,6 +33,17 @@ def check(name,good,details=None):
     assert good,name+(': '+repr(details)[:600] if details is not None else '')
 
 def main():
+    # Fail closed unless Linux fontconfig resolves actual Traditional Chinese glyphs.
+    # A fallback Latin-only font renders tofu squares despite all UI metrics passing.
+    font_match=subprocess.check_output(
+      ['fc-match','-f','%{family}\n','Noto Sans TC:lang=zh-tw'],
+      text=True).strip()
+    check('CJK TC fontconfig fallback', 'Noto Sans CJK TC' in font_match, font_match)
+    font_inventory=subprocess.check_output(
+      ['fc-list',':lang=zh','family'],text=True)
+    check('Actual CJK TC font file installed',
+          'Noto Sans CJK TC' in font_inventory)
+    print('PASS K68-01C verified installed Traditional Chinese Noto Sans CJK TC',flush=True)
     markup=subprocess.check_output(['node','-e',NODE],cwd=ROOT,text=True)
     for token in ['class="k592-panel','class="k62-panel','class="k63-panel',
                   'data-k592-ar','data-k62-ar','data-k63-ar']:
@@ -88,6 +99,8 @@ def main():
                         '#projectsApp>.k592-panel,#projectsApp>.k62-panel,#projectsApp>.k63-panel')]
                         .every(e=>e.scrollWidth<=e.clientWidth+2)
                         && document.documentElement.scrollWidth<=window.innerWidth+2"""))
+                check(label+' original CJK labels exist',
+                  '工程款收款管理' in original_text and '收款待核對與到期提醒' in original_text)
                 check(label+' numerical labels unchanged',
                   'NT$273,000' in original_text and 'NT$233,100' in original_text
                   and 'NT$852,705' in original_text and '13 張' in original_text)
@@ -97,7 +110,8 @@ def main():
                 page.close()
         finally:browser.close()
     (EVIDENCE/'RESULT.json').write_text(json.dumps({
-       'schema':'k68-01a-payment-presentation-v1','syntheticOnly':True,
+       'schema':'k68-01c-cjk-verified-payment-presentation-v1','syntheticOnly':True,
+       'fontFamilyVerified':font_match,
        'realDataTouched':False,'remoteConnected':False,'businessJsUnchanged':True,
        'cases':CASES,'status':'PASS'
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
