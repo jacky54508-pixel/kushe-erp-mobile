@@ -124,9 +124,14 @@ def main():
                             timeout=10000)
                         fake=fixture(case)
                         result=page.evaluate("""data => {
-                           const original=window.KuSheERPStore||{};
-                           // In this synthetic browser only, provide a never-persisted snapshot.
-                           window.KuSheERPStore=Object.assign(Object.create(original),{getState:()=>data});
+                           const original=window.KuSheERPStore;
+                           // The shipped ERP Store is frozen by design. Never alter its
+                           // read-only prototype; replace only the browser test facade.
+                           if(!original||!Object.isFrozen(original)||typeof original.getState!=='function')
+                             throw Error('Original frozen ERP Store missing');
+                           window.KuSheERPStore=Object.assign(Object.create(null),original,{getState:()=>data});
+                           if(window.KuSheERPStore.getState()!==data||window.KuSheERPStore===original)
+                             throw Error('Synthetic read-only facade injection failed');
                            const app=document.getElementById('appShell');
                            const login=document.getElementById('loginView');
                            if(login)login.hidden=true;

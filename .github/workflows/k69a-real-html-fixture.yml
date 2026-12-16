@@ -1,0 +1,118 @@
+name: K69A isolated real-HTML fixture injection safety
+on:
+  push:
+    branches: [codex/k69a-real-html-fixture-20261217]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact K69 parent and only two isolated test files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=5bf4d8ea423ad982fedb7ab0001e8a00bffa899a
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort > /tmp/k69a-diff
+          printf '%s\n' '.k69-tests/real_homepage.py' '.github/workflows/k69a-real-html-fixture.yml' | sort | diff -u - /tmp/k69a-diff
+          test "$(git hash-object .k69-tests/real_homepage.py)" = 852609cbf0cfd4dffc3f1406e99ba3ec19d7e2fb
+          test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
+          test "$(git hash-object assets/js/collection-workbench-k69.js)" = 488bf859c7158fbb890f126874dc6e9d26da6cb5
+          test "$(git hash-object assets/css/collection-workbench-k69.css)" = 15cd56662541ea8a0344cf176ac05f41ad2469be
+          test "$(git hash-object assets/js/dashboard.js)" = 933b5d4acfa29e82a79eea8a352cce52790c6314
+          test "$(git hash-object index.html)" = 102a0a37aba5a7e51dbd1db117088a388b231b3b
+          test "$(git hash-object assets/js/payment-calendar-k50.js)" = e0292e6dfadc005e1faec66db179eeb0fb16d600
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 6282cb61c9270736e579bbe0453ce686ec581f26
+          test "$(git hash-object assets/js/payment-priority-k63.js)" = aeaf71ae273e2ff39b2e656fe5fb91b545ac5f1e
+          test "$(git hash-object assets/js/commissions.js)" = 1aa3a78a81c2487ad0c5313d17a820f95a651d93
+          python -m py_compile .k69-tests/real_homepage.py
+          node --check assets/js/collection-workbench-k69.js
+          node --check assets/js/dashboard.js
+      - name: Verify exact frozen-store browser fixture correction only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          old=subprocess.check_output(['git','show','5bf4d8ea423ad982fedb7ab0001e8a00bffa899a:.k69-tests/real_homepage.py'],text=True)
+          previous="""                           const original=window.KuSheERPStore||{};
+                           // In this synthetic browser only, provide a never-persisted snapshot.
+                           window.KuSheERPStore=Object.assign(Object.create(original),{getState:()=>data});"""
+          corrected="""                           const original=window.KuSheERPStore;
+                           // The shipped ERP Store is frozen by design. Never alter its
+                           // read-only prototype; replace only the browser test facade.
+                           if(!original||!Object.isFrozen(original)||typeof original.getState!=='function')
+                             throw Error('Original frozen ERP Store missing');
+                           window.KuSheERPStore=Object.assign(Object.create(null),original,{getState:()=>data});
+                           if(window.KuSheERPStore.getState()!==data||window.KuSheERPStore===original)
+                             throw Error('Synthetic read-only facade injection failed');"""
+          current=Path('.k69-tests/real_homepage.py').read_text(encoding='utf-8')
+          assert old.count(previous)==1
+          assert current==old.replace(previous,corrected)
+          assert 'route.abort()' in current
+          assert "service_workers='block'" in current
+          assert "page.goto(url,wait_until='load'" in current
+          print('PASS: only isolated frozen-store fixture injection changed')
+          PY
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and CJK fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Test authentic ERP HTML and dashboard render with synthetic state
+        run: python .k69-tests/real_homepage.py
+      - name: Reconfirm prior K68 original-source regression
+        run: python .k68-05-tests/dashboard_real_entrypoint.py
+      - name: Preserve evidence from full real-index browser tests
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k69a-authentic-html-browser-synthetic-only
+          path: |
+            /tmp/k69-real-homepage/
+            /tmp/k68-05-dashboard/
+          if-no-files-found: warn
+          retention-days: 14
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless candidate scope and browser both pass
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'K69A isolated synthetic test PASS. No merge or deployment.'
