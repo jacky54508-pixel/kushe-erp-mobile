@@ -124,6 +124,34 @@ def run():
                         all(page.locator('#'+x).is_visible() for x in
                             ['manualCommission','openCommissionAudit','openCommissionAgreements',
                             'openCommissionCorrectionReview']))
+                    # K68-02B: check actual absolute menu/action bounds at all viewports.
+                    # Document scrollWidth alone misses offscreen positioned descendants.
+                    bounds=page.evaluate("""() => {
+                      const rect=e=>{
+                        const r=e.getBoundingClientRect();
+                        return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};
+                      };
+                      return {
+                        viewport:window.innerWidth,
+                        actions:rect(document.querySelector('.k68-workforce-actions')),
+                        trigger:rect(document.querySelector('.k68-workforce-more summary')),
+                        menu:rect(document.querySelector('.k68-workforce-menu')),
+                        buttons:Array.from(document.querySelectorAll(
+                            '.k68-workforce-menu button')).map(rect)
+                      };
+                    }""")
+                    menu=bounds['menu']; parent=bounds['actions']
+                    check(name+' expanded menu fully inside viewport',
+                          all(r['left']>=-1 and r['right']<=width+1 for r in
+                              [menu,*bounds['buttons']]),bounds)
+                    check(name+' menu anchored within workforce action row',
+                          menu['left']>=parent['left']-1 and
+                          menu['right']<=parent['right']+1 and
+                          menu['top']>=bounds['trigger']['bottom']-1,bounds)
+                    page.locator('.k68-workforce-more summary').click()
+                    check(name+' collapsed menu hides original advanced buttons',
+                          not page.locator('#manualCommission').is_visible())
+                    page.locator('.k68-workforce-more summary').click()
                     check(name+' external button style unchanged',
                         unrelated==page.locator('#unrelated').evaluate(
                          '(e)=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).borderRadius]'))

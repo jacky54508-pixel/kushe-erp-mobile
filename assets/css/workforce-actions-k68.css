@@ -62,5 +62,11 @@
   #commissionsApp .workforce-heading .k68-workforce-more > summary{
     width:100%;padding-inline:8px;min-height:44px;
   }
-  #commissionsApp .workforce-heading .k68-workforce-more{min-width:0}
+  /* K68-02B: the menu is positioned against the whole action row, not the narrow trigger. */
+  #commissionsApp .workforce-heading .k68-workforce-more{
+    min-width:0;position:static;
+  }
+  #commissionsApp .workforce-heading .k68-workforce-menu{
+    width:min(326px,100%);max-width:100%;
+  }
 }
