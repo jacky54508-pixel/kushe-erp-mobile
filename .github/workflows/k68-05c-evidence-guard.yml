@@ -1,7 +1,7 @@
-name: K68-05D isolated workflow parser safety review
+name: K68-05E static YAML grammar and evidence safety review
 on:
   push:
-    branches: [codex/k68-05d-workflow-parse-20261216]
+    branches: [codex/k68-05e-yaml-grammar-20261216]
 permissions:
   contents: read
 env:
@@ -16,11 +16,31 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Fail-closed: new isolated CI-only child of original K68-05 candidate
+      - name: Validate K68-05E workflow YAML with pinned parser
         shell: bash
         run: |
           set -euo pipefail
-          BASE=3a5e2aa15fc6bfc356a875b5d7600167c09fd92c
+          python -m pip install --retries 4 --timeout 60 --no-cache-dir PyYAML==6.0.2
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          source = Path('.github/workflows/k68-05c-evidence-guard.yml')
+          data = yaml.load(source.read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
+          assert isinstance(data, dict)
+          assert data.get('on', {}).get('push', {}).get('branches') == ['codex/k68-05e-yaml-grammar-20261216']
+          assert data.get('permissions') == {'contents': 'read'}
+          assert set(data.get('jobs', {})) == {'scope', 'evidence', 'browser', 'required'}
+          assert data['jobs']['required']['needs'] == ['scope', 'evidence', 'browser']
+          assert data['jobs']['required']['if'] == 'always()'
+          assert len(data['jobs']['scope']['steps']) >= 4
+          assert all(k in data['jobs'] for k in ('scope','evidence','browser'))
+          print('PASS K68-05E YAML syntax, trigger, job structure and fail-closed dependency')
+          PY
+      - name: "Fail-closed: new isolated CI-only child of original K68-05 candidate"
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=bb9f07724afc2c3e01cf0fac5c30011410ade6f7
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
           git diff --check "$BASE" HEAD
           git diff --name-only "$BASE" HEAD | sort >/tmp/k68-05c-changed
