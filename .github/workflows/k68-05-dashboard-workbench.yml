@@ -1,0 +1,121 @@
+name: K68-05 isolated dashboard + projects actual K68 entrypoint
+on:
+  push:
+    branches: [codex/k68-05-dashboard-k68-20261216]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fixed parent, exactly five files, original finance/data source blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=6fb09888739ccd53bf530b9867bc9c606829d468
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort >/tmp/k68-05-paths
+          printf '%s\n' '.github/workflows/k68-05-dashboard-workbench.yml' '.k68-05-tests/dashboard_real_entrypoint.py' 'assets/js/payment-workbench-k68.js' 'assets/css/payment-workbench-k68.css' 'index.html' | sort | diff -u - /tmp/k68-05-paths
+          test "$(git hash-object index.html)" = c207c88f5ae0ed08250479e792f870f7a0a8903a
+          test "$(git hash-object assets/js/payment-workbench-k68.js)" = 8e8ba2d7ec3994069d475dc67350cd9532b9026c
+          test "$(git hash-object assets/css/payment-workbench-k68.css)" = 8dbc2b5ed9f7c073bf9511014be2f092035feff7
+          test "$(git hash-object .k68-05-tests/dashboard_real_entrypoint.py)" = 89a1eca34bd6c945fdf5f26d0bfd917f81cea115
+          test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
+          test "$(git hash-object assets/js/dashboard.js)" = f18362877242dbf41bfe5f0af3c3a41f2bc58cac
+          test "$(git hash-object assets/js/projects.js)" = f9b887db238ecdc7ecaa54e5ad6623ff6519163a
+          test "$(git hash-object assets/js/payment-calendar-k50.js)" = e0292e6dfadc005e1faec66db179eeb0fb16d600
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 6282cb61c9270736e579bbe0453ce686ec581f26
+          test "$(git hash-object assets/js/payment-priority-k63.js)" = aeaf71ae273e2ff39b2e656fe5fb91b545ac5f1e
+          test "$(git hash-object assets/js/commissions.js)" = 1aa3a78a81c2487ad0c5313d17a820f95a651d93
+          node --check assets/js/payment-workbench-k68.js
+          python -m py_compile .k68-05-tests/dashboard_real_entrypoint.py
+      - name: Exact UI-only changes versus released formal main
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import subprocess
+          from pathlib import Path
+          base='6fb09888739ccd53bf530b9867bc9c606829d468'
+          old=lambda p:subprocess.check_output(['git','show',base+':'+p],text=True)
+          html=old('index.html')
+          for a,b in (
+            ('assets/js/payment-workbench-k68.js?v=k68-02-20261216','assets/js/payment-workbench-k68.js?v=k68-05-dashboard-20261216'),
+            ('assets/css/payment-workbench-k68.css?v=k68-02-20261216','assets/css/payment-workbench-k68.css?v=k68-05-dashboard-20261216')):
+              assert html.count(a)==1
+              html=html.replace(a,b)
+          assert html==Path('index.html').read_text()
+          js=old('assets/js/payment-workbench-k68.js')
+          js=js.replace("if(!host||host.id!=='projectsApp'||!host.querySelector||!host.ownerDocument)return false;","if(!host||(host.id!=='projectsApp'&&host.id!=='dashboard')||!host.querySelector||!host.ownerDocument)return false;")
+          js=js.replace("    toggle.setAttribute('aria-controls','k68-advanced-source');","    const advancedId='k68-advanced-source-'+host.id;\n    toggle.setAttribute('aria-controls',advancedId);")
+          js=js.replace("    advanced.id='k68-advanced-source';","    advanced.id=advancedId;")
+          assert js==Path('assets/js/payment-workbench-k68.js').read_text()
+          css=old('assets/css/payment-workbench-k68.css')
+          assert css.count('#projectsApp.k68-workbench')==44
+          css=css.replace('#projectsApp.k68-workbench',':is(#projectsApp,#dashboard).k68-workbench')
+          assert css==Path('assets/css/payment-workbench-k68.css').read_text()
+          print('PASS: exact two cache keys, one JS host guard + aria-controls, scoped CSS only')
+          PY
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install Noto CJK from Ubuntu only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Install fixed isolated Playwright
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+      - name: Real dashboard and project K50-to-K68 chain, four viewport, rerender
+        run: python .k68-05-tests/dashboard_real_entrypoint.py
+      - name: Original K68-02B workbench and mobile action regression
+        run: python .k68-02-tests/enterprise_workbench.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k68-05-dashboard-actual-entrypoint-synthetic-only
+          path: |
+            /tmp/k68-05-dashboard/
+            /tmp/k68-02-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless scope and isolated browser both pass
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'K68-05 isolated PASS; never merge or deploy automatically'
