@@ -1,0 +1,103 @@
+name: K68-03 isolated production asset version and mount-safety gate
+on:
+  push:
+    branches: [codex/k68-03b-full-history-20261216]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify single approved parent, exact three files and no ERP business change
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=8cdf557d2c05436af966f489848b0822d93f67a5
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort > /tmp/k6803-paths
+          printf '%s\n' \
+            '.github/workflows/k68-03-cache-mount.yml' \
+            '.k68-03-tests/cache_contract.py' \
+            'index.html' | sort | diff -u - /tmp/k6803-paths
+          test "$(git hash-object index.html)" = 45d468201fe1a01d873507d9891e3707c2aa424d
+          test "$(git hash-object .k68-03-tests/cache_contract.py)" = be9f682626151d0fcbf8d3715b2a723cb355a228
+          test "$(git hash-object assets/js/payment-calendar-k50.js)" = e0292e6dfadc005e1faec66db179eeb0fb16d600
+          test "$(git hash-object assets/js/commissions.js)" = 1aa3a78a81c2487ad0c5313d17a820f95a651d93
+          test "$(git hash-object assets/js/payment-workbench-k68.js)" = 87095ae9b9bef8f32baff308059a6bf1610d2992
+          test "$(git hash-object assets/css/workforce-actions-k68.css)" = 737823a08300c1810a0e59d567d9120a48357875
+          test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 6282cb61c9270736e579bbe0453ce686ec581f26
+          test "$(git hash-object assets/js/payment-priority-k63.js)" = aeaf71ae273e2ff39b2e656fe5fb91b545ac5f1e
+          node --check assets/js/payment-calendar-k50.js
+          node --check assets/js/commissions.js
+          node --check assets/js/payment-workbench-k68.js
+          python -m py_compile .k68-03-tests/cache_contract.py
+      - name: Audit exact changed cache URLs and actual production mount chain
+        run: python .k68-03-tests/cache_contract.py
+  visual:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install isolated Chinese font from Ubuntu only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+          fc-match -f '%{family}\n' 'Noto Sans TC:lang=zh-tw' | grep -F 'Noto Sans CJK TC'
+      - name: Install pinned synthetic-only Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+      - name: Verify K68 original collection labels and CJK at four sizes
+        run: python .k68-01a-tests/payment_board_browser.py
+      - name: Verify K68-02B original workbench and phone menu at four sizes
+        run: python .k68-02-tests/enterprise_workbench.py
+      - name: Verify real entrypoint versioned file references
+        run: python .k68-03-tests/cache_contract.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k68-03-isolated-assets-and-ui
+          path: |
+            /tmp/k68-01a-evidence/
+            /tmp/k68-02-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+  required:
+    needs: [scope, visual]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: FAIL CLOSED unless exact source and original UI tests PASS
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          VISUAL: ${{ needs.visual.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$VISUAL" = success
+          echo 'K68-03 isolated candidate PASS; do not merge or deploy automatically.'
