@@ -1,7 +1,7 @@
-name: K68-01A isolated payment board UI safety
+name: K68-01B isolated payment board UI and test environment safety
 on:
   push:
-    branches: [codex/k68-01a-payment-dashboard-presentation-20261216]
+    branches: [codex/k68-01b-payment-board-ui-ci-20261216]
 permissions:
   contents: read
 env:
@@ -16,25 +16,30 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify pinned official parent and only four display/test paths
+      - name: Verify K68-01A candidate parent and exactly four allowed CI/test paths
         shell: bash
         run: |
           set -euo pipefail
-          BASE=605507f03c7cffd924e8d43ff64db945113b3fb5
+          BASE=340e09037f9ff49bc02dd865bc5c2df0e3165209
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
           git diff --check "$BASE" HEAD
           git diff --name-only "$BASE" HEAD | sort > /tmp/k68-files
           printf '%s\n' \
+            '.github/workflows/customer-name-linkage.yml' \
+            '.github/workflows/erp-pr-safety-gate.yml' \
             '.github/workflows/k68-01a-payment-board.yml' \
-            '.k68-01a-tests/payment_board_browser.py' \
-            'assets/css/payment-board-k68.css' \
-            'index.html' | sort | diff -u - /tmp/k68-files
+            '.k68-01a-tests/payment_board_browser.py' | sort | diff -u - /tmp/k68-files
           test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
           test "$(git hash-object assets/js/payment-compact-k592.js)" = 1b3b2341b7939d86063ca833a7128c38bdbecf72
           test "$(git hash-object assets/js/payment-review-k62.js)" = 6282cb61c9270736e579bbe0453ce686ec581f26
           test "$(git hash-object assets/js/payment-priority-k63.js)" = aeaf71ae273e2ff39b2e656fe5fb91b545ac5f1e
+          test "$(git hash-object assets/css/payment-board-k68.css)" = d95f2e1aebe22854f16a24d810d27285630a971b
+          test "$(git hash-object index.html)" = 2b27631ec1a350e55726c6b50e59e751a2cc7bcb
+          test "$(git hash-object .github/workflows/erp-pr-safety-gate.yml)" = eeb6d4efab012de5a9708f9b822a8b5bb87524e2
+          test "$(git hash-object .github/workflows/customer-name-linkage.yml)" = 765caf158d462b63e8b702568bf1683475f281f5
+          test "$(git hash-object .k68-01a-tests/payment_board_browser.py)" = d93ae1b4d13be8e76b8e8a865aa07038abeeb103
           python -m py_compile .k68-01a-tests/payment_board_browser.py
-          echo 'PASS K68 candidate contains no ERP calculations, source, invoice or bank JS modifications'
+          echo 'PASS K68-01B: business source, original markup CSS and index unchanged; only four scoped CI/test files'
       - name: Check only new end-of-head stylesheet and unchanged original source
         shell: bash
         run: |
@@ -68,7 +73,7 @@ jobs:
           python-version: '3.12'
       - name: Prepare isolated Chromium with synthetic-only fixtures
         run: |
-          python -m pip install playwright==1.57.0
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
           python -m playwright install chromium
       - name: Verify actual K592 K62 K63 original markup in four viewports
         run: python .k68-01a-tests/payment_board_browser.py
@@ -95,4 +100,4 @@ jobs:
           set -euo pipefail
           test "$SCOPE" = success
           test "$VISUAL" = success
-          echo 'PASS isolated K68-01A UI preview. NO main/beta changes, merge or deployment.'
+          echo 'PASS isolated K68-01B synthetic preview. NO main/beta changes, merge or deployment.'

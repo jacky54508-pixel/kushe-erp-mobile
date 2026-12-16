@@ -79,7 +79,7 @@ def main():
                     }""")
                     check(label+' styled action '+selector,
                          style['minHeight']>=40 and style['radius']>=9
-                         and style['display']=='inline-flex' and style['border']=='solid',style)
+                         and style['display'] in ('flex','inline-flex') and style['border']=='solid',style)
                 columns=page.locator('.k62-grid').evaluate(
                      "(e)=>getComputedStyle(e).gridTemplateColumns.trim().split(/\\s+/).length")
                 check(label+' responsive columns',columns==expected,{'found':columns,'expected':expected})

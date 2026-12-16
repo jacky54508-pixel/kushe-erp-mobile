@@ -88,9 +88,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install playwright==1.57.0 pypdf==5.9.0 Pillow==11.3.0
-          python -m playwright install --with-deps chromium
-          sudo apt-get install -y fonts-noto-cjk poppler-utils
+          # Keep required versions and fail closed; do not use third-party APT mirrors.
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0 pypdf==5.9.0 Pillow==11.3.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk poppler-utils
       - name: Run existing K38 full synthetic safety regression unchanged
         shell: bash
         run: |
