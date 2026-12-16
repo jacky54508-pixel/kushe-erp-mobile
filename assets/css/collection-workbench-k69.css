@@ -1,0 +1,146 @@
+/* K69 enterprise homepage collections: presentation only.
+   Source K59.2/K62/K63/K59.3 DOM, buttons and amounts are preserved unchanged. */
+#dashboard.k69-enterprise > .k69-workbench{
+  box-sizing:border-box;display:block;min-width:0;width:100%;
+  margin:22px 0 16px;padding:23px 24px 17px;
+  background:#fff;border:1px solid #dbe5ed;border-radius:16px;
+  box-shadow:0 7px 24px rgba(25,52,76,.045);color:#213d51;
+}
+#dashboard.k69-enterprise > .k69-workbench .k69-header{
+  display:flex;justify-content:space-between;align-items:center;
+  gap:14px;min-width:0;margin:0 0 17px;padding:0;
+}
+#dashboard .k69-title{margin:0;font-size:1.24rem;line-height:1.45;font-weight:800;color:#1c3a51}
+#dashboard .k69-lead{margin:5px 0 0;font-size:.81rem;line-height:1.55;color:#677c8e}
+#dashboard .k69-source-toggle,#dashboard .k69-go-ar{
+  appearance:none;flex:0 0 auto;cursor:pointer;font:inherit;font-size:.81rem;
+  padding:9px 13px;border:1px solid #cbd9e4;border-radius:9px;
+  background:#f6f9fb;color:#2b5b7b;font-weight:650;
+  min-height:39px;box-sizing:border-box;
+}
+#dashboard .k69-source-toggle:hover,#dashboard .k69-go-ar:hover{background:#ebf3f9}
+#dashboard .k69-kpis{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;min-width:0;margin-bottom:21px;
+}
+#dashboard .k69-kpi{
+  box-sizing:border-box;display:flex;flex-direction:column;min-width:0;
+  gap:6px;min-height:112px;padding:15px 17px;
+  border:1px solid #e1e9f0;border-radius:11px;background:#f8fafc;
+}
+#dashboard .k69-kpi-label{font-size:.82rem;line-height:1.5;color:#526a7f}
+#dashboard .k69-kpi-value{font-size:1.5rem;font-weight:820;line-height:1.25;
+  color:#1c384d;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#dashboard .k69-kpi-hint{font-size:.73rem;line-height:1.45;color:#718597}
+#dashboard .k69-list-head{display:flex;justify-content:space-between;align-items:center;gap:12px;
+  border-top:1px solid #edf1f5;padding:15px 0 12px}
+#dashboard .k69-list-heading h3{margin:0;font-size:1rem;font-weight:800;line-height:1.5;color:#213b50}
+#dashboard .k69-list-heading p{margin:3px 0 0;color:#72879a;font-size:.75rem;line-height:1.55}
+#dashboard .k69-list{box-sizing:border-box;border:1px solid #dfe7ee;border-radius:11px;overflow:hidden;min-width:0}
+#dashboard .k69-columns,#dashboard .k69-task-row{
+  box-sizing:border-box;display:grid;
+  grid-template-columns:minmax(0,1.8fr) minmax(65px,.43fr) minmax(115px,.9fr) 20px;
+  gap:10px;align-items:center;min-width:0;
+}
+#dashboard .k69-columns{
+  padding:10px 16px;background:#f4f7fa;color:#75889a;
+  font-size:.73rem;font-weight:650;border-bottom:1px solid #e5edf2;
+}
+#dashboard .k69-task-row{
+  appearance:none;width:100%;min-height:58px;margin:0;padding:11px 16px;
+  background:#fff;text-align:left;border:0;border-bottom:1px solid #eef1f5;
+  color:#244158;font:inherit;cursor:pointer;border-radius:0;
+}
+#dashboard .k69-task-row:last-child{border-bottom:0}
+#dashboard .k69-task-row:hover{background:#f3f8fc}
+#dashboard .k69-task-row:focus-visible,
+#dashboard .k69-source-toggle:focus-visible,#dashboard .k69-go-ar:focus-visible{
+  outline:2px solid #367ca8;outline-offset:-2px;
+}
+#dashboard .k69-task-row[aria-pressed="true"]{
+  background:#eaf3fa;box-shadow:inset 3px 0 #4083ac;
+}
+#dashboard .k69-task-title{font-size:.88rem;font-weight:730;line-height:1.5;overflow-wrap:anywhere}
+#dashboard .k69-task-count{font-size:.82rem;color:#6d8190;font-variant-numeric:tabular-nums;white-space:nowrap}
+#dashboard .k69-task-amount{text-align:right;font-size:.91rem;font-weight:770;
+  color:#243f54;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#dashboard .k69-task-arrow{font-size:1.23rem;text-align:right;color:#8498a7;line-height:1}
+#dashboard .k69-task-row[data-k69-task="confirmedPast"] .k69-task-title{color:#87513b}
+#dashboard .k69-task-row[data-k69-task="estimatedPast"] .k69-task-title{color:#866334}
+#dashboard .k69-footnote{margin:12px 0 0;color:#788999;font-size:.73rem;line-height:1.65}
+/* The original panels remain in the DOM with all handlers and source details.
+   They appear only on a deliberate action; the legacy large-card view cannot
+   overwhelm the new homepage when the source is complete. */
+#dashboard.k69-enterprise > .k592-panel,
+#dashboard.k69-enterprise > .k63-panel,
+#dashboard.k69-enterprise > .k593-panel{display:none!important}
+#dashboard.k69-enterprise[data-k69-source-open="true"] > .k592-panel,
+#dashboard.k69-enterprise[data-k69-source-open="true"] > .k63-panel,
+#dashboard.k69-enterprise[data-k69-source-open="true"] > .k593-panel{display:block!important}
+#dashboard.k69-enterprise > .k62-panel{display:none!important}
+#dashboard.k69-enterprise[data-k69-details-open="true"] > .k62-panel{
+  box-sizing:border-box;display:block!important;min-width:0;
+  margin:-5px 0 15px;padding:14px 18px;
+  background:#fff;border:1px solid #dce6ef;border-radius:12px;
+}
+#dashboard.k69-enterprise > .k62-panel > header,
+#dashboard.k69-enterprise > .k62-panel > .k62-grid,
+#dashboard.k69-enterprise > .k62-panel > .k68-task-list,
+#dashboard.k69-enterprise > .k62-panel > .k68-workbench-toolbar,
+#dashboard.k69-enterprise > .k62-panel > footer{display:none!important}
+#dashboard.k69-enterprise > .k62-panel [hidden]{display:none!important}
+#dashboard.k69-enterprise > .k62-panel .k62-view h3{font-size:.92rem;margin:4px 0 7px;color:#263e54}
+#dashboard.k69-enterprise > .k62-panel .k62-clarification{font-size:.76rem;line-height:1.6;color:#6d8192}
+#dashboard.k69-enterprise > .k62-panel details.k62-item{
+  border:1px solid #dce7ef;border-radius:9px;margin:8px 0;overflow:hidden;min-width:0;
+}
+#dashboard.k69-enterprise > .k62-panel details.k62-item summary{
+  display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;
+  padding:12px;cursor:pointer;background:#f8fafc;font-size:.8rem;line-height:1.5;
+}
+#dashboard.k69-enterprise > .k62-panel .k62-facts{padding:10px 12px;font-size:.78rem;line-height:1.6;color:#5a7285}
+#dashboard.k69-enterprise > .k62-panel .k62-facts p{margin:4px 0;overflow-wrap:anywhere}
+#dashboard.k69-enterprise > .k62-panel .k62-item summary span{overflow-wrap:anywhere;min-width:0}
+#dashboard.k69-enterprise > .k62-panel .k62-item summary small{display:block;color:#657d90}
+/* Existing K59.2 source KPI/cards and K63 advanced actions are accessible
+   after explicit expansion, including all original "go to receivables" actions. */
+#dashboard.k69-enterprise[data-k69-source-open="true"] > .k592-panel,
+#dashboard.k69-enterprise[data-k69-source-open="true"] > .k63-panel,
+#dashboard.k69-enterprise[data-k69-source-open="true"] > .k593-panel{
+  margin:12px 0 15px;padding:16px;box-sizing:border-box;
+  min-width:0;background:#fff;border:1px solid #dce7f0;border-radius:12px;
+}
+#dashboard.k69-enterprise > .k592-panel .k592-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#dashboard.k69-enterprise > .k592-panel .k592-card{
+  text-align:left;display:flex;flex-direction:column;gap:7px;min-width:0;
+  border:1px solid #e1e8ee;border-radius:10px;padding:12px;cursor:pointer;
+  background:#f8fafc;color:#23435b;font:inherit;
+}
+#dashboard.k69-enterprise > .k592-panel [hidden],
+#dashboard.k69-enterprise > .k63-panel [hidden],
+#dashboard.k69-enterprise > .k593-panel [hidden]{display:none!important}
+@media(max-width:720px){
+  #dashboard.k69-enterprise > .k69-workbench{padding:15px 13px 13px;margin:15px 0}
+  #dashboard .k69-header{flex-wrap:wrap}
+  #dashboard .k69-source-toggle{width:100%}
+  #dashboard .k69-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #dashboard .k69-kpi{padding:12px;min-height:105px}
+  #dashboard .k69-kpi:last-child{grid-column:1/-1;min-height:84px}
+  #dashboard .k69-kpi-value{font-size:1.25rem}
+  #dashboard .k69-columns{display:none}
+  #dashboard .k69-task-row{grid-template-columns:minmax(0,1fr) auto 18px;min-height:67px;padding:10px 12px;gap:3px 10px}
+  #dashboard .k69-task-title{grid-column:1;grid-row:1;font-size:.85rem}
+  #dashboard .k69-task-count{grid-column:1;grid-row:2;font-size:.75rem}
+  #dashboard .k69-task-amount{grid-column:2;grid-row:1/3;font-size:.86rem}
+  #dashboard .k69-task-arrow{grid-column:3;grid-row:1/3}
+  #dashboard .k69-list-head{flex-wrap:wrap}
+  #dashboard .k69-go-ar{width:100%}
+  #dashboard.k69-enterprise > .k592-panel .k592-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:350px){
+  #dashboard .k69-task-row{grid-template-columns:minmax(0,1fr) 18px}
+  #dashboard .k69-task-amount{grid-column:1;grid-row:3;text-align:left;font-size:.81rem}
+  #dashboard .k69-task-arrow{grid-column:2;grid-row:1/4}
+  #dashboard .k69-kpis{grid-template-columns:minmax(0,1fr)}
+  #dashboard .k69-kpi:last-child{grid-column:auto}
+}

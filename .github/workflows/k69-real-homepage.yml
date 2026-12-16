@@ -1,0 +1,129 @@
+name: K69 isolated real homepage collection workbench
+on:
+  push:
+    branches: [codex/k69-enterprise-homepage-20261217]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify fixed main parent and exactly six candidate paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=37e0ce7dd6c07791eaf72636c878b7db302ab076
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort >/tmp/k69-actual
+          printf '%s\n' '.github/workflows/k69-real-homepage.yml' '.k69-tests/real_homepage.py' 'assets/css/collection-workbench-k69.css' 'assets/js/collection-workbench-k69.js' 'assets/js/dashboard.js' 'index.html' | sort | diff -u - /tmp/k69-actual
+          test "$(git hash-object assets/js/collection-workbench-k69.js)" = 488bf859c7158fbb890f126874dc6e9d26da6cb5
+          test "$(git hash-object assets/css/collection-workbench-k69.css)" = 15cd56662541ea8a0344cf176ac05f41ad2469be
+          test "$(git hash-object assets/js/dashboard.js)" = 933b5d4acfa29e82a79eea8a352cce52790c6314
+          test "$(git hash-object index.html)" = 102a0a37aba5a7e51dbd1db117088a388b231b3b
+          test "$(git hash-object .k69-tests/real_homepage.py)" = 2abefb0feac1cb5f64d7601ba099e82ace4a1138
+          test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
+          test "$(git hash-object assets/js/payment-calendar-k50.js)" = e0292e6dfadc005e1faec66db179eeb0fb16d600
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 6282cb61c9270736e579bbe0453ce686ec581f26
+          test "$(git hash-object assets/js/payment-priority-k63.js)" = aeaf71ae273e2ff39b2e656fe5fb91b545ac5f1e
+          test "$(git hash-object assets/js/projects.js)" = f9b887db238ecdc7ecaa54e5ad6623ff6519163a
+          test "$(git hash-object assets/js/commissions.js)" = 1aa3a78a81c2487ad0c5313d17a820f95a651d93
+          test "$(git hash-object assets/js/payment-workbench-k68.js)" = 8e8ba2d7ec3994069d475dc67350cd9532b9026c
+          node --check assets/js/collection-workbench-k69.js
+          node --check assets/js/dashboard.js
+          python -m py_compile .k69-tests/real_homepage.py
+      - name: Verify exact original dashboard and index changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import subprocess
+          from pathlib import Path
+          base='37e0ce7dd6c07791eaf72636c878b7db302ab076'
+          orig=lambda p:subprocess.check_output(['git','show',base+':'+p],text=True)
+          dashboard=orig('assets/js/dashboard.js')
+          anchor="    window.KushePaymentCalendar?.mount('#dashboard',vm.data);\n"
+          assert dashboard.count(anchor)==1
+          dashboard=dashboard.replace(anchor,anchor+"    // K69: explicit homepage workbench entrypoint; do not depend on K50/K68 cached hooks.\n    window.KusheCollectionsK69?.mount('#dashboard');\n")
+          assert dashboard==Path('assets/js/dashboard.js').read_text()
+          html=orig('index.html')
+          replacements=[
+            ('  <link rel="stylesheet" href="assets/css/payment-workbench-k68.css?v=k68-05-dashboard-20261216">',
+             '  <link rel="stylesheet" href="assets/css/payment-workbench-k68.css?v=k68-05-dashboard-20261216">\n  <!-- K69 isolated enterprise home collection workbench; read-only style -->\n  <link rel="stylesheet" href="assets/css/collection-workbench-k69.css?v=k69-homepage-20261217-1">'),
+            ('  <script src="assets/js/dashboard.js?v=k63-customer-name-20261211"></script>',
+             '  <script src="assets/js/dashboard.js?v=k69-homepage-20261217-1"></script>'),
+            ('  <script src="assets/js/payment-calendar-k50.js?v=k68-03-cache-20261216"></script>',
+             '  <script src="assets/js/payment-calendar-k50.js?v=k69-homepage-20261217-1"></script>'),
+            ('  <script src="assets/js/payment-workbench-k68.js?v=k68-05-dashboard-20261216"></script>',
+             '  <script src="assets/js/payment-workbench-k68.js?v=k68-05-dashboard-20261216"></script>\n  <!-- K69 loads after the original K50–K68 sources and before app bootstrap -->\n  <script src="assets/js/collection-workbench-k69.js?v=k69-homepage-20261217-1"></script>')
+          ]
+          for before,after in replacements:
+              assert html.count(before)==1
+              html=html.replace(before,after)
+          assert html==Path('index.html').read_text()
+          js=Path('assets/js/collection-workbench-k69.js').read_text()
+          assert all(t not in js for t in ('localStorage','indexedDB','sessionStorage','supabase','fetch('))
+          assert "const kpiKeys=Object.freeze(['month','overdue','missing'])" in js
+          assert "const taskKeys=Object.freeze(['confirmedPast','estimatedPast','missing','review','soon'])" in js
+          assert "host.id!=='dashboard'" in js
+          print('PASS only read-only K69 homepage changes')
+          PY
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned isolated Chromium and font tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Verify real index HTML and actual dashboard refresh in four viewports
+        run: python .k69-tests/real_homepage.py
+      - name: Preserve previous K68 synthetic source regression
+        run: python .k68-05-tests/dashboard_real_entrypoint.py
+      - name: Preserve synthetic browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k69-actual-html-desktop-mobile-synthetic-only
+          path: |
+            /tmp/k69-real-homepage/
+            /tmp/k68-05-dashboard/
+          if-no-files-found: warn
+          retention-days: 14
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless source and actual HTML tests pass
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'K69 isolated UI-only PASS; never merge or deploy automatically.'
