@@ -1,0 +1,141 @@
+name: K68-02 isolated enterprise payment and workforce UI safety
+on:
+  push:
+    branches: [codex/k68-02-enterprise-workbench-20261216]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify one isolated parent, exactly 8 UI/test files and business source unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=eb300c9dd31272802b01a62097c8cae17584889c
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort > /tmp/k6802-files
+          printf '%s\n' \
+            '.github/workflows/k68-02-enterprise-workbench.yml' \
+            '.k68-02-tests/enterprise_workbench.py' \
+            'assets/css/payment-workbench-k68.css' \
+            'assets/css/workforce-actions-k68.css' \
+            'assets/js/payment-workbench-k68.js' \
+            'assets/js/payment-calendar-k50.js' \
+            'assets/js/commissions.js' \
+            'index.html' | sort | diff -u - /tmp/k6802-files
+          test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
+          test "$(git hash-object assets/js/payment-compact-k592.js)" = 1b3b2341b7939d86063ca833a7128c38bdbecf72
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 6282cb61c9270736e579bbe0453ce686ec581f26
+          test "$(git hash-object assets/js/payment-priority-k63.js)" = aeaf71ae273e2ff39b2e656fe5fb91b545ac5f1e
+          test "$(git hash-object assets/css/payment-board-k68.css)" = d95f2e1aebe22854f16a24d810d27285630a971b
+          test "$(git hash-object assets/js/payment-workbench-k68.js)" = 87095ae9b9bef8f32baff308059a6bf1610d2992
+          test "$(git hash-object assets/css/payment-workbench-k68.css)" = 72c0de9e46f21e53427a9dcb1772a382cab80900
+          test "$(git hash-object assets/css/workforce-actions-k68.css)" = 2d1af26ce84a71f60465791ef49f16a7298b202e
+          node --check assets/js/payment-workbench-k68.js
+          node --check assets/js/payment-calendar-k50.js
+          node --check assets/js/commissions.js
+          python -m py_compile .k68-02-tests/enterprise_workbench.py
+      - name: Confirm commissions template, calendar post-mount and HTML are the only original changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          BASE='eb300c9dd31272802b01a62097c8cae17584889c'
+          def before(name):
+              return subprocess.check_output(['git','show',BASE+':'+name]).decode('utf-8')
+          original=before('assets/js/payment-calendar-k50.js')
+          old="    if(typeof window!=='undefined'&&window.KushePaymentReviewK62?.mount)\n      window.KushePaymentReviewK62.mount(host,data,{calendar:window.KushePaymentCalendar});\n  }"
+          new="    if(typeof window!=='undefined'&&window.KushePaymentReviewK62?.mount)\n      window.KushePaymentReviewK62.mount(host,data,{calendar:window.KushePaymentCalendar});\n    // K68-02: presentation-only enterprise workbench, after original read-only panels mount.\n    if(typeof window!=='undefined'&&window.KushePaymentWorkbenchK68?.mount)\n      window.KushePaymentWorkbenchK68.mount(host);\n  }"
+          assert original.count(old)==1
+          assert Path('assets/js/payment-calendar-k50.js').read_text(encoding='utf8')==original.replace(old,new)
+          original=before('assets/js/commissions.js')
+          start='<div class="workforce-heading-actions">'
+          end='</div>\n      </section>'
+          s=original.index(start)
+          e=original.index(end,s)
+          before_markup=original[s:e+len('</div>')]
+          after=Path('assets/js/commissions.js').read_text(encoding='utf8')
+          assert original[:s]==after[:s]
+          assert after.endswith(original[e+len('</div>'):])
+          assert after.count('id="addCommission"')==1
+          for button in ('addCommission','manualCommission','openCommissionAgreements','openCommissionAudit','openCommissionCorrectionReview'):
+              assert button in before_markup and button in after[s:e+800]
+          original=before('index.html')
+          expected=original.replace(
+            '  <link rel="stylesheet" href="assets/css/payment-board-k68.css?v=k68-01a-20261216">',
+            '  <link rel="stylesheet" href="assets/css/payment-board-k68.css?v=k68-01a-20261216">\n  <!-- K68-02 isolated workbench and workforce actions, presentation only -->\n  <link rel="stylesheet" href="assets/css/payment-workbench-k68.css?v=k68-02-20261216">\n  <link rel="stylesheet" href="assets/css/workforce-actions-k68.css?v=k68-02-20261216">'
+          ).replace(
+            '  <script src="assets/js/payment-priority-k63.js?v=k63-readonly-candidate-1"></script>',
+            '  <script src="assets/js/payment-priority-k63.js?v=k63-readonly-candidate-1"></script>\n  <script src="assets/js/payment-workbench-k68.js?v=k68-02-20261216"></script>'
+          )
+          assert expected==Path('index.html').read_text(encoding='utf8')
+          assert 'getState(' not in Path('assets/js/payment-workbench-k68.js').read_text(encoding='utf8')
+          print('PASS UI-only original file diffs, no accounting or business writers')
+          PY
+
+  visual:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install isolated Traditional Chinese font from Ubuntu source only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+          fc-match -f '%{family}\n' 'Noto Sans TC:lang=zh-tw' | grep -F 'Noto Sans CJK TC'
+      - name: Install pinned Playwright and isolated Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+      - name: Existing K68-01C read-only native markup and CJK tests
+        run: python .k68-01a-tests/payment_board_browser.py
+      - name: Enterprise combined payment and workforce responsive interaction tests
+        run: python .k68-02-tests/enterprise_workbench.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k68-02-synthetic-ui-preview-evidence
+          path: /tmp/k68-02-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  required:
+    needs: [scope, visual]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless exact source guard and visual regression pass
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          VISUAL: ${{ needs.visual.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$VISUAL" = success
+          echo 'K68-02 isolated UI PASS, no production deployment or real data changes.'

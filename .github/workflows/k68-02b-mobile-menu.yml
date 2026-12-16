@@ -1,0 +1,120 @@
+name: K68-02B isolated mobile workforce menu safety
+on:
+  push:
+    branches: [codex/k68-02b-mobile-menu-20261216]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact K68-02 parent and only three allowed files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=649f71a0f1e94eb649dabf67a7093fe71c279765
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort >/tmp/k6802b-files
+          printf '%s\n' \
+            '.github/workflows/k68-02b-mobile-menu.yml' \
+            '.k68-02-tests/enterprise_workbench.py' \
+            'assets/css/workforce-actions-k68.css' | sort | diff -u - /tmp/k6802b-files
+          test "$(git hash-object assets/css/workforce-actions-k68.css)" = 737823a08300c1810a0e59d567d9120a48357875
+          test "$(git hash-object .k68-02-tests/enterprise_workbench.py)" = c7b2ccc999f1c7807ba21a4ef8f9c8d26120ed02
+          test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
+          test "$(git hash-object assets/js/payment-compact-k592.js)" = 1b3b2341b7939d86063ca833a7128c38bdbecf72
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 6282cb61c9270736e579bbe0453ce686ec581f26
+          test "$(git hash-object assets/js/payment-priority-k63.js)" = aeaf71ae273e2ff39b2e656fe5fb91b545ac5f1e
+          test "$(git hash-object assets/js/commissions.js)" = 1aa3a78a81c2487ad0c5313d17a820f95a651d93
+          python -m py_compile .k68-02-tests/enterprise_workbench.py
+          node --check assets/js/commissions.js
+          echo "PASS: original financial source, bindings and markup untouched"
+      - name: Verify CSS positioning fix and regression test assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          base='649f71a0f1e94eb649dabf67a7093fe71c279765'
+          before=subprocess.check_output(['git','show',base+':assets/css/workforce-actions-k68.css'],text=True)
+          after=Path('assets/css/workforce-actions-k68.css').read_text()
+          old='  #commissionsApp .workforce-heading .k68-workforce-more{min-width:0}\n}'
+          new=('  /* K68-02B: the menu is positioned against the whole action row, not the narrow trigger. */\n'
+               '  #commissionsApp .workforce-heading .k68-workforce-more{\n'
+               '    min-width:0;position:static;\n'
+               '  }\n'
+               '  #commissionsApp .workforce-heading .k68-workforce-menu{\n'
+               '    width:min(326px,100%);max-width:100%;\n'
+               '  }\n}')
+          assert before.count(old)==1 and after==before.replace(old,new)
+          test=Path('.k68-02-tests/enterprise_workbench.py').read_text()
+          assert "('mobile',390)" in test and "('narrow',320)" in test
+          for phrase in ('expanded menu fully inside viewport',
+                         'menu anchored within workforce action row',
+                         'collapsed menu hides original advanced buttons'):
+              assert phrase in test
+          print('PASS CSS-only mobile containment and both viewport regressions')
+          PY
+  visual:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify isolated CJK font from Ubuntu packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+          fc-match -f '%{family}\n' 'Noto Sans TC:lang=zh-tw' | grep -F 'Noto Sans CJK TC'
+      - name: Install pinned isolated Playwright and Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+      - name: Original K68 read-only collection and CJK regression
+        run: python .k68-01a-tests/payment_board_browser.py
+      - name: K68-02B menu bounds and unchanged interactive controls at 1440 780 390 320
+        run: python .k68-02-tests/enterprise_workbench.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: k68-02b-isolated-mobile-menu-evidence
+          path: /tmp/k68-02-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+  required:
+    needs: [scope, visual]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless all independent checks pass
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          VISUAL: ${{ needs.visual.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$VISUAL" = success
+          echo 'K68-02B isolated candidate PASS. No merge or deploy.'

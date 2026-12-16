@@ -1,0 +1,72 @@
+/* K68-02 workforce action layout. Display-only; preserve all original button IDs/events. */
+#commissionsApp .workforce-heading .k68-workforce-actions{
+  display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:9px;
+  position:relative;min-width:0;
+}
+#commissionsApp .workforce-heading .k68-workforce-actions > #addCommission{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:43px;border-radius:10px;padding:10px 16px;
+  font-size:.89rem;font-weight:800;white-space:normal;
+}
+#commissionsApp .workforce-heading .k68-workforce-more{
+  position:relative;min-width:140px;z-index:20;
+}
+#commissionsApp .workforce-heading .k68-workforce-more > summary{
+  box-sizing:border-box;display:flex;align-items:center;justify-content:center;
+  min-height:43px;padding:10px 17px;gap:8px;
+  border:1px solid #c9d9e6;border-radius:10px;background:#f7fafc;
+  color:#315873;cursor:pointer;list-style:none;
+  font-size:.86rem;font-weight:750;white-space:nowrap;
+}
+#commissionsApp .workforce-heading .k68-workforce-more > summary::-webkit-details-marker{display:none}
+#commissionsApp .workforce-heading .k68-workforce-more > summary::after{
+  content:'⌄';font-size:1.05rem;line-height:1;
+}
+#commissionsApp .workforce-heading .k68-workforce-more[open] > summary{
+  border-color:#6da0c0;background:#eaf4fb;
+}
+#commissionsApp .workforce-heading .k68-workforce-more > summary:focus-visible,
+#commissionsApp .workforce-heading .k68-workforce-more button:focus-visible{
+  outline:3px solid #8cb9d9;outline-offset:2px;
+}
+#commissionsApp .workforce-heading .k68-workforce-menu{
+  position:absolute;right:0;top:calc(100% + 7px);
+  box-sizing:border-box;display:grid;gap:6px;z-index:25;
+  width:min(326px,calc(100vw - 28px));max-width:calc(100vw - 28px);
+  padding:12px;border-radius:12px;border:1px solid #d6e2eb;
+  background:#fff;box-shadow:0 16px 45px rgba(21,48,73,.16);
+}
+#commissionsApp .workforce-heading .k68-workforce-menu-label{
+  display:block;margin:8px 2px 2px;padding:7px 5px 4px;
+  font-size:.72rem;color:#687e92;font-weight:800;line-height:1.5;
+  border-bottom:1px solid #ecf1f6;
+}
+#commissionsApp .workforce-heading .k68-workforce-menu-label:first-child{margin-top:0}
+#commissionsApp .workforce-heading .k68-workforce-menu button{
+  display:flex;align-items:center;justify-content:flex-start;
+  box-sizing:border-box;min-width:0;width:100%;min-height:40px;
+  height:auto;padding:9px 11px;text-align:left;white-space:normal;
+  font:inherit;font-size:.84rem;font-weight:750;line-height:1.4;
+  border-radius:8px;border:1px solid transparent;
+  background:#f8fafc;color:#31566e;
+}
+#commissionsApp .workforce-heading .k68-workforce-menu button:hover{
+  background:#ecf4fa;border-color:#bfd4e2;
+}
+@media(max-width:650px){
+  #commissionsApp .workforce-heading .k68-workforce-actions{
+    align-items:stretch;justify-content:stretch;width:100%;
+    gap:8px;display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,.65fr);
+  }
+  #commissionsApp .workforce-heading .k68-workforce-actions > #addCommission,
+  #commissionsApp .workforce-heading .k68-workforce-more > summary{
+    width:100%;padding-inline:8px;min-height:44px;
+  }
+  /* K68-02B: the menu is positioned against the whole action row, not the narrow trigger. */
+  #commissionsApp .workforce-heading .k68-workforce-more{
+    min-width:0;position:static;
+  }
+  #commissionsApp .workforce-heading .k68-workforce-menu{
+    width:min(326px,100%);max-width:100%;
+  }
+}

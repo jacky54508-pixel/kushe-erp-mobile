@@ -1,0 +1,115 @@
+/* K68-02 workbench: enterprise information hierarchy on rendered read-only source.
+   Preserve original K59/K62/K63 amounts, actions, detailed records, and finance semantics. */
+#projectsApp.k68-workbench > .k592-panel{
+  margin:16px 0 0;border-bottom-left-radius:0;border-bottom-right-radius:0;
+  border-bottom-color:transparent;box-shadow:0 4px 16px rgba(24,54,77,.045);
+}
+#projectsApp.k68-workbench > .k62-panel{
+  margin:0 0 16px;border-top-left-radius:0;border-top-right-radius:0;
+  border-top:1px solid #e4edf4;box-shadow:0 10px 20px rgba(24,54,77,.045);
+}
+#projectsApp.k68-workbench > .k592-panel > header,
+#projectsApp.k68-workbench > .k62-panel > header{border-bottom:0;padding-bottom:3px}
+#projectsApp.k68-workbench > .k592-panel > header h2{font-size:1.2rem;letter-spacing:.01em}
+#projectsApp.k68-workbench > .k592-panel .k592-card{background:#f8fafc}
+#projectsApp.k68-workbench > .k592-panel .k592-card strong{font-size:1.4rem}
+#projectsApp.k68-workbench > .k592-panel > footer{
+  align-items:center;justify-content:flex-start;
+  margin-top:13px;padding-top:13px;
+}
+#projectsApp.k68-workbench > .k62-panel .k62-grid{display:none!important}
+#projectsApp.k68-workbench > .k62-panel .k68-task-list{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:0;
+  margin:15px 0 2px;overflow:hidden;border:1px solid #dce6ef;border-radius:12px;
+  background:#fff;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-row{
+  appearance:none;box-sizing:border-box;display:grid;
+  grid-template-columns:minmax(185px,1fr) minmax(126px,.45fr) minmax(220px,1.5fr) 22px;
+  align-items:center;gap:12px;min-width:0;width:100%;
+  min-height:70px;margin:0;padding:12px 17px;
+  border:0;border-bottom:1px solid #e9eff4;border-radius:0;
+  background:#fff;color:#29465a;font:inherit;text-align:left;cursor:pointer;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-row:last-child{border-bottom:0}
+#projectsApp.k68-workbench > .k62-panel .k68-task-row:hover,
+#projectsApp.k68-workbench > .k62-panel .k68-task-row:focus-visible{
+  background:#f3f8fc;outline-offset:-3px;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-row[aria-pressed="true"]{
+  background:#eaf3fa;box-shadow:inset 4px 0 0 #397da8;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-row:focus-visible{
+  outline:2px solid #3f88ba;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-label{
+  font-size:.89rem;font-weight:750;line-height:1.45;min-width:0;overflow-wrap:anywhere;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-amount{
+  font-size:1.08rem;font-weight:800;font-variant-numeric:tabular-nums;
+  line-height:1.4;color:#203a50;min-width:0;overflow-wrap:anywhere;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-context{
+  color:#61778a;font-size:.76rem;line-height:1.55;min-width:0;overflow-wrap:anywhere;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-arrow{
+  font-size:1.3rem;line-height:1;color:#698398;text-align:right;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-task-row[data-k68-task="confirmedPast"] .k68-task-label{color:#8a4b35}
+#projectsApp.k68-workbench > .k62-panel .k68-task-row[data-k68-task="estimatedPast"] .k68-task-label{color:#88602c}
+#projectsApp.k68-workbench > .k62-panel .k68-task-row[data-k68-task="review"] .k68-task-amount{color:#885b34}
+#projectsApp.k68-workbench > .k62-panel .k68-workbench-toolbar{
+  box-sizing:border-box;display:flex;flex-wrap:wrap;
+  align-items:center;justify-content:space-between;gap:10px 20px;
+  margin-top:13px;padding:12px 0 0;border-top:1px solid #edf1f5;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-workbench-footnote{
+  flex:1 1 340px;color:#687f90;font-size:.76rem;line-height:1.65;margin:0;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-advanced-toggle{
+  display:inline-flex;align-items:center;justify-content:center;
+  gap:8px;flex:0 1 auto;min-height:40px;padding:9px 14px;
+  border-radius:9px;border:1px solid #c3d4e0;background:#f4f8fb;
+  color:#255775;font:inherit;font-size:.81rem;font-weight:750;
+  cursor:pointer;white-space:normal;
+}
+#projectsApp.k68-workbench > .k62-panel .k68-advanced-toggle:hover{background:#e5f0f8;border-color:#7ba7c4}
+#projectsApp.k68-workbench:not([data-k68-advanced="true"]) > .k63-panel{display:none!important}
+#projectsApp.k68-workbench > .k62-panel > footer{margin-top:10px;border-top:0;padding-top:5px}
+#projectsApp.k68-workbench > .k62-panel > footer button[data-k62-ar]{display:none!important}
+#projectsApp.k68-workbench > .k62-panel .k62-details{margin-top:13px}
+@media(max-width:1100px){
+  #projectsApp.k68-workbench > .k62-panel .k68-task-row{
+    grid-template-columns:minmax(145px,1fr) minmax(108px,.6fr) minmax(170px,1.2fr) 18px;
+    gap:9px;padding:12px 13px;
+  }
+}
+@media(max-width:720px){
+  #projectsApp.k68-workbench > .k592-panel,
+  #projectsApp.k68-workbench > .k62-panel{padding:13px}
+  #projectsApp.k68-workbench > .k592-panel .k592-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #projectsApp.k68-workbench > .k62-panel .k68-task-row{
+    grid-template-columns:minmax(0,1fr) minmax(95px,.65fr) 17px;
+    gap:5px 10px;min-height:90px;padding:12px 11px;
+  }
+  #projectsApp.k68-workbench > .k62-panel .k68-task-context{
+    grid-column:1/-2;grid-row:2;
+  }
+  #projectsApp.k68-workbench > .k62-panel .k68-task-arrow{
+    grid-column:3;grid-row:1/3;
+  }
+  #projectsApp.k68-workbench > .k62-panel .k68-task-amount{font-size:.99rem}
+  #projectsApp.k68-workbench > .k62-panel .k68-advanced-toggle{width:100%}
+}
+@media(max-width:360px){
+  #projectsApp.k68-workbench > .k62-panel .k68-task-row{
+    grid-template-columns:minmax(0,1fr) 17px;
+  }
+  #projectsApp.k68-workbench > .k62-panel .k68-task-amount{
+    grid-column:1;grid-row:2;
+  }
+  #projectsApp.k68-workbench > .k62-panel .k68-task-context{
+    grid-column:1;grid-row:3;
+  }
+  #projectsApp.k68-workbench > .k62-panel .k68-task-arrow{grid-row:1/4;grid-column:2}
+}
