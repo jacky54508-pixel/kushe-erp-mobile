@@ -25,6 +25,7 @@ KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPa
 
 def fixture(case):
     data={key:[] for key in KEYS}
+    data['settings']={}
     data['meta']={'billingAllowances':[],'updatedAt':'2026-12-17T00:00:00.000Z'}
     if case=='orphan':
         data['receivables']=[{
@@ -123,24 +124,41 @@ def main():
                             "() => !!window.KusheDashboard && !!window.KusheCollectionsK69 && !!window.KushePaymentCalendar",
                             timeout=10000)
                         fake=fixture(case)
-                        result=page.evaluate("""data => {
+                        result=page.evaluate("""async data => {
                            const original=window.KuSheERPStore;
-                           // The shipped ERP Store is frozen by design. Never alter its
-                           // read-only prototype; replace only the browser test facade.
-                           if(!original||!Object.isFrozen(original)||typeof original.getState!=='function')
-                             throw Error('Original frozen ERP Store missing');
-                           window.KuSheERPStore=Object.assign(Object.create(null),original,{getState:()=>data});
-                           if(window.KuSheERPStore.getState()!==data||window.KuSheERPStore===original)
-                             throw Error('Synthetic read-only facade injection failed');
+                           if(!original||!Object.isFrozen(original)||
+                              typeof original.loadEphemeralSnapshot!=='function'||
+                              typeof original.getState!=='function')
+                             throw Error('Original read-only ERP Store API missing');
+                           // A fake principal only in the isolated localhost browser.
+                           // Reuse the actual Store's in-memory snapshot initialization;
+                           // do not replace methods, write to IndexedDB or call Supabase.
+                           const gate=window.KusheAuthGate;
+                           if(!gate||typeof gate!=='object')throw Error('Isolated auth gate not loaded');
+                           const userId='K69-LOCAL-SYNTHETIC-ONLY';
+                           window.KusheAuthGate=Object.freeze({
+                             ...gate,
+                             session:()=>({access_token:'LOCAL_K69_TEST_TOKEN_NOT_REAL'}),
+                             user:()=>({id:userId})
+                           });
+                           const loaded=await original.loadEphemeralSnapshot(data,{userId,syncVersion:0});
+                           if(window.KuSheERPStore!==original||original.getState()!==loaded||
+                              !Object.isFrozen(loaded)||original.isEphemeralMode()!==true)
+                             throw Error('Real Store synthetic in-memory initialization failed');
                            const app=document.getElementById('appShell');
                            const login=document.getElementById('loginView');
                            if(login)login.hidden=true;
                            if(app){app.hidden=false;app.style.setProperty('display','block','important');}
                            document.querySelector('#dashboard').hidden=false;
                            window.KusheDashboard.refresh(); // Real production dashboard render().
-                           return {source:window.KuSheERPStore.getState(),vm:!!window.KusheDashboard.getState()};
+                           return {source:JSON.parse(JSON.stringify(original.getState())),
+                                   vm:!!window.KusheDashboard.getState(),
+                                   ephemeral:original.isEphemeralMode(),
+                                   originalStoreUnchanged:window.KuSheERPStore===original};
                         }""",fake)
-                        check(result['source']==fake,'Synthetic input state changed during dashboard render')
+                        check(result['source']==fake,'Initialized Store snapshot does not match synthetic fixture')
+                        check(result['ephemeral'] and result['originalStoreUnchanged'],
+                              'Production Store methods must remain intact in isolated test')
                         check(result['vm'],'Real dashboard render() did not complete')
                         status=inspect(page);record['first']=status
                         check(status['mounted'] and status['workbenchCount']==1,'K69 missing on REAL index.html',status)
