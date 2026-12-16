@@ -16,7 +16,7 @@
   };
   function mount(host){
     if(typeof host==='string')host=root?.document?.querySelector(host);
-    if(!host||host.id!=='projectsApp'||!host.querySelector||!host.ownerDocument)return false;
+    if(!host||(host.id!=='projectsApp'&&host.id!=='dashboard')||!host.querySelector||!host.ownerDocument)return false;
     const summary=host.querySelector(':scope > .k592-panel');
     const review=host.querySelector(':scope > .k62-panel');
     const advanced=host.querySelector(':scope > .k63-panel');
@@ -68,9 +68,10 @@
       '分類可能重疊，請勿將金額直接相加。預估日已過不代表建商違約，實際到帳請核對應收與銀行。');
     const toggle=element(doc,'button','k68-advanced-toggle','展開進階追蹤與原單優先順序');
     toggle.type='button';
-    toggle.setAttribute('aria-controls','k68-advanced-source');
+    const advancedId='k68-advanced-source-'+host.id;
+    toggle.setAttribute('aria-controls',advancedId);
     // Keep the advanced panel top-level: K63's existing remount logic depends on it.
-    advanced.id='k68-advanced-source';
+    advanced.id=advancedId;
     const showAdvanced=()=>{
       const active=host.dataset.k68Advanced==='true';
       toggle.textContent=active?'收合進階追蹤':'展開進階追蹤與原單優先順序';

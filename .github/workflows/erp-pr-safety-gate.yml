@@ -110,8 +110,25 @@ jobs:
           else
             python .k38-tests/run_acceptance.py --group "${{ matrix.group }}" --output "$RUNNER_TEMP/erp-${{ matrix.group }}"
           fi
-      - name: Preserve full results, including failures
-        if: always()
+      # K68-05C: retain all original synthetic test results as a hash-verified
+      # single archive before reaching the GitHub artifact finalization API.
+      # The required gate remains FAIL-CLOSED if pack or upload fails.
+      - name: Pack and verify complete commission evidence
+        if: ${{ always() && matrix.group == 'commission' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .ci-tests/pack_commission_evidence.py --source "$RUNNER_TEMP/erp-commission" --output "$RUNNER_TEMP/erp-commission-package"
+      - name: Preserve commission evidence archive (required)
+        if: ${{ always() && matrix.group == 'commission' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: erp-synthetic-commission
+          path: ${{ runner.temp }}/erp-commission-package/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve other full results, including failures
+        if: ${{ always() && matrix.group != 'commission' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: erp-synthetic-${{ matrix.group }}
