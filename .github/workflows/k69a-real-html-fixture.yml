@@ -1,7 +1,7 @@
-name: K69A isolated real-HTML fixture injection safety
+name: K69B isolated exact CI whitespace contract repair
 on:
   push:
-    branches: [codex/k69a-real-html-fixture-20261217]
+    branches: [codex/k69b-ci-indent-20261217]
 permissions:
   contents: read
 env:
@@ -16,15 +16,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify exact K69 parent and only two isolated test files
+      - name: Verify exact K69A parent and only workflow changes
         shell: bash
         run: |
           set -euo pipefail
-          BASE=5bf4d8ea423ad982fedb7ab0001e8a00bffa899a
+          BASE=76638fe69cb2da529b3ea37a38bebd2bab6cf980
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
           git diff --check "$BASE" HEAD
           git diff --name-only "$BASE" HEAD | sort > /tmp/k69a-diff
-          printf '%s\n' '.k69-tests/real_homepage.py' '.github/workflows/k69a-real-html-fixture.yml' | sort | diff -u - /tmp/k69a-diff
+          printf '%s\n' '.github/workflows/k69a-real-html-fixture.yml' | sort | diff -u - /tmp/k69a-diff
           test "$(git hash-object .k69-tests/real_homepage.py)" = 852609cbf0cfd4dffc3f1406e99ba3ec19d7e2fb
           test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
           test "$(git hash-object assets/js/collection-workbench-k69.js)" = 488bf859c7158fbb890f126874dc6e9d26da6cb5
@@ -46,17 +46,26 @@ jobs:
           from pathlib import Path
           import subprocess
           old=subprocess.check_output(['git','show','5bf4d8ea423ad982fedb7ab0001e8a00bffa899a:.k69-tests/real_homepage.py'],text=True)
-          previous="""                           const original=window.KuSheERPStore||{};
-                           // In this synthetic browser only, provide a never-persisted snapshot.
-                           window.KuSheERPStore=Object.assign(Object.create(original),{getState:()=>data});"""
-          corrected="""                           const original=window.KuSheERPStore;
-                           // The shipped ERP Store is frozen by design. Never alter its
-                           // read-only prototype; replace only the browser test facade.
-                           if(!original||!Object.isFrozen(original)||typeof original.getState!=='function')
-                             throw Error('Original frozen ERP Store missing');
-                           window.KuSheERPStore=Object.assign(Object.create(null),original,{getState:()=>data});
-                           if(window.KuSheERPStore.getState()!==data||window.KuSheERPStore===original)
-                             throw Error('Synthetic read-only facade injection failed');"""
+          # Build identical Python string literals after YAML dedentation;
+          # CI must compare entire files, not only hash fragments.
+          base_indent=' '*27
+          before_lines=[
+            "const original=window.KuSheERPStore||{};",
+            "// In this synthetic browser only, provide a never-persisted snapshot.",
+            "window.KuSheERPStore=Object.assign(Object.create(original),{getState:()=>data});",
+          ]
+          after_lines=[
+            "const original=window.KuSheERPStore;",
+            "// The shipped ERP Store is frozen by design. Never alter its",
+            "// read-only prototype; replace only the browser test facade.",
+            "if(!original||!Object.isFrozen(original)||typeof original.getState!=='function')",
+            "  throw Error('Original frozen ERP Store missing');",
+            "window.KuSheERPStore=Object.assign(Object.create(null),original,{getState:()=>data});",
+            "if(window.KuSheERPStore.getState()!==data||window.KuSheERPStore===original)",
+            "  throw Error('Synthetic read-only facade injection failed');",
+          ]
+          previous='\n'.join(base_indent+line for line in before_lines)
+          corrected='\n'.join(base_indent+line for line in after_lines)
           current=Path('.k69-tests/real_homepage.py').read_text(encoding='utf-8')
           assert old.count(previous)==1
           assert current==old.replace(previous,corrected)
@@ -115,4 +124,4 @@ jobs:
           set -euo pipefail
           test "$SCOPE" = success
           test "$BROWSER" = success
-          echo 'K69A isolated synthetic test PASS. No merge or deployment.'
+          echo 'K69B isolated synthetic test PASS. No merge or deployment.'
