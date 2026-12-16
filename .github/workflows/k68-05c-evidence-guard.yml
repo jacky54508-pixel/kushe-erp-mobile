@@ -1,7 +1,7 @@
-name: K68-05C isolated evidence finalization safety gate
+name: K68-05D isolated workflow parser safety review
 on:
   push:
-    branches: [codex/k68-05c-commission-evidence-20261216]
+    branches: [codex/k68-05d-workflow-parse-20261216]
 permissions:
   contents: read
 env:
@@ -20,11 +20,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=a1cfacd558bd074cb3fbdcb78d7a7f57b5edc872
+          BASE=3a5e2aa15fc6bfc356a875b5d7600167c09fd92c
           test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
           git diff --check "$BASE" HEAD
           git diff --name-only "$BASE" HEAD | sort >/tmp/k68-05c-changed
-          printf '%s\n' '.ci-tests/pack_commission_evidence.py' '.github/workflows/erp-pr-safety-gate.yml' '.github/workflows/k68-05c-evidence-guard.yml' | sort | diff -u - /tmp/k68-05c-changed
+          printf '%s\n' '.github/workflows/k68-05c-evidence-guard.yml' | sort | diff -u - /tmp/k68-05c-changed
           test "$(git hash-object .ci-tests/pack_commission_evidence.py)" = 78b2e35c5338bbbe6668666bf3ba05f8b9700c7c
           test "$(git hash-object .github/workflows/erp-pr-safety-gate.yml)" = 30f167844ef064a877bd496b82338189a1f5c2a4
           test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
@@ -57,8 +57,8 @@ jobs:
           assert chunk.count('Pack and verify complete commission evidence')==1
           assert chunk.count('Preserve commission evidence archive (required)')==1
           assert chunk.count('Preserve other full results, including failures')==1
-          assert 'if: ${{ always() && matrix.group == \'commission\' }}' in chunk
-          assert 'if: ${{ always() && matrix.group != \'commission\' }}' in chunk
+          assert 'if: ' + chr(36) + "{{ always() && matrix.group == 'commission' }}" in chunk
+          assert 'if: ' + chr(36) + "{{ always() && matrix.group != 'commission' }}" in chunk
           assert 'if-no-files-found: error' in chunk
           assert chunk.count('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02')==2
           assert before.count('.k38-tests/run_acceptance.py')==2
