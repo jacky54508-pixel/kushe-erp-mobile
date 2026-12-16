@@ -257,6 +257,9 @@
     // K62 read-only review uses validated K57/K58/K59 original sources, never writers.
     if(typeof window!=='undefined'&&window.KushePaymentReviewK62?.mount)
       window.KushePaymentReviewK62.mount(host,data,{calendar:window.KushePaymentCalendar});
+    // K68-02: presentation-only enterprise workbench, after original read-only panels mount.
+    if(typeof window!=='undefined'&&window.KushePaymentWorkbenchK68?.mount)
+      window.KushePaymentWorkbenchK68.mount(host);
   }
   return {normalize,effective,entries,snapshot,propose,fields,read,fill,bind,dateFor,weekdayShift,monthShift,upcoming,scheduleMarkup,mount};
 });
