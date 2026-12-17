@@ -29,7 +29,14 @@
     const taskNodes=[...(review?.querySelectorAll('.k62-grid [data-k62-select]')||[])];
     const kpis=new Map(kpiNodes.map(node=>[node.dataset.k592Select,node]));
     const tasks=new Map(taskNodes.map(node=>[node.dataset.k62Select,node]));
-    const valid=Boolean(summary&&review&&priority&&
+    const details=review?.querySelector('[data-k62-details]');
+    const views=new Map([...(details?.querySelectorAll('[data-k62-view]')||[])]
+      .map(node=>[node.dataset.k62View,node]));
+    // The original review is kept as a direct dashboard child so K62 can
+    // replace it and retain the selected category and native item open state.
+    const valid=Boolean(summary&&review&&priority&&details&&views.size===taskKeys.length&&
+      taskKeys.every(key=>views.has(key)&&!views.get(key).querySelector(
+        'button,input,select,textarea,a,[id],[contenteditable]'))&&
       kpiNodes.length===4&&taskNodes.length===5&&kpis.size===4&&tasks.size===5&&
       kpiKeys.every(key=>kpis.has(key)&&text(kpis.get(key),'span')&&text(kpis.get(key),'strong'))&&
       taskKeys.every(key=>tasks.has(key)&&text(tasks.get(key),'span')&&
@@ -87,17 +94,36 @@
     columns.setAttribute('aria-hidden','true');
     ['待辦分類','原單','金額／數量',''].forEach(v=>columns.append(element(doc,'span','',v)));
     list.append(columns);
-    const rendered=new Map();
-    const details=review.querySelector('[data-k62-details]');
-    if(details)details.id='k69-dashboard-k62-details';
+    const rendered=new Map(),slots=new Map();
     function sync(){
       const selected=value(review.dataset.k62Selected);
-      const active=Boolean(selected&&details&&!details.hidden);
+      const view=views.get(selected);
+      const active=Boolean(view&&!details.hidden&&!view.hidden);
       host.dataset.k69DetailsOpen=String(active);
       rendered.forEach((node,key)=>{
         const selectedRow=key===selected&&active;
+        const slot=slots.get(key);
         node.setAttribute('aria-pressed',String(selectedRow));
         node.setAttribute('aria-expanded',String(selectedRow));
+        slot.hidden=!selectedRow;
+        slot.replaceChildren();
+        if(!selectedRow)return;
+        // K62 owns every source label, date, amount and disclosure state.
+        // Its verified read-only view contains only native details and text.
+        // Mirror that exact markup in the selected row's adjacent slot, never
+        // move the upstream nodes out of their panel or duplicate source IDs.
+        const copy=view.cloneNode(true);
+        copy.removeAttribute('data-k62-view');
+        copy.hidden=false;
+        const originals=[...view.querySelectorAll('details.k62-item')];
+        const projected=[...copy.querySelectorAll('details.k62-item')];
+        projected.forEach((item,i)=>{
+          const original=originals[i];
+          item.removeAttribute('data-k62-item');
+          item.open=original.open;
+          item.addEventListener('toggle',()=>{original.open=item.open;});
+        });
+        slot.appendChild(copy);
       });
     }
     taskKeys.forEach(key=>{
@@ -108,7 +134,13 @@
       const button=element(doc,'button','k69-task-row');
       button.type='button';
       button.dataset.k69Task=key;
-      button.setAttribute('aria-controls','k69-dashboard-k62-details');
+      button.id='k69-task-'+key;
+      const slot=element(doc,'div','k69-inline-details');
+      slot.id='k69-inline-'+key;
+      slot.hidden=true;
+      slot.setAttribute('role','region');
+      slot.setAttribute('aria-labelledby',button.id);
+      button.setAttribute('aria-controls',slot.id);
       button.setAttribute('aria-pressed','false');
       button.setAttribute('aria-expanded','false');
       button.append(
@@ -122,8 +154,9 @@
         source.click(); // Original K62 handler owns the disclosure and source details.
         sync();
       });
-      list.append(button);
+      list.append(button,slot);
       rendered.set(key,button);
+      slots.set(key,slot);
     });
     const note=element(doc,'p','k69-footnote',
       '分類可能重疊，金額不可相加。週期預估不代表已確認逾期；實際收款以原單、應收與銀行核對為準。');
@@ -140,7 +173,7 @@
       showSource();
     });
     // No replacement of K59.2/K62/K63 source nodes. Moving them preserves all
-    // original event handlers while placing K62 detail immediately after the list.
+    // original event handlers; selected read-only details are projected inline.
     const footer=host.querySelector(':scope > .page-footer');
     previous?.remove();
     if(footer)host.insertBefore(box,footer);

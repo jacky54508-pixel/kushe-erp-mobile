@@ -12,11 +12,13 @@ import json
 import threading
 import traceback
 from pathlib import Path
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k69-real-homepage')
+OUT=Path('/tmp/k69f-inline-homepage')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -32,6 +34,36 @@ def fixture(case):
             'id':'FAKE-AR-01','billingId':'FAKE-BILL-01','customer':'FAKE-CUSTOMER',
             'project':'FAKE-PROJECT','amount':2000,'received':0,'outstanding':2000
         }]
+    if case=='mixed':
+        today=datetime.now(ZoneInfo('Asia/Taipei')).date()
+        prior=(today.replace(day=1)-timedelta(days=1)).replace(day=1)
+        issued=prior.isoformat()
+        data['customers']=[
+            {'id':'SYN-C-A','name':'虛構建商甲','paymentCalendar':{
+                'enabled':True,'cutoffs':'10','payments':'30','monthOffset':0,
+                'weekend':'none','reminderDays':3}},
+            {'id':'SYN-C-B','name':'虛構建商乙'}]
+        data['projects']=[
+            {'id':'SYN-P-A','name':'虛構案場甲','customer':'SYN-C-A','status':'進行中'},
+            {'id':'SYN-P-B','name':'虛構案場乙','customer':'SYN-C-B','status':'進行中'}]
+        def add(no,project,amount,due=None):
+            b,r='SYN-B-'+no,'SYN-AR-'+no
+            c='SYN-C-A' if project=='SYN-P-A' else 'SYN-C-B'
+            bill={'id':b,'number':no,'receivableId':r,'customer':c,'project':project,
+                  'date':issued,'retentionAmount':0}
+            if due:bill['dueDate']=due
+            data['billings'].append(bill)
+            data['receivables'].append({'id':r,'billingId':b,'sourceNo':no,
+                'customer':c,'project':project,'date':issued,'amount':amount,
+                'received':0,'retention':0,'retentionReceived':0})
+        add('SYN-CONFIRMED-1','SYN-P-A',30000,(today-timedelta(days=5)).isoformat())
+        add('SYN-CONFIRMED-2','SYN-P-B',8100,(today-timedelta(days=3)).isoformat())
+        add('SYN-ESTIMATED','SYN-P-A',550200)
+        add('SYN-MISSING','SYN-P-B',20000)
+        add('SYN-SOON','SYN-P-A',4000,(today+timedelta(days=3)).isoformat())
+        data['receivables'].append({
+            'id':'SYN-AR-ORPHAN','billingId':'SYN-B-ABSENT','customer':'SYN-C-A',
+            'project':'SYN-P-A','amount':2000,'received':0,'outstanding':2000})
     return data
 
 def check(cond,msg,details=None):
@@ -89,8 +121,8 @@ def main():
     check("window.KusheCollectionsK69?.mount('#dashboard');" in dash,'real dashboard K69 hook missing')
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
-    for key in ('assets/js/collection-workbench-k69.js?v=k69-homepage-20261217-1',
-                'assets/css/collection-workbench-k69.css?v=k69e-workbench-20261217-1',
+    for key in ('assets/js/collection-workbench-k69.js?v=k69f-inline-20261217-1',
+                'assets/css/collection-workbench-k69.css?v=k69f-inline-20261217-1',
                 'assets/js/dashboard.js?v=k69-homepage-20261217-1',
                 'assets/js/payment-calendar-k50.js?v=k69-homepage-20261217-1'):
         check(html.count(key)==1,'missing/duplicate exact index asset '+key)
@@ -106,7 +138,7 @@ def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
-            for case in ('empty','orphan'):
+            for case in ('empty','orphan','mixed'):
                 for width in (1440,780,390,320):
                     context=browser.new_context(viewport={'width':width,'height':950},
                         locale='zh-TW',timezone_id='Asia/Taipei',service_workers='block')
@@ -171,7 +203,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k69e-workbench-20261217-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k69f-inline-20261217-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -217,14 +249,73 @@ def main():
                         taskSrc=dict((r['key'],r['value']) for r in status['originalTasks'])
                         for val in status['tasks']:
                             check(val['value']==taskSrc[val['key']],'K69 changed K62 source value',val)
-                        page.locator('#dashboard [data-k69-task="confirmedPast"]').click()
-                        after=inspect(page)
-                        check(not after['reviewHidden'] and not after['detailsHidden'],
-                              'K69 task failed to reveal original K62 details',after)
-                        check(page.locator('#dashboard .k62-grid [data-k62-select="confirmedPast"]').
-                              get_attribute('aria-pressed')=='true','K69 did not click original source')
-                        page.locator('#dashboard [data-k69-task="confirmedPast"]').click()
-                        check(inspect(page)['reviewHidden'],'K69 task did not collapse original details')
+                        # Every selection places the exact original read-only view
+                        # immediately below its own button; no other category stays open.
+                        def inline_state(key):
+                            return page.evaluate("""key => {
+                              const host=document.querySelector('#dashboard');
+                              const row=host.querySelector('[data-k69-task="'+key+'"]');
+                              const slot=host.querySelector('#k69-inline-'+key);
+                              const origin=host.querySelector(':scope > .k62-panel');
+                              const original=origin.querySelector('[data-k62-view="'+key+'"]');
+                              const shown=[...host.querySelectorAll('.k69-inline-details:not([hidden])')];
+                              const next=slot.nextElementSibling;
+                              const a=row.getBoundingClientRect(),b=slot.getBoundingClientRect();
+                              return {
+                                adjacent:row.nextElementSibling===slot,
+                                position:Math.abs(a.bottom-b.top)<=2&&b.height>0,
+                                nextBelow:!next||next.getBoundingClientRect().top>=b.bottom-2,
+                                sourceHidden:getComputedStyle(origin).display==='none',
+                                sourceSelected:origin.dataset.k62Selected===key&&!original.hidden,
+                                sameText:slot.textContent===original.textContent,
+                                sameCounts:slot.querySelectorAll('details.k62-item').length===
+                                  original.querySelectorAll('details.k62-item').length,
+                                items:slot.querySelectorAll('details.k62-item').length,
+                                onlyActive:shown.length===1&&shown[0]===slot,
+                                aria:row.getAttribute('aria-expanded')==='true'&&
+                                  row.getAttribute('aria-controls')===slot.id,
+                                noOverflow:slot.scrollWidth<=slot.clientWidth+2&&
+                                  b.left>=-2&&b.right<=innerWidth+2
+                              };
+                            }""",key)
+                        selected_keys=('confirmedPast','estimatedPast','missing','review','soon')
+                        states={}
+                        for key in selected_keys:
+                            button=page.locator(f'#dashboard [data-k69-task="{key}"]')
+                            button.click()
+                            after=inline_state(key);states[key]=after
+                            check(all(v for k,v in after.items() if k!='items'),
+                                  'K69F inline placement/source/state failed '+key,after)
+                            if case=='mixed':
+                                check(after['items']>=1,'Mixed fixture missing actual original '+key,after)
+                            if key=='confirmedPast':
+                                page.locator('#dashboard #k69-collection-workbench').screenshot(
+                                    path=str(OUT/(case+'-'+str(width)+'-confirmed-inline.png')))
+                        record['inline']=states
+                        # Last selection collapses on a second click, and the hidden
+                        # original source is never presented again at the page bottom.
+                        page.locator('#dashboard [data-k69-task="soon"]').click()
+                        check(page.locator('#dashboard .k69-inline-details:not([hidden])').count()==0 and
+                              inspect(page)['detailsHidden'] and inspect(page)['reviewHidden'],
+                              'K69F same-row reclick did not collapse')
+                        if case=='mixed':
+                            row=page.locator('#dashboard [data-k69-task="confirmedPast"]')
+                            row.click()
+                            item=page.locator('#dashboard #k69-inline-confirmedPast details.k62-item').first
+                            item.locator('summary').click()
+                            page.wait_for_function("""() => document.querySelector(
+                                '#dashboard > .k62-panel [data-k62-view="confirmedPast"] details.k62-item').open""")
+                            page.evaluate("() => window.KusheDashboard.refresh()")
+                            check(all(v for k,v in inline_state('confirmedPast').items() if k!='items'),
+                                  'K69F refresh lost selected inline category')
+                            check(item.get_attribute('open') is not None,
+                                  'K69F refresh lost original item disclosure')
+                            row.click()
+                            check(page.locator('#dashboard .k69-inline-details:not([hidden])').count()==0,
+                                  'K69F reclick after refresh did not collapse')
+                        # Only in-memory synthetic records; no source writes.
+                        check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
+                              'K69F source snapshot changed after inline actions')
                         page.locator('#dashboard .k69-source-toggle').click()
                         openStatus=inspect(page)
                         check(not openStatus['legacyHidden'] and not openStatus['advancedHidden'] and not openStatus['extraHidden'],
@@ -305,7 +396,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K69: real ERP HTML, desktop+mobile, 8 cases, source equality, all original functions',flush=True)
+    print('PASS K69: real ERP HTML, desktop+mobile, 12 cases, inline adjacency, switching, reclick, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()
