@@ -1,0 +1,116 @@
+name: K69F inline collection details and original source safety
+on:
+  push:
+    branches: [codex/k69f-inline-collection-details-20261217]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify final K69E parent and restricted inline display scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=eddd413b1dd75ae92e2f1c12a5d275af178cfcc6
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort >/tmp/k69f-paths
+          printf '%s\n' '.github/workflows/k69f-inline-collection.yml' '.k69-tests/real_homepage.py' 'assets/css/collection-workbench-k69.css' 'assets/js/collection-workbench-k69.js' 'index.html' | sort | diff -u - /tmp/k69f-paths
+          test "$(git hash-object assets/js/collection-workbench-k69.js)" = a8ca296c672efa70f919880dc15bcb443792b607
+          test "$(git hash-object assets/css/collection-workbench-k69.css)" = dce5acb0ad2cf12d574c09316bbd86a0dcc0602e
+          test "$(git hash-object index.html)" = 908a7690e788c4efba0f8b92c9da07131260fcd0
+          test "$(git hash-object .k69-tests/real_homepage.py)" = 96d806d65533d1075fcf629d26d435b1cbc2c46a
+          git diff --exit-code "$BASE" HEAD -- assets/js/erp-store.js assets/js/dashboard.js assets/js/payment-calendar-k50.js assets/js/payment-reality-k57.js assets/js/payment-day-k58.js assets/js/payment-coverage-k59.js assets/js/payment-compact-k592.js assets/js/payment-review-k62.js assets/js/payment-priority-k63.js assets/js/payment-workbench-k68.js
+          node --check assets/js/collection-workbench-k69.js
+          python -m py_compile .k69-tests/real_homepage.py
+      - name: Confirm original document use and synthetic-only test guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          base='eddd413b1dd75ae92e2f1c12a5d275af178cfcc6'
+          before=subprocess.check_output(['git','show',base+':index.html'],text=True)
+          after=Path('index.html').read_text(encoding='utf8')
+          expect=before.replace(
+              'collection-workbench-k69.css?v=k69e-workbench-20261217-1',
+              'collection-workbench-k69.css?v=k69f-inline-20261217-1').replace(
+              'collection-workbench-k69.js?v=k69-homepage-20261217-1',
+              'collection-workbench-k69.js?v=k69f-inline-20261217-1')
+          assert after==expect and after!=before
+          js=Path('assets/js/collection-workbench-k69.js').read_text(encoding='utf8')
+          assert "host.id!=='dashboard'" in js
+          assert "source.click()" in js and "view.cloneNode(true)" in js
+          assert "list.append(button,slot)" in js
+          assert "original.open=item.open" in js
+          assert all(token not in js for token in ('fetch(', 'XMLHttpRequest','localStorage','indexedDB','KuSheERPStore','supabase'))
+          source=Path('.k69-tests/real_homepage.py').read_text(encoding='utf8')
+          assert "await original.loadEphemeralSnapshot(data,{userId,syncVersion:0})" in source
+          assert "service_workers='block'" in source and 'route.abort()' in source
+          assert "window.KusheDashboard.refresh()" in source
+          assert "row.nextElementSibling===slot" in source
+          assert "slot.textContent===original.textContent" in source
+          assert "K69F source snapshot changed after inline actions" in source
+          assert "for case in ('empty','orphan','mixed')" in source
+          print('PASS exact read-only inline display and synthetic-only scope')
+          PY
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned isolated Chromium and CJK fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Verify actual homepage inline details, source parity, switching and remount in twelve cases
+        run: python .k69-tests/real_homepage.py
+      - name: Regression original verified K50 through K68 synthetic sources
+        run: python .k68-05-tests/dashboard_real_entrypoint.py
+      - name: Preserve synthetic screenshots and results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k69f-inline-collection-desktop-mobile-synthetic-only
+          path: |
+            /tmp/k69f-inline-homepage/
+            /tmp/k68-05-dashboard/
+          if-no-files-found: error
+          retention-days: 14
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless exact scope and real browser pass
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'K69F inline source display PASS, no release.'
