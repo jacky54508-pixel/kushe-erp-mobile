@@ -1,0 +1,136 @@
+name: K69E consolidated enterprise collection workbench visual safety
+on:
+  push:
+    branches: [codex/k69e-workbench-polish-20261217]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify fixed K69D parent, display-only four-file scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=05d0e12cc6d40bba1860c18aa904d0ffd8c824ce
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort >/tmp/k69c-paths
+          printf '%s\n' '.github/workflows/k69e-workbench-polish.yml' '.k69-tests/real_homepage.py' 'assets/css/collection-workbench-k69.css' 'index.html' | sort | diff -u - /tmp/k69c-paths
+          test "$(git hash-object .k69-tests/real_homepage.py)" = e01cd06a28a5ae457d3f07c3c5a257191d700c5f
+          test "$(git hash-object assets/js/erp-store.js)" = e93e4bceb860282af738765ac0529ad8b3176fe5
+          test "$(git hash-object assets/js/collection-workbench-k69.js)" = 488bf859c7158fbb890f126874dc6e9d26da6cb5
+          test "$(git hash-object assets/css/collection-workbench-k69.css)" = 9b034100829a3057d801de508f0fbb973e6bce40
+          test "$(git hash-object assets/js/dashboard.js)" = 933b5d4acfa29e82a79eea8a352cce52790c6314
+          test "$(git hash-object index.html)" = 8fe99f3eb7ac0dbf287d2c8f23f85bd5a21308a0
+          test "$(git hash-object assets/js/payment-calendar-k50.js)" = e0292e6dfadc005e1faec66db179eeb0fb16d600
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 6282cb61c9270736e579bbe0453ce686ec581f26
+          test "$(git hash-object assets/js/payment-priority-k63.js)" = aeaf71ae273e2ff39b2e656fe5fb91b545ac5f1e
+          test "$(git hash-object assets/js/commissions.js)" = 1aa3a78a81c2487ad0c5313d17a820f95a651d93
+          python -m py_compile .k69-tests/real_homepage.py
+          node --check assets/js/collection-workbench-k69.js
+          node --check assets/js/dashboard.js
+      - name: Verify real memory-only Store fixture and blocked external requests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          source=Path('.k69-tests/real_homepage.py').read_text(encoding='utf-8')
+          old=__import__('subprocess').check_output(['git','show',
+            '443dd44f1b60e60679987c0d9160abdee4c4017c:.k69-tests/real_homepage.py'],text=True)
+          assert "    data['settings']={}" in source
+          assert "    data['settings']={}" not in old
+          assert "window.KuSheERPStore=Object.assign" in old
+          assert "window.KuSheERPStore=Object.assign" not in source
+          assert "await original.loadEphemeralSnapshot(data,{userId,syncVersion:0})" in source
+          assert "original.isEphemeralMode()!==true" in source
+          assert "service_workers='block'" in source
+          assert 'route.abort()' in source
+          assert 'page.goto(url,wait_until=' in source
+          assert "window.KusheDashboard.refresh()" in source
+          assert "mobile=page.evaluate(" in source
+          assert "'mobileViewport'" in source
+          assert "K69 mobile title/action is occluded" in source
+          assert "-viewport-visible.png" in source
+          assert "visual=page.evaluate(" in source
+          assert "K69E consolidated visual contract absent" in source
+          assert "K69E mobile cards must be clear single-column rows" in source
+          html=Path('index.html').read_text(encoding='utf-8')
+          oldhtml=__import__('subprocess').check_output(['git','show',
+            '05d0e12cc6d40bba1860c18aa904d0ffd8c824ce:index.html'],text=True)
+          oldcss='assets/css/collection-workbench-k69.css?v=k69-homepage-20261217-1'
+          newcss='assets/css/collection-workbench-k69.css?v=k69e-workbench-20261217-1'
+          assert oldhtml.count(oldcss)==1
+          assert html==oldhtml.replace(oldcss,newcss)
+          css=Path('assets/css/collection-workbench-k69.css').read_text(encoding='utf-8')
+          assert '#dashboard.k69-enterprise' in css
+          assert 'minmax(0,1.55fr)' in css
+          assert 'data-k69-kpi="month"' in css
+          assert '.k593-button' in css
+          assert '@media(max-width:600px)' in css
+          assert css.count('{')==css.count('}')
+          assert "fake=fixture(case)" in source
+          assert "data['meta']={'billingAllowances':[]" in source
+          assert 'localhost' in source
+          print('PASS K69C original Store initialized in isolated memory; no real ERP data or network')
+          PY
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned isolated Chromium and CJK fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Exercise actual ERP homepage and K69E CSS visual assertions across four sizes
+        run: python .k69-tests/real_homepage.py
+      - name: Regression original verified K50 through K68 synthetic sources
+        run: python .k68-05-tests/dashboard_real_entrypoint.py
+      - name: Preserve complete synthetic browser evidence on all outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k69e-enterprise-workbench-desktop-mobile-synthetic-only
+          path: |
+            /tmp/k69-real-homepage/
+            /tmp/k68-05-dashboard/
+          if-no-files-found: error
+          retention-days: 14
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless exact scope and actual HTML browser pass
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'K69E consolidated workbench display-only PASS; no merge, no deployment.'

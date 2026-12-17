@@ -90,7 +90,7 @@ def main():
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
     for key in ('assets/js/collection-workbench-k69.js?v=k69-homepage-20261217-1',
-                'assets/css/collection-workbench-k69.css?v=k69-homepage-20261217-1',
+                'assets/css/collection-workbench-k69.css?v=k69e-workbench-20261217-1',
                 'assets/js/dashboard.js?v=k69-homepage-20261217-1',
                 'assets/js/payment-calendar-k50.js?v=k69-homepage-20261217-1'):
         check(html.count(key)==1,'missing/duplicate exact index asset '+key)
@@ -161,6 +161,49 @@ def main():
                               'Production Store methods must remain intact in isolated test')
                         check(result['vm'],'Real dashboard render() did not complete')
                         status=inspect(page);record['first']=status
+                        # K69E visual contract on the REAL ERP HTML, not a mock.
+                        # Check the executive main card, aligned list and responsive
+                        # layout without changing any source, dates or amounts.
+                        visual=page.evaluate("""() => {
+                          const work=document.querySelector('#dashboard.k69-enterprise > #k69-collection-workbench');
+                          const metrics=[...(work?.querySelectorAll('.k69-kpis [data-k69-kpi]')||[])];
+                          const rows=[...(work?.querySelectorAll('.k69-list .k69-task-row')||[])];
+                          const primary=work?.querySelector('.k69-go-ar');
+                          const list=work?.querySelector('.k69-list');
+                          const sheet=[...document.styleSheets].some(s=>
+                            s.href?.includes('collection-workbench-k69.css?v=k69e-workbench-20261217-1'));
+                          return {
+                            stylesheetLoaded:sheet,
+                            metricCount:metrics.length,rowCount:rows.length,
+                            primaryWidth:metrics[0]?.getBoundingClientRect().width||0,
+                            secondaryWidth:metrics[1]?.getBoundingClientRect().width||0,
+                            leftAccent:parseFloat(getComputedStyle(metrics[0]).borderLeftWidth),
+                            panelRadius:parseFloat(getComputedStyle(work).borderTopLeftRadius),
+                            listWidth:list?.getBoundingClientRect().width||0,
+                            panelWidth:work?.getBoundingClientRect().width||0,
+                            actionColored:getComputedStyle(primary).backgroundColor!=='rgb(255, 255, 255)',
+                            sourceStillPresent:!!document.querySelector('#dashboard > .k592-panel')&&
+                              !!document.querySelector('#dashboard > .k62-panel')&&
+                              !!document.querySelector('#dashboard > .k63-panel'),
+                            rowHeaderShown:getComputedStyle(work.querySelector('.k69-columns')).display!=='none'
+                          };
+                        }""")
+                        record['visual']=visual
+                        check(visual['stylesheetLoaded'] and visual['metricCount']==3 and
+                              visual['rowCount']==5 and visual['leftAccent']>=3 and
+                              visual['panelRadius']>=10 and visual['actionColored'] and
+                              visual['sourceStillPresent'],
+                              'K69E consolidated visual contract absent',visual)
+                        check(visual['panelWidth']>0 and visual['listWidth']<=visual['panelWidth']+2,
+                              'K69E list exceeds original desktop/mobile panel',visual)
+                        if width>=720:
+                            check(visual['primaryWidth']>visual['secondaryWidth']*1.2 and
+                                  visual['rowHeaderShown'],
+                                  'K69E main KPI must be emphasized on desktop/tablet',visual)
+                        else:
+                            check(abs(visual['primaryWidth']-visual['secondaryWidth'])<=3 and
+                                  not visual['rowHeaderShown'],
+                                  'K69E mobile cards must be clear single-column rows',visual)
                         check(status['mounted'] and status['workbenchCount']==1,'K69 missing on REAL index.html',status)
                         check(status['keyMetrics']==3 and status['taskRows']==5,'K69 KPI and list counts incorrect',status)
                         check(status['originalCount']==1 and status['reviewCount']==1 and status['advancedCount']==1 and status['legacyTaskCount']==5,
