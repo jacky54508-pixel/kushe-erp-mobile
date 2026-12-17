@@ -25,6 +25,20 @@
     const review=host.querySelector(':scope > .k62-panel');
     const priority=host.querySelector(':scope > .k63-panel');
     const otherTools=host.querySelector(':scope > .k593-panel');
+    const coverage=host.querySelector(':scope > .k59-coverage-panel');
+    const toolEntries=[
+      {key:'summary',title:'原單金額明細',panel:summary},
+      {key:'coverage',title:'日期分類與來源核對',panel:coverage,
+        control:summary?.querySelector('[data-k592-original]')},
+      {key:'priority',title:'追蹤優先順序與核對建議',panel:priority},
+      {key:'k58',title:'同日預計放款彙總',panel:host.querySelector(':scope > .k58-panel'),
+        control:otherTools?.querySelector('[data-k593-target="k58"]')},
+      {key:'k50',title:'請款／放款行事曆',panel:host.querySelector(':scope > .k50-calendar-panel'),
+        control:otherTools?.querySelector('[data-k593-target="k50"]')},
+      {key:'k57',title:'預計與實際收款對照',panel:host.querySelector(':scope > .k57-panel'),
+        control:otherTools?.querySelector('[data-k593-target="k57"]')}
+    ];
+    const toolMap=new Map(toolEntries.map(entry=>[entry.key,entry]));
     const kpiNodes=[...(summary?.querySelectorAll('.k592-tiles [data-k592-select]')||[])];
     const taskNodes=[...(review?.querySelectorAll('.k62-grid [data-k62-select]')||[])];
     const kpis=new Map(kpiNodes.map(node=>[node.dataset.k592Select,node]));
@@ -34,7 +48,10 @@
       .map(node=>[node.dataset.k62View,node]));
     // The original review is kept as a direct dashboard child so K62 can
     // replace it and retain the selected category and native item open state.
-    const valid=Boolean(summary&&review&&priority&&details&&views.size===taskKeys.length&&
+    const valid=Boolean(summary&&review&&priority&&otherTools&&details&&
+      toolEntries.every(e=>e.panel&&(!['coverage','k58','k50','k57'].includes(e.key)||e.control))&&
+      priority.querySelectorAll('[data-k63-category]').length===5&&
+      views.size===taskKeys.length&&
       taskKeys.every(key=>views.has(key)&&!views.get(key).querySelector(
         'button,input,select,textarea,a,[id],[contenteditable]'))&&
       kpiNodes.length===4&&taskNodes.length===5&&kpis.size===4&&tasks.size===5&&
@@ -47,6 +64,7 @@
       host.classList.remove('k69-enterprise','k68-workbench');
       delete host.dataset.k69DetailsOpen;
       delete host.dataset.k69SourceOpen;
+      delete host.dataset.k69ActiveTool;
       return false;
     }
     summary.id='k69-source-panels-dashboard';
@@ -62,8 +80,8 @@
     );
     const sourceToggle=element(doc,'button','k69-source-toggle','展開來源與進階追蹤');
     sourceToggle.type='button';
-    sourceToggle.setAttribute('aria-controls','k69-source-panels-dashboard');
-    head.append(heading,sourceToggle);
+    sourceToggle.setAttribute('aria-controls','k69-advanced-tools');
+    head.append(heading);
     const kpisRegion=element(doc,'div','k69-kpis');
     kpisRegion.setAttribute('aria-label','三項關鍵收款指標');
     kpiKeys.forEach(key=>{
@@ -160,13 +178,56 @@
     });
     const note=element(doc,'p','k69-footnote',
       '分類可能重疊，金額不可相加。週期預估不代表已確認逾期；實際收款以原單、應收與銀行核對為準。');
-    box.append(head,kpisRegion,listHeader,list,note);
+    // The compact workbench owns the entry points, not the financial logic.
+    // Source panels stay direct children of dashboard and retain their original
+    // handlers and native open states; only the explicitly selected tool is shown.
+    const toolsFooter=element(doc,'div','k69-tools-footer');
+    const toolsMenu=element(doc,'div','k69-advanced-tools');
+    toolsMenu.id='k69-advanced-tools';
+    toolsMenu.hidden=true;
+    toolsMenu.setAttribute('role','group');
+    toolsMenu.setAttribute('aria-label','進階核對工具');
+    const toolButtons=new Map();
+    toolEntries.forEach(entry=>{
+      if(!entry.panel.id)entry.panel.id='k69-tool-source-'+entry.key;
+      const button=element(doc,'button','k69-tool-button',entry.title);
+      button.type='button';
+      button.dataset.k69Tool=entry.key;
+      button.setAttribute('aria-controls',entry.panel.id);
+      button.setAttribute('aria-expanded','false');
+      button.addEventListener('click',()=>{
+        host.dataset.k69ActiveTool=host.dataset.k69ActiveTool===entry.key?'':entry.key;
+        showSource();
+      });
+      toolsMenu.appendChild(button);
+      toolButtons.set(entry.key,button);
+    });
+    toolsFooter.append(sourceToggle,toolsMenu);
+    box.append(head,kpisRegion,listHeader,list,note,toolsFooter);
     const openBefore=host.dataset.k69SourceOpen==='true';
+    const toolBefore=value(host.dataset.k69ActiveTool);
     function showSource(){
       const open=host.dataset.k69SourceOpen==='true';
-      sourceToggle.textContent=open?'收合來源與進階追蹤':'展開來源與進階追蹤';
+      const chosen=open&&toolMap.has(host.dataset.k69ActiveTool)?host.dataset.k69ActiveTool:'';
+      host.dataset.k69ActiveTool=chosen;
+      toolsMenu.hidden=!open;
+      sourceToggle.textContent=open?'收合進階核對工具':'展開進階核對工具';
       sourceToggle.setAttribute('aria-expanded',String(open));
-      host.dataset.k68Advanced=String(open); // Keep original K63 disclosure accessible.
+      host.dataset.k68Advanced=String(chosen==='priority');
+      toolEntries.forEach(entry=>{
+        const selected=entry.key===chosen;
+        toolButtons.get(entry.key).setAttribute('aria-expanded',String(selected));
+        // Forward only the existing K59.2 and K59.3 disclosure actions; never
+        // synthesize source data or replace any of their control handlers.
+        if(entry.control){
+          const was=entry.key==='coverage'?!entry.panel.hidden:
+            entry.control.getAttribute('aria-expanded')==='true';
+          if(was!==selected)entry.control.click();
+        }
+      });
+      if(chosen==='summary'&&!summary.dataset.k592Selection)kpis.get('month')?.click();
+      if(chosen==='priority'&&!priority.dataset.k63Selection)
+        priority.querySelector('[data-k63-category="confirmedPast"]')?.click();
     }
     sourceToggle.addEventListener('click',()=>{
       host.dataset.k69SourceOpen=host.dataset.k69SourceOpen==='true'?'false':'true';
@@ -178,13 +239,17 @@
     previous?.remove();
     if(footer)host.insertBefore(box,footer);
     else host.appendChild(box);
-    box.insertAdjacentElement('afterend',review);
-    review.insertAdjacentElement('afterend',summary);
-    summary.insertAdjacentElement('afterend',priority);
-    if(otherTools)priority.insertAdjacentElement('afterend',otherTools);
+    // Keep the six original tools in a contiguous block immediately after
+    // the entry menu. They remain top-level nodes for their existing remounts.
+    let cursor=box;
+    [review,otherTools,...toolEntries.map(entry=>entry.panel)].forEach(panel=>{
+      cursor.insertAdjacentElement('afterend',panel);
+      cursor=panel;
+    });
     // Marker is applied only after all source projections and actions are ready.
     host.classList.add('k69-enterprise');
     host.dataset.k69SourceOpen=String(openBefore);
+    host.dataset.k69ActiveTool=toolBefore;
     showSource();
     sync();
     return true;
