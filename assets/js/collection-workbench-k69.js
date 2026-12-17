@@ -1,0 +1,160 @@
+/* K69: homepage collection workbench. View-only projection of verified K59.2/K62.
+   No ERP Store writes, no dates/amount calculations and no network connections.
+   Source buttons retain ownership of the original detail/navigation handlers. */
+(function(root,factory){
+  const api=factory(root);
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  if(root)root.KusheCollectionsK69=api;
+})(typeof window!=='undefined'?window:null,function(root){
+  'use strict';
+  const kpiKeys=Object.freeze(['month','overdue','missing']);
+  const taskKeys=Object.freeze(['confirmedPast','estimatedPast','missing','review','soon']);
+  const value=x=>String(x==null?'':x).trim();
+  const text=(node,selector)=>value(node?.querySelector(selector)?.textContent);
+  function element(doc,tag,cls,content){
+    const node=doc.createElement(tag);
+    if(cls)node.className=cls;
+    if(content!==undefined)node.textContent=value(content);
+    return node;
+  }
+  function mount(target){
+    const host=typeof target==='string'?root?.document?.querySelector(target):target;
+    if(!host||host.id!=='dashboard'||!host.ownerDocument||!host.querySelector)return false;
+    const previous=host.querySelector(':scope > #k69-collection-workbench');
+    const summary=host.querySelector(':scope > .k592-panel');
+    const review=host.querySelector(':scope > .k62-panel');
+    const priority=host.querySelector(':scope > .k63-panel');
+    const otherTools=host.querySelector(':scope > .k593-panel');
+    const kpiNodes=[...(summary?.querySelectorAll('.k592-tiles [data-k592-select]')||[])];
+    const taskNodes=[...(review?.querySelectorAll('.k62-grid [data-k62-select]')||[])];
+    const kpis=new Map(kpiNodes.map(node=>[node.dataset.k592Select,node]));
+    const tasks=new Map(taskNodes.map(node=>[node.dataset.k62Select,node]));
+    const valid=Boolean(summary&&review&&priority&&
+      kpiNodes.length===4&&taskNodes.length===5&&kpis.size===4&&tasks.size===5&&
+      kpiKeys.every(key=>kpis.has(key)&&text(kpis.get(key),'span')&&text(kpis.get(key),'strong'))&&
+      taskKeys.every(key=>tasks.has(key)&&text(tasks.get(key),'span')&&
+        text(tasks.get(key),'strong')&&/^\d+\s*張/.test(text(tasks.get(key),'small'))));
+    if(!valid){
+      // Fail open to untouched original K59/K62/K63 UI; never display invented totals.
+      previous?.remove();
+      host.classList.remove('k69-enterprise','k68-workbench');
+      delete host.dataset.k69DetailsOpen;
+      delete host.dataset.k69SourceOpen;
+      return false;
+    }
+    summary.id='k69-source-panels-dashboard';
+    const doc=host.ownerDocument;
+    const box=element(doc,'section','k69-workbench');
+    box.id='k69-collection-workbench';
+    box.setAttribute('aria-label','K69 工程款收款工作台');
+    const head=element(doc,'header','k69-header');
+    const heading=element(doc,'div','k69-heading');
+    heading.append(
+      element(doc,'h2','k69-title','工程款收款工作台'),
+      element(doc,'p','k69-lead','本月資金預估、原單到期與待核對工作集中管理')
+    );
+    const sourceToggle=element(doc,'button','k69-source-toggle','展開來源與進階追蹤');
+    sourceToggle.type='button';
+    sourceToggle.setAttribute('aria-controls','k69-source-panels-dashboard');
+    head.append(heading,sourceToggle);
+    const kpisRegion=element(doc,'div','k69-kpis');
+    kpisRegion.setAttribute('aria-label','三項關鍵收款指標');
+    kpiKeys.forEach(key=>{
+      const origin=kpis.get(key);
+      const tile=element(doc,'div','k69-kpi');
+      tile.dataset.k69Kpi=key;
+      tile.append(
+        element(doc,'span','k69-kpi-label',text(origin,'span')),
+        element(doc,'strong','k69-kpi-value',text(origin,'strong')),
+        element(doc,'small','k69-kpi-hint',text(origin,'small'))
+      );
+      kpisRegion.append(tile);
+    });
+    const listHeader=element(doc,'div','k69-list-head');
+    const listHeading=element(doc,'div','k69-list-heading');
+    listHeading.append(
+      element(doc,'h3','','收款待辦清單'),
+      element(doc,'p','','點選分類，展開已驗證的原始請款明細')
+    );
+    const goAr=element(doc,'button','k69-go-ar','前往應收帳款');
+    goAr.type='button';
+    goAr.addEventListener('click',()=>root?.KushePhase1?.navigate?.('receivables'));
+    listHeader.append(listHeading,goAr);
+    const list=element(doc,'div','k69-list');
+    list.setAttribute('role','group');
+    list.setAttribute('aria-label','原單核對分類');
+    const columns=element(doc,'div','k69-columns');
+    columns.setAttribute('aria-hidden','true');
+    ['待辦分類','原單','金額／數量',''].forEach(v=>columns.append(element(doc,'span','',v)));
+    list.append(columns);
+    const rendered=new Map();
+    const details=review.querySelector('[data-k62-details]');
+    if(details)details.id='k69-dashboard-k62-details';
+    function sync(){
+      const selected=value(review.dataset.k62Selected);
+      const active=Boolean(selected&&details&&!details.hidden);
+      host.dataset.k69DetailsOpen=String(active);
+      rendered.forEach((node,key)=>{
+        const selectedRow=key===selected&&active;
+        node.setAttribute('aria-pressed',String(selectedRow));
+        node.setAttribute('aria-expanded',String(selectedRow));
+      });
+    }
+    taskKeys.forEach(key=>{
+      const source=tasks.get(key);
+      const name=text(source,'span'),amount=text(source,'strong');
+      const note=text(source,'small');
+      const count=(note.match(/^(\d+)\s*張/)||[])[1];
+      const button=element(doc,'button','k69-task-row');
+      button.type='button';
+      button.dataset.k69Task=key;
+      button.setAttribute('aria-controls','k69-dashboard-k62-details');
+      button.setAttribute('aria-pressed','false');
+      button.setAttribute('aria-expanded','false');
+      button.append(
+        element(doc,'span','k69-task-title',name),
+        element(doc,'span','k69-task-count',count+' 張'),
+        element(doc,'strong','k69-task-amount',amount),
+        element(doc,'span','k69-task-arrow','›')
+      );
+      button.title=note;
+      button.addEventListener('click',()=>{
+        source.click(); // Original K62 handler owns the disclosure and source details.
+        sync();
+      });
+      list.append(button);
+      rendered.set(key,button);
+    });
+    const note=element(doc,'p','k69-footnote',
+      '分類可能重疊，金額不可相加。週期預估不代表已確認逾期；實際收款以原單、應收與銀行核對為準。');
+    box.append(head,kpisRegion,listHeader,list,note);
+    const openBefore=host.dataset.k69SourceOpen==='true';
+    function showSource(){
+      const open=host.dataset.k69SourceOpen==='true';
+      sourceToggle.textContent=open?'收合來源與進階追蹤':'展開來源與進階追蹤';
+      sourceToggle.setAttribute('aria-expanded',String(open));
+      host.dataset.k68Advanced=String(open); // Keep original K63 disclosure accessible.
+    }
+    sourceToggle.addEventListener('click',()=>{
+      host.dataset.k69SourceOpen=host.dataset.k69SourceOpen==='true'?'false':'true';
+      showSource();
+    });
+    // No replacement of K59.2/K62/K63 source nodes. Moving them preserves all
+    // original event handlers while placing K62 detail immediately after the list.
+    const footer=host.querySelector(':scope > .page-footer');
+    previous?.remove();
+    if(footer)host.insertBefore(box,footer);
+    else host.appendChild(box);
+    box.insertAdjacentElement('afterend',review);
+    review.insertAdjacentElement('afterend',summary);
+    summary.insertAdjacentElement('afterend',priority);
+    if(otherTools)priority.insertAdjacentElement('afterend',otherTools);
+    // Marker is applied only after all source projections and actions are ready.
+    host.classList.add('k69-enterprise');
+    host.dataset.k69SourceOpen=String(openBefore);
+    showSource();
+    sync();
+    return true;
+  }
+  return Object.freeze({mount});
+});

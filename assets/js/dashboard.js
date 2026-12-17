@@ -424,6 +424,8 @@
     $('#trendCurrent').textContent = money(vm.revenue); const d = vm.deltas.revenue; $('#trendDelta').textContent = d.text; $('#trendDelta').className = d.className;
     // K50: read-only schedule display; never derives real receipt or bank status from expected dates.
     window.KushePaymentCalendar?.mount('#dashboard',vm.data);
+    // K69: explicit homepage workbench entrypoint; do not depend on K50/K68 cached hooks.
+    window.KusheCollectionsK69?.mount('#dashboard');
     renderChart(); window.KusheIcons?.render(document);
     const count=dashboardScore(vm.data),updatedAt=vm.data?.meta?.updatedAt||'';
     const stamp=updatedAt&&Number.isFinite(Date.parse(updatedAt))?new Date(updatedAt).toLocaleString('zh-TW',{hour12:false}):'—';
