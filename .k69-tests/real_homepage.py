@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k69f-inline-homepage')
+OUT=Path('/tmp/k69g-advanced-homepage')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -121,8 +121,8 @@ def main():
     check("window.KusheCollectionsK69?.mount('#dashboard');" in dash,'real dashboard K69 hook missing')
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
-    for key in ('assets/js/collection-workbench-k69.js?v=k69f-inline-20261217-1',
-                'assets/css/collection-workbench-k69.css?v=k69f-inline-20261217-1',
+    for key in ('assets/js/collection-workbench-k69.js?v=k69g-tools-20261217-1',
+                'assets/css/collection-workbench-k69.css?v=k69g-tools-20261217-1',
                 'assets/js/dashboard.js?v=k69-homepage-20261217-1',
                 'assets/js/payment-calendar-k50.js?v=k69-homepage-20261217-1'):
         check(html.count(key)==1,'missing/duplicate exact index asset '+key)
@@ -203,7 +203,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k69f-inline-20261217-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k69g-tools-20261217-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -316,12 +316,98 @@ def main():
                         # Only in-memory synthetic records; no source writes.
                         check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                               'K69F source snapshot changed after inline actions')
-                        page.locator('#dashboard .k69-source-toggle').click()
-                        openStatus=inspect(page)
-                        check(not openStatus['legacyHidden'] and not openStatus['advancedHidden'] and not openStatus['extraHidden'],
-                              'Expanded original sources/advanced tools unavailable',openStatus)
-                        page.locator('#dashboard .k69-source-toggle').click()
-                        check(inspect(page)['legacyHidden'],'Expanded original sources did not collapse')
+                        # K69G: optional tools are beside their entry, never all at once.
+                        # Each original source panel and handler remains intact and top-level.
+                        def advanced_state():
+                            return page.evaluate("""() => {
+                              const h=document.querySelector('#dashboard');
+                              const work=h.querySelector('#k69-collection-workbench');
+                              const menu=work.querySelector('#k69-advanced-tools');
+                              const toggle=work.querySelector('.k69-source-toggle');
+                              const refs={summary:'.k592-panel',coverage:'.k59-coverage-panel',
+                                  priority:'.k63-panel',k58:'.k58-panel',k50:'.k50-calendar-panel',k57:'.k57-panel'};
+                              const nodes=Object.entries(refs).map(([key,sel])=>[key,h.querySelector(':scope > '+sel)]);
+                              const visible=nodes.filter(([k,n])=>getComputedStyle(n).display!=='none')
+                              const chosen=h.dataset.k69ActiveTool||'';
+                              const panel=nodes.find(([k,n])=>k===chosen)?.[1];
+                              const r=panel?.getBoundingClientRect(),w=work.getBoundingClientRect();
+                              const mt=menu.getBoundingClientRect(),bt=toggle.getBoundingClientRect();
+                              const numericCards=panel&&['summary','priority'].includes(chosen)?
+                                [...panel.querySelectorAll('.k592-card strong,.k63-tile strong')].filter(n=>getComputedStyle(n).display!=='none').length:0;
+                              const selected=[...menu.querySelectorAll('[data-k69-tool][aria-expanded="true"]')].map(n=>n.dataset.k69Tool);
+                              return {
+                                menuOpen:!menu.hidden,
+                                adjacentMenu:toggle.nextElementSibling===menu&&Math.abs(mt.top-bt.bottom)<=2,
+                                buttonCount:menu.querySelectorAll('[data-k69-tool]').length,
+                                originalNodes:nodes.every(([k,n])=>n&&n.parentElement===h),
+                                selected,visible:visible.map(([k,n])=>k),chosen,
+                                legacyReviewHidden:getComputedStyle(h.querySelector(':scope > .k62-panel')).display==='none',
+                                legacyMenuHidden:getComputedStyle(h.querySelector(':scope > .k593-panel')).display==='none',
+                                numericCards,
+                                adjacentPanel:!panel||Math.abs(r.top-w.bottom)<=28,
+                                noOverflow:(!panel||panel.scrollWidth<=panel.clientWidth+2&&r.left>=-2&&r.right<=innerWidth+2)
+                                  &&menu.scrollWidth<=menu.clientWidth+2,
+                                coverageControl:h.querySelector(':scope > .k592-panel').dataset.k592Original==='true',
+                                k593Open:[...h.querySelectorAll(':scope > .k593-panel [data-k593-target][aria-expanded="true"]')].map(x=>x.dataset.k593Target)
+                              };
+                            }""")
+                        toggle=page.locator('#dashboard .k69-source-toggle')
+                        toggle.click()
+                        opened=advanced_state()
+                        check(opened['menuOpen'] and opened['adjacentMenu'] and opened['buttonCount']==6 and
+                              opened['originalNodes'] and opened['visible']==[] and opened['legacyReviewHidden'] and
+                              opened['legacyMenuHidden'] and opened['noOverflow'],
+                              'K69G opening menu must not reveal duplicated cards or old panels',opened)
+                        page.locator('#dashboard .k69-tools-footer').screenshot(
+                            path=str(OUT/(case+'-'+str(width)+'-advanced-menu.png')))
+                        advanced_cases={}
+                        for key in ('summary','coverage','priority','k58','k50','k57'):
+                            button=page.locator(f'#dashboard [data-k69-tool="{key}"]')
+                            button.click()
+                            s=advanced_state();advanced_cases[key]=s
+                            check(s['menuOpen'] and s['selected']==[key] and s['visible']==[key] and
+                                  s['legacyReviewHidden'] and s['legacyMenuHidden'] and s['numericCards']==0 and
+                                  s['originalNodes'] and s['adjacentPanel'] and s['noOverflow'] and
+                                  s['coverageControl']==(key=='coverage') and
+                                  s['k593Open']==([key] if key in ('k58','k50','k57') else []),
+                                  'K69G selected tool must show alone beside menu '+key,s)
+                            if key=='summary':
+                                source=page.locator('#dashboard > .k592-panel')
+                                check(source.locator('[data-k592-select="month"]').get_attribute('aria-pressed')=='true',
+                                      'Summary original month selection inaccessible')
+                                source.locator('[data-k592-select="overdue"]').click()
+                                check(source.locator('[data-k592-view="overdue"]').is_visible(),
+                                      'Original K592 date grouping failed')
+                                if case=='mixed':
+                                    check(source.locator('[data-k592-view="overdue"] details.k592-group').count()>=1,
+                                          'Original grouped overdue source not present')
+                            if key=='priority':
+                                source=page.locator('#dashboard > .k63-panel')
+                                source.locator('[data-k63-category="estimatedPast"]').click()
+                                check(source.locator('[data-k63-view="estimatedPast"]').is_visible(),
+                                      'Original K63 supplementary action details failed')
+                            # Save all-source panel proof with genuine synthetic data.
+                            if case=='mixed':
+                                selectors={'summary':'.k592-panel','coverage':'.k59-coverage-panel',
+                                  'priority':'.k63-panel','k58':'.k58-panel','k50':'.k50-calendar-panel','k57':'.k57-panel'}
+                                page.locator('#dashboard > '+selectors[key]).screenshot(
+                                    path=str(OUT/(case+'-'+str(width)+'-tool-'+key+'.png')))
+                        record['advanced']=advanced_cases
+                        # Same selection collapses without hiding the optional menu.
+                        page.locator('#dashboard [data-k69-tool="k57"]').click()
+                        check(advanced_state()['visible']==[] and advanced_state()['menuOpen'],
+                              'K69G same tool reclick failed')
+                        page.locator('#dashboard [data-k69-tool="k58"]').click()
+                        page.evaluate("() => window.KusheDashboard.refresh()")
+                        check(advanced_state()['visible']==['k58'] and advanced_state()['selected']==['k58'],
+                              'K69G refresh lost optional tool selection',advanced_state())
+                        toggle.click()
+                        closed=advanced_state()
+                        check(not closed['menuOpen'] and closed['visible']==[] and
+                              not closed['coverageControl'] and not closed['k593Open'],
+                              'K69G closing advanced menu did not close source panels',closed)
+                        check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
+                              'K69G optional tools changed original synthetic snapshot')
                         # Repaint using the authentic dashboard data path, no duplicate panels.
                         page.evaluate("() => window.KusheDashboard.refresh()")
                         again=inspect(page);record['rerender']=again
@@ -357,14 +443,17 @@ def main():
                               const titleTop=title.getBoundingClientRect().top;
                               frame.scrollTop+=titleTop-barBottom-14;
                               await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-                              const b=bar.getBoundingClientRect(),t=title.getBoundingClientRect(),
-                                    c=toggle.getBoundingClientRect();
+                              const b=bar.getBoundingClientRect(),t=title.getBoundingClientRect();
+                              const titleReadable=t.top>=b.bottom+6&&t.bottom<=innerHeight-6;
+                              frame.scrollTop+=toggle.getBoundingClientRect().top-b.bottom-14;
+                              await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                              const c=toggle.getBoundingClientRect(),barNow=bar.getBoundingClientRect();
                               return {
-                                barBottom:b.bottom,titleTop:t.top,titleBottom:t.bottom,
+                                barBottom:barNow.bottom,titleTop:t.top,titleBottom:t.bottom,
                                 buttonTop:c.top,buttonBottom:c.bottom,
                                 scrollTop:frame.scrollTop,
-                                titleReadable:t.top>=b.bottom+6&&t.bottom<=innerHeight-6,
-                                buttonReadable:c.top>=b.bottom+6&&c.bottom<=innerHeight-6,
+                                titleReadable,
+                                buttonReadable:c.top>=barNow.bottom+6&&c.bottom<=innerHeight-6,
                                 buttonNotClipped:c.left>=-2&&c.right<=innerWidth+2,
                                 sourceStillHidden:getComputedStyle(
                                   document.querySelector('#dashboard > .k592-panel')).display==='none'
@@ -396,7 +485,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K69: real ERP HTML, desktop+mobile, 12 cases, inline adjacency, switching, reclick, refresh and source equality',flush=True)
+    print('PASS K69: real ERP HTML, desktop+mobile, 12 cases, inline tasks, six optional tools, single-source panels, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()
