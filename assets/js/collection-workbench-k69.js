@@ -17,10 +17,49 @@
     if(content!==undefined)node.textContent=value(content);
     return node;
   }
+  // Reorder only the mirrored disclosures. Their K62 originals keep the
+  // source order and own every amount, reason and disclosure state.
+  function groupItems(doc,key,copy,items){
+    if(key!=='missing'&&key!=='review')return;
+    const review=key==='review';
+    const headings=new Map([
+      ['unknown','收款狀態待核對'],['partial','帳列部分收款'],['settled','帳列已收']
+    ]);
+    const groups=new Map();
+    for(const item of items){
+      const data=item.dataset;
+      const id=review?data.k70Review:data.k70Customer;
+      const title=review?headings.get(id):data.k70CustomerName;
+      // A stale asset must leave the original flat list visible, never merge
+      // unrelated customers by display name or guess the payment status.
+      if(!id||!title)return;
+      if(!groups.has(id))groups.set(id,{title,rows:[]});
+      const group=groups.get(id);
+      if(group.title!==title)return;
+      group.rows.push(item);
+    }
+    copy.querySelector(':scope > h3')?.remove();
+    const note=copy.querySelector('.k62-clarification');
+    if(review&&note)note.textContent='僅依應收帳面分類，未確認銀行入帳，不列入金額合計。';
+    for(const id of (review?headings:groups).keys()){
+      const group=groups.get(id);
+      if(!group)continue;
+      const section=element(doc,'section','k70-group');
+      section.dataset.k70Group=id;
+      const header=element(doc,'div','k70-group-head');
+      header.append(
+        element(doc,'h4','k70-group-title',group.title),
+        element(doc,'span','k70-group-count',group.rows.length+(review?' 筆':' 張'))
+      );
+      section.append(header,...group.rows);
+      copy.append(section);
+    }
+  }
   function mount(target){
     const host=typeof target==='string'?root?.document?.querySelector(target):target;
     if(!host||host.id!=='dashboard'||!host.ownerDocument||!host.querySelector)return false;
     const previous=host.querySelector(':scope > #k69-collection-workbench');
+    host.querySelectorAll(':scope > .k69-tool-button[data-k69-tool]').forEach(button=>button.remove());
     const summary=host.querySelector(':scope > .k592-panel');
     const review=host.querySelector(':scope > .k62-panel');
     const priority=host.querySelector(':scope > .k63-panel');
@@ -78,9 +117,9 @@
       element(doc,'h2','k69-title','工程款收款工作台'),
       element(doc,'p','k69-lead','本月資金預估、原單到期與待核對工作集中管理')
     );
-    const sourceToggle=element(doc,'button','k69-source-toggle','展開來源與進階追蹤');
+    const sourceToggle=element(doc,'button','k69-source-toggle','展開進階核對工具');
     sourceToggle.type='button';
-    sourceToggle.setAttribute('aria-controls','k69-advanced-tools');
+    sourceToggle.setAttribute('aria-controls',toolEntries.map(entry=>'k70-tool-'+entry.key).join(' '));
     head.append(heading);
     const kpisRegion=element(doc,'div','k69-kpis');
     kpisRegion.setAttribute('aria-label','三項關鍵收款指標');
@@ -99,18 +138,30 @@
     const listHeading=element(doc,'div','k69-list-heading');
     listHeading.append(
       element(doc,'h3','','收款待辦清單'),
-      element(doc,'p','','點選分類，展開已驗證的原始請款明細')
+      element(doc,'p','','點選分類查看明細，再點一次收合')
     );
     const goAr=element(doc,'button','k69-go-ar','前往應收帳款');
     goAr.type='button';
     goAr.addEventListener('click',()=>root?.KushePhase1?.navigate?.('receivables'));
     listHeader.append(listHeading,goAr);
     const list=element(doc,'div','k69-list');
+    function revealSelection(button){
+      if(button.getAttribute('aria-expanded')!=='true')return;
+      // Closing the previous row may have pulled the selection above the
+      // sticky header. Keep some room for its contents on a small screen.
+      const rect=button.getBoundingClientRect();
+      const frame=host.closest('.page-frame')?.getBoundingClientRect();
+      const bar=doc.querySelector('#appShell .topbar')?.getBoundingClientRect();
+      const top=Math.max(0,frame?.top||0,bar?.bottom||0);
+      const bottom=Math.min(doc.documentElement.clientHeight,frame?.bottom||Infinity);
+      if(rect.top<top||rect.bottom>bottom-120)
+        button.scrollIntoView({block:'center',behavior:'instant'});
+    }
     list.setAttribute('role','group');
     list.setAttribute('aria-label','原單核對分類');
     const columns=element(doc,'div','k69-columns');
     columns.setAttribute('aria-hidden','true');
-    ['待辦分類','原單','金額／數量',''].forEach(v=>columns.append(element(doc,'span','',v)));
+    ['待辦分類','筆數','未收金額',''].forEach(v=>columns.append(element(doc,'span','',v)));
     list.append(columns);
     const rendered=new Map(),slots=new Map();
     function sync(){
@@ -141,6 +192,7 @@
           item.open=original.open;
           item.addEventListener('toggle',()=>{original.open=item.open;});
         });
+        groupItems(doc,key,copy,projected);
         slot.appendChild(copy);
       });
     }
@@ -163,14 +215,15 @@
       button.setAttribute('aria-expanded','false');
       button.append(
         element(doc,'span','k69-task-title',name),
-        element(doc,'span','k69-task-count',count+' 張'),
-        element(doc,'strong','k69-task-amount',amount),
+        element(doc,'span','k69-task-count',count+(key==='review'?' 筆':' 張')),
+        element(doc,'strong','k69-task-amount',key==='review'?'不列計':amount),
         element(doc,'span','k69-task-arrow','›')
       );
-      button.title=note;
+      button.title=key==='review'?'來源或金額尚待核對，不列入金額合計':note;
       button.addEventListener('click',()=>{
         source.click(); // Original K62 handler owns the disclosure and source details.
         sync();
+        revealSelection(button);
       });
       list.append(button,slot);
       rendered.set(key,button);
@@ -182,27 +235,24 @@
     // Source panels stay direct children of dashboard and retain their original
     // handlers and native open states; only the explicitly selected tool is shown.
     const toolsFooter=element(doc,'div','k69-tools-footer');
-    const toolsMenu=element(doc,'div','k69-advanced-tools');
-    toolsMenu.id='k69-advanced-tools';
-    toolsMenu.hidden=true;
-    toolsMenu.setAttribute('role','group');
-    toolsMenu.setAttribute('aria-label','進階核對工具');
     const toolButtons=new Map();
     toolEntries.forEach(entry=>{
       if(!entry.panel.id)entry.panel.id='k69-tool-source-'+entry.key;
       const button=element(doc,'button','k69-tool-button',entry.title);
       button.type='button';
+      button.id='k70-tool-'+entry.key;
+      button.hidden=true;
       button.dataset.k69Tool=entry.key;
       button.setAttribute('aria-controls',entry.panel.id);
       button.setAttribute('aria-expanded','false');
       button.addEventListener('click',()=>{
         host.dataset.k69ActiveTool=host.dataset.k69ActiveTool===entry.key?'':entry.key;
         showSource();
+        revealSelection(button);
       });
-      toolsMenu.appendChild(button);
       toolButtons.set(entry.key,button);
     });
-    toolsFooter.append(sourceToggle,toolsMenu);
+    toolsFooter.append(sourceToggle);
     box.append(head,kpisRegion,listHeader,list,note,toolsFooter);
     const openBefore=host.dataset.k69SourceOpen==='true';
     const toolBefore=value(host.dataset.k69ActiveTool);
@@ -210,13 +260,14 @@
       const open=host.dataset.k69SourceOpen==='true';
       const chosen=open&&toolMap.has(host.dataset.k69ActiveTool)?host.dataset.k69ActiveTool:'';
       host.dataset.k69ActiveTool=chosen;
-      toolsMenu.hidden=!open;
       sourceToggle.textContent=open?'收合進階核對工具':'展開進階核對工具';
       sourceToggle.setAttribute('aria-expanded',String(open));
       host.dataset.k68Advanced=String(chosen==='priority');
       toolEntries.forEach(entry=>{
         const selected=entry.key===chosen;
-        toolButtons.get(entry.key).setAttribute('aria-expanded',String(selected));
+        const button=toolButtons.get(entry.key);
+        button.hidden=!open;
+        button.setAttribute('aria-expanded',String(selected));
         // Forward only the existing K59.2 and K59.3 disclosure actions; never
         // synthesize source data or replace any of their control handlers.
         if(entry.control){
@@ -239,13 +290,16 @@
     previous?.remove();
     if(footer)host.insertBefore(box,footer);
     else host.appendChild(box);
-    // Keep the six original tools in a contiguous block immediately after
-    // the entry menu. They remain top-level nodes for their existing remounts.
+    // Remounts use :scope > selectors. Each tool and its original panel must
+    // remain adjacent direct children, even after a dashboard refresh.
     let cursor=box;
-    [review,otherTools,...toolEntries.map(entry=>entry.panel)].forEach(panel=>{
-      cursor.insertAdjacentElement('afterend',panel);
-      cursor=panel;
+    toolEntries.forEach(entry=>{
+      const button=toolButtons.get(entry.key);
+      cursor.insertAdjacentElement('afterend',button);
+      button.insertAdjacentElement('afterend',entry.panel);
+      cursor=entry.panel;
     });
+    cursor.after(review,otherTools);
     // Marker is applied only after all source projections and actions are ready.
     host.classList.add('k69-enterprise');
     host.dataset.k69SourceOpen=String(openBefore);

@@ -44,6 +44,50 @@
    {key:'missing',title:'待補日期依據',hint:'尚無有效到期日，不擅自補寫原單',money:true},
    {key:'review',title:'來源待核對',hint:'來源或金額無法驗證，不列入金額合計',money:false}
  ]);
+ // K70 only describes current-period book status. K57 already checks receipts,
+ // deductions and legacy carry-forward. Only known source gaps may coexist
+ // with that evidence. New or conflicting warnings always stay unclassified.
+ const reviewLabels=Object.freeze({
+   settled:'帳列已收，來源待核對',
+   partial:'帳列部分收款，來源待核對',
+   unknown:'收款狀態待核對'
+ });
+ const sourceGaps=Object.freeze([
+   '沒有原請款單唯一來源',
+   '部分收款尚未與唯一銀行流水核對',
+   '應收已沖銷但沒有可核對的收款來源'
+ ]);
+ function bookStatus(source,g,r){
+   const lacksBill=!id(r.billingId);
+   if(!source||!id(r.id)||id(source.id)!==id(r.id)||
+      !id(g.customerId)||id(source.customerId)!==id(g.customerId)||
+      !id(g.projectId)||id(source.projectId)!==id(g.projectId)||
+      id(source.billingId)!==id(r.billingId)||
+      (id(source.sourceNo)||id(source.billingId)||id(source.id))!==id(r.sourceNo)||
+      source.status!=='待核對'||!Array.isArray(source.issues)||!source.issues.length||
+      !source.issues.every(issue=>sourceGaps.includes(issue))||
+      source.issues.includes('沒有原請款單唯一來源')!==lacksBill||
+      !Number.isSafeInteger(source.receiptCount)||source.receiptCount<0||
+      source.issues.includes('應收已沖銷但沒有可核對的收款來源')!==(source.receiptCount===0))
+     return 'unknown';
+   const amount=cents(source.amount),paid=cents(source.received),open=cents(source.outstanding);
+   if(amount===null||paid===null||open===null||amount<=0||paid<=0||paid>amount||
+      amount-paid!==open)return 'unknown';
+   // Do not infer a settled book status from contradictory K59 evidence, e.g.
+   // a nonempty billing ID which actually occurs on multiple original rows.
+   if(!Array.isArray(r.reasons)||!r.reasons.includes('原始帳務來源待核對')||
+      !r.reasons.every(reason=>reason==='原始帳務來源待核對'||
+        (lacksBill&&reason==='原單／應收缺少唯一來源')||
+        (open===0&&reason==='已結清原單來源需核對')))return 'unknown';
+   return open===0?'settled':'partial';
+ }
+ function groupAttributes(key,item){
+   if(key==='missing'&&id(item.customerId))
+     return ' data-k70-customer="'+safe(item.customerId)+'" data-k70-customer-name="'+safe(item.customerName)+'"';
+   if(key!=='review')return '';
+   const state=['settled','partial'].includes(item.reviewState)?item.reviewState:'unknown';
+   return ' data-k70-review="'+state+'" data-k70-review-label="'+reviewLabels[state]+'"';
+ }
  function summarize(verified,coverage,rows,today){
    if(!date(today)||!verified||!Array.isArray(verified.groups)||
      !coverage||!Array.isArray(coverage.groups)||!Array.isArray(rows))
@@ -67,6 +111,7 @@
        if(r.bucket==='review'){
          review.push({sourceNo:id(r.sourceNo)||'來源待核對',
            customerName:id(g.customerName),projectName:id(g.projectName),
+           reviewState:bookStatus(sources.get(id(r.id)),g,r),
            reasons:Array.isArray(r.reasons)?r.reasons.map(id):['原始來源尚未核對']});
          continue;
        }
@@ -133,6 +178,7 @@
        if(amount===null||amount===0)throw Error('K62 missing-date money unverified');
        out.lists.missing.push({
          id:key,sourceNo:id(ref.row.sourceNo),
+         customerId:id(ref.group.customerId),
          customerName:id(ref.group.customerName),
          projectName:id(ref.group.projectName),
          billingDate:id(ref.row.billingDate),dueDate:'',
@@ -176,7 +222,7 @@
        const reason=tab.key==='review'?
          (r.reasons.length?r.reasons.join('；'):'來源待核對'):
          (r.reason||r.cycleNote||(r.confirmed?'請核對原單日期及實際收款':'建商週期暫估，請向建商確認'));
-       return '<details class="k62-item" data-k62-item="'+safe(key)+'">'+
+       return '<details class="k62-item" data-k62-item="'+safe(key)+'"'+groupAttributes(tab.key,r)+'>'+
          '<summary><span><strong>'+safe(r.customerName)+'｜'+safe(r.projectName)+'</strong>'+
          '<small>原單 '+safe(r.sourceNo)+'</small></span>'+
          '<span>'+safe(r.dueDate||'日期待確認')+
