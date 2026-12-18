@@ -19,7 +19,7 @@
   }
   // Reorder only the mirrored disclosures. Their K62 originals keep the
   // source order and own every amount, reason and disclosure state.
-  function groupItems(doc,key,copy,items){
+  function groupItems(doc,key,copy,items,subtotals,historyOpen){
     if(key!=='missing'&&key!=='review')return;
     const review=key==='review';
     const headings=new Map([
@@ -44,18 +44,24 @@
     for(const id of (review?headings:groups).keys()){
       const group=groups.get(id);
       if(!group)continue;
-      const section=element(doc,'section','k70-group');
+      const history=review&&id==='settled';
+      const section=element(doc,history?'details':'section','k70-group');
+      if(history)section.open=historyOpen??group.rows.some(item=>item.open);
       section.dataset.k70Group=id;
-      const header=element(doc,'div','k70-group-head');
+      const header=element(doc,history?'summary':'div','k70-group-head');
+      const title=history?'歷史紀錄（帳列已收）':review&&id==='partial'?
+        '帳列部分收款｜差額待核對':group.title;
       header.append(
-        element(doc,'h4','k70-group-title',group.title),
+        element(doc,history?'span':'h4','k70-group-title',title),
         element(doc,'span','k70-group-count',group.rows.length+(review?' 筆':' 張'))
       );
+      const subtotal=!review&&subtotals.get(id);
+      if(subtotal)header.append(element(doc,'strong','k74-subtotal',subtotal));
       section.append(header);
       if(review){
         const hint={
           unknown:'先核對原單、應收與銀行流水，再判斷收款狀態。',
-          partial:'核對剩餘款項與扣款憑證，再確認應追收金額。',
+          partial:'請先核對剩餘款項、收款與扣款憑證，再決定是否追款。',
           settled:'本期帳面已收足，請補核來源，避免重複催收。'
         };
         section.append(element(doc,'p','k72-advice',hint[id]));
@@ -113,6 +119,69 @@
     button.addEventListener('click',()=>select(button,slot.hidden));
     list.append(button,slot);
     return {slot,show};
+  }
+  // Keep grouping and open state keyed by identity, even for namesakes.
+  const customerKeys=new WeakMap();
+  function customerPanel(doc,list,heading,previous,view){
+    if(!view?.groups?.length)return;
+    const expanded=new Set([...(previous?.querySelectorAll('.k74-customer[open]')||[])]
+      .map(node=>customerKeys.get(node)));
+    const panel=element(doc,'section','k74-customers');
+    panel.id='k74-customers';
+    const intro=element(doc,'div','k74-overview');
+    intro.append(element(doc,'strong','',view.groups.length+' 家客戶 · '+view.count+' 張未收原單'),
+      element(doc,'strong','k74-total',view.total));
+    panel.append(intro,element(doc,'p','k74-caption',
+      '列出各月份可核對的本期未收款，含待補日期原單。未計入保留款與來源待核對項目。'));
+    for(const group of view.groups){
+      const details=element(doc,'details','k74-customer');
+      customerKeys.set(details,group.key);
+      details.open=expanded.has(group.key);
+      const summary=element(doc,'summary');
+      summary.append(element(doc,'strong','k74-name',group.name),
+        element(doc,'span','k74-count',group.items.length+' 張'),
+        element(doc,'strong','k74-amount',group.amount));
+      details.append(summary);
+      for(const item of group.items){
+        const line=element(doc,'div','k74-original');
+        const origin=element(doc,'div','k74-origin');
+        const trace=item.sourceNo?'原單 '+item.sourceNo:'原單編號待核對';
+        origin.append(element(doc,'strong','',item.project||'案場待核對'),
+          element(doc,'small','',trace+(item.billingDate?' · 請款 '+item.billingDate:'')));
+        const badge=element(doc,'div','k74-balance');
+        badge.append(element(doc,'strong','',item.amount),
+          element(doc,'small','',item.kind==='missing'?'待補日期依據':
+            (item.kind==='estimated'?'週期預估 ':'約定到期 ')+item.due));
+        line.append(origin,badge);
+        if(item.invoice)line.append(element(doc,'small','k74-source-note',item.invoice+' · '+item.reason));
+        details.append(line);
+      }
+      panel.append(details);
+    }
+    list.id='k74-tasks';
+    const controls=element(doc,'div','k74-switch');
+    controls.setAttribute('role','group');
+    controls.setAttribute('aria-label','收款清單顯示方式');
+    const tasks=element(doc,'button','','依待辦');
+    const customers=element(doc,'button','','依客戶');
+    function choose(byCustomer){
+      tasks.setAttribute('aria-pressed',String(!byCustomer));
+      customers.setAttribute('aria-pressed',String(byCustomer));
+      list.hidden=byCustomer;
+      panel.hidden=!byCustomer;
+      heading.querySelector('h3').textContent=byCustomer?'客戶未收款':'收款待辦清單';
+      heading.querySelector('p').textContent=byCustomer?'點選客戶展開原單，依未收金額排序':'點選分類查看明細，再點一次收合';
+    }
+    for(const [control,target] of [[tasks,list],[customers,panel]]){
+      control.type='button';
+      control.id=target.id+'-toggle';
+      control.setAttribute('aria-controls',target.id);
+      control.addEventListener('click',()=>choose(target===panel));
+      controls.append(control);
+    }
+    heading.after(controls);
+    list.after(panel);
+    choose(previous?.querySelector('#k74-customers-toggle')?.getAttribute('aria-pressed')==='true');
   }
   function mount(target){
     const host=typeof target==='string'?root?.document?.querySelector(target):target;
@@ -223,6 +292,10 @@
     ['待辦分類','筆數','未收金額',''].forEach(v=>columns.append(element(doc,'span','',v)));
     list.append(columns);
     const rendered=new Map(),slots=new Map();
+    const api=root?.KushePaymentReviewK62;
+    const byCustomer=api?.customersFor?.(review);
+    const subtotals=new Map((byCustomer?.groups||[]).map(g=>[g.key,g.missing]));
+    let historyOpen=previous?.querySelector('#k69-inline-review details[data-k70-group="settled"]')?.open;
     let retention;
     function sync(){
       const selected=value(review.dataset.k62Selected);
@@ -236,6 +309,10 @@
         node.setAttribute('aria-pressed',String(selectedRow));
         node.setAttribute('aria-expanded',String(selectedRow));
         slot.hidden=!selectedRow;
+        if(key==='review'){
+          const history=slot.querySelector('details[data-k70-group="settled"]');
+          if(history)historyOpen=history.open;
+        }
         slot.replaceChildren();
         if(!selectedRow)return;
         // K62 owns every source label, date, amount and disclosure state.
@@ -251,9 +328,18 @@
           const original=originals[i];
           item.removeAttribute('data-k62-item');
           item.open=original.open;
-          item.addEventListener('toggle',()=>{original.open=item.open;});
+          const gap=key==='review'&&api?.gapFor?.(original);
+          function mirror(){
+            original.open=item.open;
+            if(!gap)return;
+            item.querySelector('.k74-gap')?.remove();
+            if(item.open)item.querySelector('.k62-facts')?.prepend(element(doc,'p','k74-gap',
+              '帳列差額 '+gap+'｜舊收款待核對，不列計。請先查是否另行結清。'));
+          }
+          if(item.open&&gap)mirror();
+          item.addEventListener('toggle',mirror);
         });
-        groupItems(doc,key,copy,projected);
+        groupItems(doc,key,copy,projected,subtotals,historyOpen);
         slot.appendChild(copy);
       });
     }
@@ -280,6 +366,11 @@
         element(doc,'strong','k69-task-amount',key==='review'?'不列計':amount),
         element(doc,'span','k69-task-arrow','›')
       );
+      if(key==='review'){
+        const count=views.get(key).querySelectorAll('[data-k70-review="partial"]').length;
+        if(count)button.querySelector('.k69-task-title').append(
+          element(doc,'span','k74-alert','差額待核對 '+count+' 筆'));
+      }
       button.title=key==='review'?'來源或金額尚待核對，不列入金額合計':note;
       button.addEventListener('click',()=>{
         source.click(); // Original K62 handler owns the disclosure and source details.
@@ -323,6 +414,7 @@
     });
     toolsFooter.append(sourceToggle);
     box.append(head,kpisRegion,listHeader,list,note,toolsFooter);
+    customerPanel(doc,list,listHeading,previous,byCustomer);
     const openBefore=host.dataset.k69SourceOpen==='true';
     const toolBefore=value(host.dataset.k69ActiveTool);
     function showSource(){
