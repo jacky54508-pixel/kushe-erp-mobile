@@ -1,0 +1,137 @@
+name: K74 collection follow-up and customer rollup
+on:
+  push:
+    branches: [codex/k74-collection-followup-20261219-v2]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify single K72 parent, exact paths and reviewed blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          BASE=845a7755fbbb5c6638600bf9e3c1a6a49848e57c
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort > /tmp/k74-paths
+          printf '%s\n' '.github/workflows/k74-collection-followup.yml' '.k63-tests/payment_priority_browser.py' '.k69-tests/real_homepage.py' '.k74-tests/evidence.cjs' '.k74-tests/followup.cjs' 'assets/css/collection-workbench-k69.css' 'assets/js/collection-evidence-k74.js' 'assets/js/collection-workbench-k69.js' 'assets/js/payment-review-k62.js' 'index.html' | sort | diff -u - /tmp/k74-paths
+          test "$(git hash-object .k63-tests/payment_priority_browser.py)" = eaefdb0e837955a4310466deeb64d333ae9bfa73
+          test "$(git hash-object .k69-tests/real_homepage.py)" = 862d2c5623ba42c55698169ab913b1556c4c3b25
+          test "$(git hash-object .k74-tests/evidence.cjs)" = 7599764582b53d1379ab129b1568821c97c51553
+          test "$(git hash-object .k74-tests/followup.cjs)" = 21b237793555f26960002467d7fe7699bf9c41b0
+          test "$(git hash-object assets/css/collection-workbench-k69.css)" = 8e05a3cbd463ba757310c56a27b8d3837fea0427
+          test "$(git hash-object assets/js/collection-evidence-k74.js)" = 19c6a4e092f0ae7ad349c28b9cf1c107262b1df9
+          test "$(git hash-object assets/js/collection-workbench-k69.js)" = 6d066b1fa2d37e649e4f1e0ba67783209a2bd9fe
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 91e8da6e91dc4ad614d52c386e9756bcaa97ff02
+          test "$(git hash-object index.html)" = 4efd136b405c05e8d426db81058c629eb59567b5
+          node --check .k74-tests/evidence.cjs
+          node --check .k74-tests/followup.cjs
+          node --check assets/js/collection-evidence-k74.js
+          node --check assets/js/collection-workbench-k69.js
+          node --check assets/js/payment-review-k62.js
+          python -m py_compile .k63-tests/payment_priority_browser.py .k69-tests/real_homepage.py
+      - name: Check only the four scoped assets load and verify browser isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          base='845a7755fbbb5c6638600bf9e3c1a6a49848e57c'
+          for file in ('index.html','.k63-tests/payment_priority_browser.py'):
+              before=subprocess.check_output(['git','show',base+':'+file])
+              after=Path(file).read_bytes()
+              expected=before
+              for name in (b'payment-review-k62.js',b'collection-workbench-k69.css',b'collection-workbench-k69.js'):
+                  expected=expected.replace(name+b'?v=k72-safety-20261218-1',name+b'?v=k74-followup-20261219-1')
+              if file=='index.html':
+                  key=b'  <script src="assets/js/payment-review-k62.js'
+                  expected=expected.replace(key,b'  <script src="assets/js/collection-evidence-k74.js?v=k74-followup-20261219-1"></script>\n'+key)
+              assert after==expected and before!=after
+          diff=subprocess.check_output(['git','diff','-U0',base,'HEAD','--','assets/js'],text=True)
+          added='\n'.join(line[1:].lower() for line in diff.splitlines() if line.startswith('+') and not line.startswith('+++'))
+          for token in ('fetch(', 'xmlhttprequest','localstorage','indexeddb','kusheerpstore','supabase','sendbeacon','innerhtml'):
+              assert token not in added,token
+          js=Path('assets/js/collection-workbench-k69.js').read_text(encoding='utf8')
+          for token in ("host.id!=='dashboard'","source.click()","view.cloneNode(true)","original.open=item.open",
+                        "entry.control.click()","button.insertAdjacentElement('afterend',entry.panel)","list.append(button,slot)"):
+              assert token in js,token
+          browser=Path('.k69-tests/real_homepage.py').read_text(encoding='utf8')
+          for token in ("await original.loadEphemeralSnapshot(data,{userId,syncVersion:0})","service_workers='block'",
+                        "route.abort()","window.KusheDashboard.refresh()","row.nextElementSibling===slot",
+                        "slot.textContent===original.textContent","texts(slot)===texts(original)","b.nextElementSibling===n",
+                        "for case in ('empty','orphan','mixed')","for width in (1440,780,390,320)",
+                        "K72 stale retention selection or changed source after remount",
+                        "check_customers(page,case,prefix)","check_gap(page,button,prefix)",
+                        "K74 history did not fold after review","check_retention(page,case,prefix)","check_day_split(page,case,True)",
+                        "K70 store snapshot changed after tool refresh","state['numericCards']==0","state['clickVisible']"):
+              assert token in browser,token
+          PY
+      - name: Run existing receipt and date contracts plus synthetic K74 follow-up checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in .k{57,58,59,592,593,61,62,63,70,72,74}-tests/*.cjs; do
+            node "$test"
+          done
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned isolated Chromium and CJK fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Verify actual homepage grouped tasks and six exclusive optional tools across twelve cases
+        run: python .k69-tests/real_homepage.py
+      - name: Regression original verified K50 through K68 synthetic sources
+        run: python .k68-05-tests/dashboard_real_entrypoint.py
+      - name: Preserve synthetic screenshots and results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k74-collection-followup-synthetic-only
+          path: |
+            /tmp/k74-collection-followup/
+            /tmp/k68-05-dashboard/
+          if-no-files-found: error
+          retention-days: 14
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless exact scope and real browser pass
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'K74 customer follow-up PASS, no release.'

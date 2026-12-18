@@ -117,7 +117,54 @@
      a.sourceNo.localeCompare(b.sourceNo,'zh-Hant'));
    return Object.freeze({items:Object.freeze(items),amount:format(total)});
  }
- function summarize(verified,coverage,rows,today){
+ // K74 uses the full verified ledger, including dates outside the reminder
+ // window. One AR contributes to one customer only, never via a title match.
+ const customerViews=new WeakMap(),reviewFacts=new WeakMap(),gapByDetail=new WeakMap();
+ function customerView(cover,seen,verified,missing){
+   const customers=new Map(),bills=new Set();
+   if(!Array.isArray(verified.review))return null;
+   const undated=new Map();
+   for(const x of verified.review){
+     if(x.bucket!=='missing')continue;
+     if(undated.has(id(x.id)))return null;
+     undated.set(id(x.id),id(x.billingId));
+   }
+   const byId=new Map(missing.map(item=>[item.id,item]));
+   if(undated.size!==byId.size)return null;
+   let total=0;
+   for(const [key,{source:r,row}] of cover){
+     const customer=id(r.customerId),bill=id(r.billingId),name=id(r.customerName);
+     const undatedRow=byId.get(key),amount=cents(r.outstanding);
+     const face=cents(r.amount),paid=cents(r.received);
+     if(!customer||!bill||!name||bills.has(bill)||amount===null||amount<=0||
+        (id(r.sourceNo)||bill)!==id(row.sourceNo)||
+        date(r.dueDate)!==date(row.dueDate)||
+        face===null||paid===null||face-paid!==amount||
+        !Array.isArray(r.issues)||r.issues.length||
+        !['本期未收','本期部分收款'].includes(r.status)||
+        (undatedRow?(undated.get(key)!==bill||seen.has(key)):!seen.has(key)))return null;
+     bills.add(bill);
+     if(!customers.has(customer))customers.set(customer,{key:customer,name,items:[],sum:0,missing:0});
+     const group=customers.get(customer);
+     if(group.name!==name)return null;
+     group.sum=add(group.sum,amount);
+     total=add(total,amount);
+     if(undatedRow)group.missing=add(group.missing,amount);
+     group.items.push(Object.freeze({
+       sourceNo:id(r.sourceNo),project:id(r.projectName),billingDate:date(r.billingDate),
+       due:date(r.dueDate),kind:row.bucket,amount:format(amount),
+       invoice:undatedRow?.invoice||'',reason:undatedRow?.reason||''
+     }));
+   }
+   const groups=[...customers.values()].sort((a,b)=>b.sum-a.sum||a.name.localeCompare(b.name,'zh-Hant'));
+   return Object.freeze({count:cover.size,total:format(total),groups:Object.freeze(groups.map(g=>{
+     g.items.sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||
+       a.billingDate.localeCompare(b.billingDate)||a.sourceNo.localeCompare(b.sourceNo,'zh-Hant'));
+     return Object.freeze({key:g.key,name:g.name,items:Object.freeze(g.items),
+       amount:format(g.sum),missing:g.missing?format(g.missing):''});
+   }))});
+ }
+ function summarize(verified,coverage,rows,today,lookup){
    if(!date(today)||!verified||!Array.isArray(verified.groups)||
      !coverage||!Array.isArray(coverage.groups)||!Array.isArray(rows))
      throw Error('K62 verified K57/K58/K59 sources required');
@@ -141,11 +188,19 @@
          const source=sources.get(id(r.id));
          const reasons=Array.isArray(r.reasons)?r.reasons.map(id):['原始來源尚未核對'];
          const warnings=Array.isArray(source?.issues)?source.issues.map(id):[];
-         review.push({sourceNo:id(r.sourceNo)||'來源待核對',
+         const state=bookStatus(source,g,r);
+         const item={sourceNo:id(r.sourceNo)||'來源待核對',
            customerName:id(g.customerName),projectName:id(g.projectName),
            displayedNo:id(source?.sourceNo),recordDate:date(source?.billingDate),
-           reviewState:bookStatus(source,g,r),
-           reasons:[...new Set([...warnings,...reasons])].filter(Boolean)});
+           reviewState:state,
+           reasons:[...new Set([...warnings,...reasons])].filter(Boolean)};
+         // An unverified balance is never a collection target. Only an
+         // explicit disclosure may show a reconciled legacy book difference.
+         const gap=state==='partial'&&id(source.billingId)&&id(source.sourceNo)&&
+           source.receiptCount===0&&warnings.length===1&&warnings[0]===sourceGaps[2];
+         reviewFacts.set(item,{key:JSON.stringify([id(r.id),id(r.billingId),state]),
+           gap:gap?format(cents(source.outstanding)):''});
+         review.push(item);
          continue;
        }
        const key=id(r.id),bill=id(r.billingId);
@@ -209,6 +264,7 @@
          throw Error('K62 invalid unconfigured date source');
        const amount=cents(ref.source.outstanding);
        if(amount===null||amount===0)throw Error('K62 missing-date money unverified');
+       const evidence=lookup?.(ref.source);
        out.lists.missing.push({
          id:key,sourceNo:id(ref.row.sourceNo),
          customerId:id(ref.group.customerId),
@@ -216,7 +272,8 @@
          projectName:id(ref.group.projectName),
          billingDate:id(ref.row.billingDate),dueDate:'',
          confirmed:false,amountCents:amount,
-         reason:'尚無有效放款日期；請確認建商付款條件及原單',
+         invoice:id(evidence?.invoice),
+         reason:id(evidence?.reason)||'尚無有效放款日期，請確認建商付款條件及原單',
          cycleCutoffDate:'',cycleNote:'',cycleProvisional:false
        });
        out.totals.missing=add(out.totals.missing,amount);
@@ -227,6 +284,8 @@
      throw Error('K62 K58/K59 category counts differ');
    out.lists.review=review;
    out.retention=retentionSummary(sources,cover,verified,seen);
+   out.customers=coverage.eligibleUnpaid===cover.size?
+     customerView(cover,seen,verified,out.lists.missing):null;
    for(const tab of tabs){
      out.lists[tab.key].sort((a,b)=>
        (tab.key==='review'?0:(tab.key==='missing'?
@@ -252,14 +311,17 @@
    }).join('');
    const detail=tabs.map(tab=>{
      const li=result.lists[tab.key].map((r,i)=>{
-       const key=JSON.stringify([tab.key,r.id||r.sourceNo,i]);
+       const key=JSON.stringify([tab.key,reviewFacts.get(r)?.key||r.id||r.sourceNo,i]);
        const no=tab.money?r.sourceNo:r.displayedNo;
        const reason=tab.key==='review'?
          (r.reasons.length?r.reasons.join('；'):'來源待核對'):
          (r.reason||r.cycleNote||(r.confirmed?'請核對原單日期及實際收款':'建商週期暫估，請向建商確認'));
+       const extra=tab.key==='missing'&&r.invoice?
+         '<span class="k74-evidence"><span class="k74-invoice">'+safe(r.invoice)+
+         '</span><span class="k74-reason">'+safe(r.reason)+'</span></span>':'';
        return '<details class="k62-item" data-k62-item="'+safe(key)+'"'+groupAttributes(tab.key,r)+'>'+
          '<summary><span><strong>'+safe(r.customerName)+'｜'+safe(r.projectName)+'</strong>'+
-         '<small>'+(no?'原單 '+safe(no):'原單編號待核對')+'</small></span>'+
+         '<small>'+(no?'原單 '+safe(no):'原單編號待核對')+'</small>'+extra+'</span>'+
          '<span>'+(tab.money?safe(r.dueDate||'日期待確認')+'｜'+safe(format(r.amountCents)):
            (r.recordDate?'帳列 '+safe(r.recordDate):'來源待核對'))+'</span></summary>'+
          '<div class="k62-facts">'+
@@ -267,7 +329,7 @@
            '（不含保留款、非銀行新增入帳）</p>':'')+
          (r.billingDate?'<p>請款單日期：'+safe(r.billingDate)+'</p>':'')+
          (r.cycleCutoffDate?'<p>建議請款批次：'+safe(r.cycleCutoffDate)+'</p>':'')+
-         '<p role="note">'+safe(reason)+'</p></div></details>';
+         (extra?'':'<p role="note">'+safe(reason)+'</p>')+'</div></details>';
      }).join('');
      return '<section class="k62-view" data-k62-view="'+safe(tab.key)+'" hidden>'+
        '<h3>'+safe(tab.title)+'（'+result.lists[tab.key].length+' 張）</h3>'+
@@ -299,13 +361,22 @@
      const verified=root.KushePaymentDayK58.summarize(rows);
      const coverage=root.KushePaymentDateCoverageK59.summarize(rows);
      result=summarize(verified,coverage,rows,
-       options.today===undefined?todayTaipei():options.today);
+       options.today===undefined?todayTaipei():options.today,
+       host.id==='dashboard'?root?.KusheCollectionEvidenceK74?.createLookup?.(data):undefined);
    }catch(_){result=null;}
    const wrapper=host.ownerDocument.createElement('div');
    wrapper.innerHTML=markup(result);
    const panel=wrapper.firstElementChild;
    if(!panel)return;
-   if(result)retentionByPanel.set(panel,result.retention);
+   if(result){
+     retentionByPanel.set(panel,result.retention);
+     customerViews.set(panel,result.customers);
+     const items=panel.querySelectorAll('[data-k62-view="review"] details.k62-item');
+     if(items.length===result.lists.review.length)items.forEach((item,i)=>{
+       const fact=reviewFacts.get(result.lists.review[i]);
+       if(fact?.gap)gapByDetail.set(item,fact.gap);
+     });
+   }
    before?.remove();
    const top=host.querySelector(':scope > .k592-panel');
    const controls=host.querySelector(':scope > .k593-panel');
@@ -338,5 +409,6 @@
    if(root?.KushePaymentPriorityK63?.mount)
      root.KushePaymentPriorityK63.mount(host,result);
  }
- return Object.freeze({summarize,markup,mount,todayTaipei,retentionFor:panel=>retentionByPanel.get(panel)});
+ return Object.freeze({summarize,markup,mount,todayTaipei,retentionFor:panel=>retentionByPanel.get(panel),
+   customersFor:panel=>customerViews.get(panel),gapFor:item=>gapByDetail.get(item)});
 });
