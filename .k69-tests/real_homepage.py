@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K69: load the real ERP index.html + scripts, not fabricated main containers.
+"""K70: load the real ERP index.html + scripts, not fabricated main containers.
 
 The server is localhost-only, requests to all other hosts are blocked and
 no real ERP credentials, IndexedDB contents or Supabase data are supplied.
@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k69g-advanced-homepage')
+OUT=Path('/tmp/k70-collection-review')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -42,13 +42,16 @@ def fixture(case):
             {'id':'SYN-C-A','name':'虛構建商甲','paymentCalendar':{
                 'enabled':True,'cutoffs':'10','payments':'30','monthOffset':0,
                 'weekend':'none','reminderDays':3}},
-            {'id':'SYN-C-B','name':'虛構建商乙'}]
+            {'id':'SYN-C-B','name':'虛構建商乙'},
+            {'id':'SYN-C-C','name':'虛構建商乙'}]
         data['projects']=[
             {'id':'SYN-P-A','name':'虛構案場甲','customer':'SYN-C-A','status':'進行中'},
-            {'id':'SYN-P-B','name':'虛構案場乙','customer':'SYN-C-B','status':'進行中'}]
+            {'id':'SYN-P-B','name':'虛構案場乙','customer':'SYN-C-B','status':'進行中'},
+            {'id':'SYN-P-D','name':'虛構案場丁','customer':'SYN-C-B','status':'進行中'},
+            {'id':'SYN-P-C','name':'虛構案場丙','customer':'SYN-C-C','status':'進行中'}]
         def add(no,project,amount,due=None):
             b,r='SYN-B-'+no,'SYN-AR-'+no
-            c='SYN-C-A' if project=='SYN-P-A' else 'SYN-C-B'
+            c=next(p['customer'] for p in data['projects'] if p['id']==project)
             bill={'id':b,'number':no,'receivableId':r,'customer':c,'project':project,
                   'date':issued,'retentionAmount':0}
             if due:bill['dueDate']=due
@@ -56,11 +59,27 @@ def fixture(case):
             data['receivables'].append({'id':r,'billingId':b,'sourceNo':no,
                 'customer':c,'project':project,'date':issued,'amount':amount,
                 'received':0,'retention':0,'retentionReceived':0})
+            return data['receivables'][-1]
         add('SYN-CONFIRMED-1','SYN-P-A',30000,(today-timedelta(days=5)).isoformat())
         add('SYN-CONFIRMED-2','SYN-P-B',8100,(today-timedelta(days=3)).isoformat())
         add('SYN-ESTIMATED','SYN-P-A',550200)
         add('SYN-MISSING','SYN-P-B',20000)
+        add('SYN-MISSING-2','SYN-P-D',3000)
+        add('SYN-MISSING-3','SYN-P-C',7000)
         add('SYN-SOON','SYN-P-A',4000,(today+timedelta(days=3)).isoformat())
+        # Book status alone must never add an amount to the review row.
+        partial=add('SYN-PARTIAL','SYN-P-A',12000)
+        partial.update(received=3500,legacyReceived=3500)
+        data['receivables'].append({
+            'id':'SYN-AR-SETTLED','sourceNo':'SYN-SETTLED','customer':'SYN-C-A',
+            'project':'SYN-P-A','date':issued,'amount':9100,'received':9100,
+            'retention':0,'retentionReceived':0})
+        data['receipts'].append({
+            'id':'SYN-R-1','receivableId':'SYN-AR-SETTLED','bankTransactionId':'SYN-T-1',
+            'amount':9100,'netAmount':9100,'fee':0})
+        data['bankTransactions'].append({
+            'id':'SYN-T-1','sourceType':'receivable_receipt','sourceId':'SYN-R-1',
+            'direction':'in','receivableId':'SYN-AR-SETTLED','amount':9100})
         data['receivables'].append({
             'id':'SYN-AR-ORPHAN','billingId':'SYN-B-ABSENT','customer':'SYN-C-A',
             'project':'SYN-P-A','amount':2000,'received':0,'outstanding':2000})
@@ -68,6 +87,72 @@ def fixture(case):
 
 def check(cond,msg,details=None):
     if not cond:raise AssertionError(msg+(': '+str(details)[:700] if details is not None else ''))
+
+def expected_groups(case,key):
+    if key=='review':
+        if case=='orphan':return {'unknown':['FAKE-AR-01']}
+        if case=='mixed':return {'settled':['SYN-SETTLED'],'partial':['SYN-PARTIAL'],'unknown':['SYN-AR-ORPHAN']}
+    if key=='missing' and case=='mixed':
+        return {'SYN-C-B':['SYN-MISSING','SYN-MISSING-2'],'SYN-C-C':['SYN-MISSING-3']}
+    return {}
+
+def check_groups(page,case,key):
+    state=page.locator('#dashboard #k69-inline-'+key).evaluate(r"""(slot,key) => {
+      const review=key==='review', attr=review?'k70Review':'k70Customer';
+      const groups=[...slot.querySelectorAll('.k70-group')];
+      const items=[...slot.querySelectorAll('details.k62-item')];
+      const info=groups.map(section=>{
+        const id=section.dataset.k70Group;
+        const title=section.querySelector('.k70-group-title');
+        const count=section.querySelector('.k70-group-count');
+        const members=[...section.querySelectorAll('details.k62-item')];
+        const label=review?{settled:'帳列已收',partial:'帳列部分收款',unknown:'收款狀態待核對'}[id]:
+          members[0]?.dataset.k70CustomerName;
+        return {
+          id, title:title?.textContent, count:count?.textContent,
+          sources:members.map(item=>item.querySelector('summary small').textContent.replace(/^原單 /,'')).sort(),
+          valid:!!id&&!!label&&title?.textContent.includes(label)&&title.offsetHeight>0&&
+            count?.offsetHeight>0&&Number(count.textContent.match(/\d+/)?.[0])===members.length&&
+            !section.closest('details')&&!section.querySelector('button,[aria-expanded]')&&
+            members.every(item=>item.dataset[attr]===id&&item.querySelector('summary').offsetHeight>0)&&
+            section.scrollWidth<=section.clientWidth+2
+        };
+      });
+      return {groups:info,items:items.length,
+        noDuplicates:new Set(items.map(x=>x.querySelector('summary small').textContent)).size===items.length,
+        noMoney:!review||(!/NT\$|已入帳|銀行已核對/.test(slot.textContent)&&
+          (!items.length||slot.textContent.includes('未確認銀行入帳'))),
+        emptyOK:items.length>0||!!slot.querySelector('.k62-empty')?.offsetHeight};
+    }""",key)
+    expected=expected_groups(case,key)
+    groups=state['groups']
+    check(state['items']==sum(map(len,expected.values())) and len(groups)==len(expected) and
+          state['noDuplicates'] and state['noMoney'] and state['emptyOK'] and
+          all(group.get('valid') for group in groups) and
+          {group['id']:group['sources'] for group in groups}==expected,
+          'K70 incorrect grouped source, amount, disclosure or count '+key,state)
+    return state
+
+def viewport_shot(page,button,name):
+    # Anchor the selected button below the sticky toolbar. Capture the real
+    # viewport with the panel start, even for panels taller than the screen.
+    visible=button.evaluate("""async el => {
+      const frame=document.querySelector('#appShell .page-frame');
+      const bar=document.querySelector('#appShell .topbar');
+      const panel=el.nextElementSibling;
+      el.scrollIntoView({block:'center',behavior:'instant'});
+      const top=()=>Math.max(0,bar.getBoundingClientRect().bottom,frame.getBoundingClientRect().top);
+      frame.scrollBy({top:el.getBoundingClientRect().top-top()-16,behavior:'instant'});
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const button=el.getBoundingClientRect(), start=panel.getBoundingClientRect();
+      const bottom=Math.min(innerHeight,frame.getBoundingClientRect().bottom);
+      const hit=document.elementFromPoint(button.left+button.width/2,button.top+button.height/2);
+      return {buttonTop:button.top,panelTop:start.top,bottom,
+        readable:button.top>=top()-1&&el.contains(hit)&&button.left>=-2&&button.right<=innerWidth+2&&
+          start.top>=button.bottom-1&&start.height>0&&start.top+Math.min(start.height,70)<=bottom+1};
+    }""")
+    check(visible['readable'],'K70 viewport clipped selected button or panel '+name,visible)
+    page.screenshot(path=str(OUT/(name+'.png')))
 
 def inspect(page):
     return page.evaluate("""() => {
@@ -102,7 +187,8 @@ def inspect(page):
           key:x.dataset.k592Select,value:x.querySelector('strong')?.textContent
         })),
         tasks:Array.from(h.querySelectorAll('[data-k69-task]')).map(x=>({
-          key:x.dataset.k69Task,value:x.querySelector('strong')?.textContent
+          key:x.dataset.k69Task,value:x.querySelector('.k69-task-amount')?.textContent,
+          count:x.querySelector('.k69-task-count')?.textContent
         })),
         originalTasks:Array.from(h.querySelectorAll('.k62-grid [data-k62-select]')).map(x=>({
           key:x.dataset.k62Select,value:x.querySelector('strong')?.textContent
@@ -121,8 +207,9 @@ def main():
     check("window.KusheCollectionsK69?.mount('#dashboard');" in dash,'real dashboard K69 hook missing')
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
-    for key in ('assets/js/collection-workbench-k69.js?v=k69g-tools-20261217-1',
-                'assets/css/collection-workbench-k69.css?v=k69g-tools-20261217-1',
+    for key in ('assets/js/collection-workbench-k69.js?v=k70-review-20261218-1',
+                'assets/css/collection-workbench-k69.css?v=k70-review-20261218-1',
+                'assets/js/payment-review-k62.js?v=k70-review-20261218-1',
                 'assets/js/dashboard.js?v=k69-homepage-20261217-1',
                 'assets/js/payment-calendar-k50.js?v=k69-homepage-20261217-1'):
         check(html.count(key)==1,'missing/duplicate exact index asset '+key)
@@ -203,7 +290,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k69g-tools-20261217-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k70-review-20261218-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -248,7 +335,13 @@ def main():
                             check(val['value']==src[val['key']],'K69 changed K59.2 KPI value',val)
                         taskSrc=dict((r['key'],r['value']) for r in status['originalTasks'])
                         for val in status['tasks']:
-                            check(val['value']==taskSrc[val['key']],'K69 changed K62 source value',val)
+                            if val['key']=='review':
+                                n=sum(map(len,expected_groups(case,'review').values()))
+                                check(val['count']==f'{n} 筆' and taskSrc['review']==f'{n} 張' and
+                                      '不列計' in val['value'] and not any(ch.isdigit() for ch in val['value']),
+                                      'K70 source review must show one count and no amount',val)
+                            else:
+                                check(val['value']==taskSrc[val['key']],'K69 changed K62 source value',val)
                         # Every selection places the exact original read-only view
                         # immediately below its own button; no other category stays open.
                         def inline_state(key):
@@ -261,13 +354,17 @@ def main():
                               const shown=[...host.querySelectorAll('.k69-inline-details:not([hidden])')];
                               const next=slot.nextElementSibling;
                               const a=row.getBoundingClientRect(),b=slot.getBoundingClientRect();
+                              const texts=view=>JSON.stringify([...view.querySelectorAll('details.k62-item')]
+                                .map(item=>JSON.stringify([item.querySelector('summary').textContent,
+                                  item.querySelector('.k62-facts').textContent,item.textContent])).sort());
                               return {
                                 adjacent:row.nextElementSibling===slot,
                                 position:Math.abs(a.bottom-b.top)<=2&&b.height>0,
                                 nextBelow:!next||next.getBoundingClientRect().top>=b.bottom-2,
                                 sourceHidden:getComputedStyle(origin).display==='none',
                                 sourceSelected:origin.dataset.k62Selected===key&&!original.hidden,
-                                sameText:slot.textContent===original.textContent,
+                                sameText:['missing','review'].includes(key)?texts(slot)===texts(original):
+                                  slot.textContent===original.textContent,
                                 sameCounts:slot.querySelectorAll('details.k62-item').length===
                                   original.querySelectorAll('details.k62-item').length,
                                 items:slot.querySelectorAll('details.k62-item').length,
@@ -280,6 +377,8 @@ def main():
                             }""",key)
                         selected_keys=('confirmedPast','estimatedPast','missing','review','soon')
                         states={}
+                        record['groups']={}
+                        prefix=f'{case}-{width}-'
                         for key in selected_keys:
                             button=page.locator(f'#dashboard [data-k69-task="{key}"]')
                             button.click()
@@ -288,6 +387,34 @@ def main():
                                   'K69F inline placement/source/state failed '+key,after)
                             if case=='mixed':
                                 check(after['items']>=1,'Mixed fixture missing actual original '+key,after)
+                            if key in ('missing','review'):
+                                record['groups'][key]=check_groups(page,case,key)
+                                if case=='mixed':
+                                    viewport_shot(page,button,prefix+key+'-groups')
+                                    # Click a non-leading item so reordered groups have
+                                    # to forward the disclosure to its own original.
+                                    number='SYN-MISSING-2' if key=='missing' else 'SYN-SETTLED'
+                                    item=page.locator(f'#dashboard #k69-inline-{key} details.k62-item').filter(
+                                        has_text='原單 '+number)
+                                    original=f'#dashboard > .k62-panel [data-k62-view="{key}"] details.k62-item'
+                                    def check_disclosure(is_open):
+                                        page.wait_for_function("""({selector,number,open}) => {
+                                          const shown=[...document.querySelectorAll(selector)].filter(n=>n.open);
+                                          return open?shown.length===1&&shown[0].querySelector('summary small')
+                                            .textContent==='原單 '+number:shown.length===0;
+                                        }""",arg={'selector':original,'number':number,'open':is_open})
+                                        check((item.get_attribute('open') is not None)==is_open and
+                                              item.locator('.k62-facts').is_visible()==is_open,
+                                              'K70 wrong item disclosure '+key)
+                                    item.locator('summary').click()
+                                    check_disclosure(True)
+                                    page.evaluate("() => window.KusheDashboard.refresh()")
+                                    check(all(v for k,v in inline_state(key).items() if k!='items') and
+                                          check_groups(page,case,key)==record['groups'][key],
+                                          'K70 refresh lost grouped items '+key)
+                                    check_disclosure(True)
+                                    item.locator('summary').click()
+                                    check_disclosure(False)
                             if key=='confirmedPast':
                                 page.locator('#dashboard #k69-collection-workbench').screenshot(
                                     path=str(OUT/(case+'-'+str(width)+'-confirmed-inline.png')))
@@ -316,61 +443,87 @@ def main():
                         # Only in-memory synthetic records; no source writes.
                         check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                               'K69F source snapshot changed after inline actions')
-                        # K69G: optional tools are beside their entry, never all at once.
-                        # Each original source panel and handler remains intact and top-level.
-                        def advanced_state():
-                            return page.evaluate("""() => {
+                        # Each button must directly precede its own original source panel.
+                        def advanced_state(is_open,key='',clicked=False):
+                            state=page.evaluate(r"""async clicked => {
+                              if(clicked)await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                               const h=document.querySelector('#dashboard');
                               const work=h.querySelector('#k69-collection-workbench');
-                              const menu=work.querySelector('#k69-advanced-tools');
                               const toggle=work.querySelector('.k69-source-toggle');
+                              const buttons=[...h.querySelectorAll('[data-k69-tool]')];
+                              const controls=(toggle.getAttribute('aria-controls')||'').trim().split(/\s+/);
+                              const open=h.dataset.k69SourceOpen==='true';
                               const refs={summary:'.k592-panel',coverage:'.k59-coverage-panel',
                                   priority:'.k63-panel',k58:'.k58-panel',k50:'.k50-calendar-panel',k57:'.k57-panel'};
                               const nodes=Object.entries(refs).map(([key,sel])=>[key,h.querySelector(':scope > '+sel)]);
-                              const visible=nodes.filter(([k,n])=>getComputedStyle(n).display!=='none')
+                              const visible=nodes.filter(([k,n])=>getComputedStyle(n).display!=='none');
                               const chosen=h.dataset.k69ActiveTool||'';
                               const panel=nodes.find(([k,n])=>k===chosen)?.[1];
-                              const r=panel?.getBoundingClientRect(),w=work.getBoundingClientRect();
-                              const mt=menu.getBoundingClientRect(),bt=toggle.getBoundingClientRect();
+                              const active=buttons.find(b=>b.dataset.k69Tool===chosen);
+                              const gap=panel?panel.getBoundingClientRect().top-active.getBoundingClientRect().bottom:0;
+                              const inView=n=>{
+                                const r=n.getBoundingClientRect();
+                                return r.top>=0&&r.bottom<=innerHeight&&n.contains(document.elementFromPoint(
+                                  r.left+r.width/2,r.top+r.height/2));
+                              };
+                              const fits=n=>n.scrollWidth<=n.clientWidth+2&&n.getBoundingClientRect().left>=-2&&
+                                n.getBoundingClientRect().right<=innerWidth+2;
                               const numericCards=panel&&['summary','priority'].includes(chosen)?
                                 [...panel.querySelectorAll('.k592-card strong,.k63-tile strong')].filter(n=>getComputedStyle(n).display!=='none').length:0;
-                              const selected=[...menu.querySelectorAll('[data-k69-tool][aria-expanded="true"]')].map(n=>n.dataset.k69Tool);
+                              const selected=buttons.filter(b=>b.getAttribute('aria-expanded')==='true').map(b=>b.dataset.k69Tool);
                               return {
-                                menuOpen:!menu.hidden,
-                                adjacentMenu:toggle.nextElementSibling===menu&&Math.abs(mt.top-bt.bottom)<=2,
-                                buttonCount:menu.querySelectorAll('[data-k69-tool]').length,
-                                originalNodes:nodes.every(([k,n])=>n&&n.parentElement===h),
+                                menuOpen:open, buttonCount:buttons.length,
+                                toggleValid:!document.querySelector('#k69-advanced-tools')&&toggle.offsetHeight>0&&
+                                  toggle.getAttribute('aria-expanded')===String(open)&&controls.length===6&&
+                                  controls.every((id,i)=>id&&document.getElementById(id)===buttons[i]),
+                                originalNodes:nodes.every(([k,n],i)=>{
+                                  const b=buttons[i];
+                                  return n?.parentElement===h&&h.querySelectorAll(':scope > '+refs[k]).length===1&&
+                                    b?.parentElement===h&&b.matches('button')&&b.dataset.k69Tool===k&&
+                                    b.nextElementSibling===n&&!!n.id&&document.getElementById(n.id)===n&&
+                                    b.getAttribute('aria-controls')===n.id&&
+                                    b.getAttribute('aria-expanded')===String(k===chosen);
+                                }),
+                                visibility:buttons.every(b=>b.hidden===!open&&
+                                  (getComputedStyle(b).display!=='none'&&b.offsetHeight>0)===open),
+                                order:!open||buttons.every((b,i)=>{
+                                  const prev=i===0?work:nodes[i-1][0]===chosen?panel:buttons[i-1];
+                                  return b.getBoundingClientRect().top>=prev.getBoundingClientRect().bottom-1;
+                                }),
                                 selected,visible:visible.map(([k,n])=>k),chosen,
                                 legacyReviewHidden:getComputedStyle(h.querySelector(':scope > .k62-panel')).display==='none',
                                 legacyMenuHidden:getComputedStyle(h.querySelector(':scope > .k593-panel')).display==='none',
-                                numericCards,
-                                adjacentPanel:!panel||Math.abs(r.top-w.bottom)<=28,
-                                noOverflow:(!panel||panel.scrollWidth<=panel.clientWidth+2&&r.left>=-2&&r.right<=innerWidth+2)
-                                  &&menu.scrollWidth<=menu.clientWidth+2,
+                                numericCards,gap,
+                                clickVisible:!clicked||inView(active)&&panel.getBoundingClientRect().top<innerHeight,
+                                adjacentPanel:!panel||panel.offsetHeight>0&&gap>=0&&gap<=24,
+                                noOverflow:(!panel||fits(panel))&&(!open||buttons.every(fits))&&fits(work),
                                 coverageControl:h.querySelector(':scope > .k592-panel').dataset.k592Original==='true',
                                 k593Open:[...h.querySelectorAll(':scope > .k593-panel [data-k593-target][aria-expanded="true"]')].map(x=>x.dataset.k593Target)
                               };
-                            }""")
-                        toggle=page.locator('#dashboard .k69-source-toggle')
+                            }""",clicked)
+                            expected=[key] if key else []
+                            check(state['menuOpen']==is_open and state['buttonCount']==6 and state['toggleValid'] and
+                                  state['originalNodes'] and state['visibility'] and state['order'] and
+                                  state['selected']==state['visible']==expected and state['chosen']==key and
+                                  state['legacyReviewHidden'] and state['legacyMenuHidden'] and state['numericCards']==0 and
+                                  state['adjacentPanel'] and state['noOverflow'] and state['clickVisible'] and
+                                  state['coverageControl']==(key=='coverage') and
+                                  state['k593Open']==([key] if key in ('k58','k50','k57') else []),
+                                  'K70 tool placement, selection or visibility failed '+key,state)
+                            return state
+                        toggle=page.locator('#dashboard #k69-collection-workbench .k69-source-toggle')
+                        advanced_state(False)
                         toggle.click()
-                        opened=advanced_state()
-                        check(opened['menuOpen'] and opened['adjacentMenu'] and opened['buttonCount']==6 and
-                              opened['originalNodes'] and opened['visible']==[] and opened['legacyReviewHidden'] and
-                              opened['legacyMenuHidden'] and opened['noOverflow'],
-                              'K69G opening menu must not reveal duplicated cards or old panels',opened)
-                        page.locator('#dashboard .k69-tools-footer').screenshot(
-                            path=str(OUT/(case+'-'+str(width)+'-advanced-menu.png')))
+                        advanced_state(True)
+                        toggle.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+                        page.screenshot(path=str(OUT/(prefix+'advanced-menu.png')))
                         advanced_cases={}
+                        # Open each successive button without closing its taller predecessor.
                         for key in ('summary','coverage','priority','k58','k50','k57'):
-                            button=page.locator(f'#dashboard [data-k69-tool="{key}"]')
+                            button=page.locator(f'#dashboard > [data-k69-tool="{key}"]')
+                            button.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
                             button.click()
-                            s=advanced_state();advanced_cases[key]=s
-                            check(s['menuOpen'] and s['selected']==[key] and s['visible']==[key] and
-                                  s['legacyReviewHidden'] and s['legacyMenuHidden'] and s['numericCards']==0 and
-                                  s['originalNodes'] and s['adjacentPanel'] and s['noOverflow'] and
-                                  s['coverageControl']==(key=='coverage') and
-                                  s['k593Open']==([key] if key in ('k58','k50','k57') else []),
-                                  'K69G selected tool must show alone beside menu '+key,s)
+                            advanced_cases[key]=advanced_state(True,key,clicked=True)
                             if key=='summary':
                                 source=page.locator('#dashboard > .k592-panel')
                                 check(source.locator('[data-k592-select="month"]').get_attribute('aria-pressed')=='true',
@@ -386,31 +539,24 @@ def main():
                                 source.locator('[data-k63-category="estimatedPast"]').click()
                                 check(source.locator('[data-k63-view="estimatedPast"]').is_visible(),
                                       'Original K63 supplementary action details failed')
-                            # Save all-source panel proof with genuine synthetic data.
                             if case=='mixed':
-                                selectors={'summary':'.k592-panel','coverage':'.k59-coverage-panel',
-                                  'priority':'.k63-panel','k58':'.k58-panel','k50':'.k50-calendar-panel','k57':'.k57-panel'}
-                                page.locator('#dashboard > '+selectors[key]).screenshot(
-                                    path=str(OUT/(case+'-'+str(width)+'-tool-'+key+'.png')))
+                                viewport_shot(page,button,prefix+'tool-'+key)
                         record['advanced']=advanced_cases
                         # Same selection collapses without hiding the optional menu.
                         page.locator('#dashboard [data-k69-tool="k57"]').click()
-                        check(advanced_state()['visible']==[] and advanced_state()['menuOpen'],
-                              'K69G same tool reclick failed')
+                        advanced_state(True)
                         page.locator('#dashboard [data-k69-tool="k58"]').click()
+                        advanced_state(True,'k58')
                         page.evaluate("() => window.KusheDashboard.refresh()")
-                        check(advanced_state()['visible']==['k58'] and advanced_state()['selected']==['k58'],
-                              'K69G refresh lost optional tool selection',advanced_state())
+                        record['refreshedTool']=advanced_state(True,'k58')
                         toggle.click()
-                        closed=advanced_state()
-                        check(not closed['menuOpen'] and closed['visible']==[] and
-                              not closed['coverageControl'] and not closed['k593Open'],
-                              'K69G closing advanced menu did not close source panels',closed)
+                        advanced_state(False)
                         check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                               'K69G optional tools changed original synthetic snapshot')
                         # Repaint using the authentic dashboard data path, no duplicate panels.
                         page.evaluate("() => window.KusheDashboard.refresh()")
                         again=inspect(page);record['rerender']=again
+                        advanced_state(False)
                         check(again['workbenchCount']==1 and again['taskRows']==5 and again['keyMetrics']==3,
                               'K69 duplicate/missing render after refresh',again)
                         check(again['legacyHidden'] and again['reviewHidden'] and again['noHorizontalOverflow'],
@@ -421,6 +567,9 @@ def main():
                             window.KusheDashboard.refresh();
                         }""")
                         stale=inspect(page)
+                        advanced_state(False)
+                        check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
+                              'K70 store snapshot changed after tool refresh')
                         check(stale['workbenchCount']==1 and stale['legacyHidden'],
                               'K69 relies on old K68 global or cache',stale)
                         check(not any('collection-workbench-k69' in e for e in errors),
@@ -468,7 +617,7 @@ def main():
                         page.locator('#dashboard #k69-collection-workbench').screenshot(
                             path=str(OUT/(case+'-'+str(width)+'-workbench.png')))
                         record['status']='PASS'
-                        print('PASS real index.html dashboard K69',case,width,flush=True)
+                        print('PASS real index.html dashboard K70',case,width,flush=True)
                     except Exception:
                         record['status']='FAIL'
                         record['traceback']=traceback.format_exc()
@@ -485,7 +634,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K69: real ERP HTML, desktop+mobile, 12 cases, inline tasks, six optional tools, single-source panels, refresh and source equality',flush=True)
+    print('PASS K70: real ERP HTML, desktop+mobile, 12 cases, grouped tasks, six inline tools, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()

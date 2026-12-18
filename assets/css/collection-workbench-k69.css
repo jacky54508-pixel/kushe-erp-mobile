@@ -206,8 +206,25 @@
 #dashboard.k69-enterprise .k69-inline-details .k62-facts p{margin:4px 0;overflow-wrap:anywhere}
 #dashboard.k69-enterprise .k69-inline-details .k62-item summary span{overflow-wrap:anywhere;min-width:0;max-width:100%}
 #dashboard.k69-enterprise .k69-inline-details .k62-item summary small{display:block;color:#637d8d}
-/* Optional review tools: no duplicate KPI cards in the expanded menu.
-   The original selected panel remains directly after the workbench. */
+#dashboard.k69-enterprise [data-k69-task="review"] .k69-task-amount{
+  color:#62798a;font-size:.8rem;font-weight:650;
+}
+#dashboard.k69-enterprise .k70-group{
+  min-width:0;margin:12px 0 0;padding:0;
+}
+#dashboard.k69-enterprise .k70-group + .k70-group{
+  border-top:1px solid var(--k69-line);margin-top:16px;padding-top:14px;
+}
+#dashboard.k69-enterprise .k70-group-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+}
+#dashboard.k69-enterprise .k70-group-title{
+  min-width:0;margin:0;color:#234e69;font-size:.87rem;line-height:1.55;overflow-wrap:anywhere;
+}
+#dashboard.k69-enterprise .k70-group-count{
+  flex:none;font-size:.76rem;color:#506c80;font-weight:650;font-variant-numeric:tabular-nums;
+}
+/* Each tool is paired with its existing dashboard panel. */
 #dashboard.k69-enterprise .k69-tools-footer{
   margin:14px 0 0;padding:12px 0 0;border-top:1px solid #e5edf2;
 }
@@ -219,21 +236,20 @@
   content:'›';font-size:1.2rem;line-height:1;color:#688196;
 }
 #dashboard.k69-enterprise .k69-source-toggle[aria-expanded="true"]::after{transform:rotate(90deg)}
-#dashboard.k69-enterprise .k69-advanced-tools[hidden]{display:none!important}
-#dashboard.k69-enterprise .k69-advanced-tools{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;
-  padding:10px 0 0;min-width:0;
-}
+#dashboard.k69-enterprise > .k69-tool-button[hidden]{display:none!important}
 #dashboard.k69-enterprise .k69-tool-button{
   box-sizing:border-box;appearance:none;display:flex;align-items:center;
-  justify-content:space-between;gap:8px;min-height:42px;min-width:0;
-  padding:9px 12px;border:1px solid #dce6ef;border-radius:8px;
-  background:#f8fafc;color:#31566f;font:inherit;font-size:.8rem;
+  justify-content:space-between;gap:8px;min-height:46px;min-width:0;
+  width:100%;margin:0 0 7px;scroll-margin-top:84px;
+  padding:11px 16px;border:1px solid #dce6ef;border-radius:10px;
+  background:#fff;color:#31566f;font:inherit;font-size:.83rem;
   font-weight:650;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer;
 }
+#dashboard.k69-enterprise .k69-tool-button:hover{background:#f3f8fb}
 #dashboard.k69-enterprise .k69-tool-button::after{content:'›';flex:none;color:#688196;font-size:1rem;line-height:1}
 #dashboard.k69-enterprise .k69-tool-button[aria-expanded="true"]{
-  background:#eaf3fa;border-color:#7aa9c5;color:#215777;
+  margin-bottom:0;border-radius:10px 10px 0 0;
+  background:#eaf3fa;border-color:#c8dce9;color:#215777;box-shadow:inset 3px 0 0 #367ba5;
 }
 #dashboard.k69-enterprise .k69-tool-button[aria-expanded="true"]::after{transform:rotate(90deg)}
 #dashboard.k69-enterprise .k69-tool-button:focus-visible{
@@ -241,7 +257,7 @@
 }
 #dashboard.k69-enterprise > :is(.k592-panel,.k63-panel,.k59-coverage-panel,.k58-panel,.k50-calendar-panel,.k57-panel){
   box-sizing:border-box;min-width:0;max-width:100%;margin:0 0 16px;padding:17px 20px;
-  background:#fff;border:1px solid #e1e9f0;border-radius:12px;box-shadow:none;
+  background:#fff;border:1px solid #c8dce9;border-top:0;border-radius:0 0 10px 10px;box-shadow:none;
   overflow-wrap:anywhere;
 }
 #dashboard.k69-enterprise > :is(.k592-panel,.k63-panel,.k59-coverage-panel,.k58-panel,.k50-calendar-panel,.k57-panel) > header h2{
@@ -295,7 +311,6 @@
     grid-column:1/-1;min-height:111px;
   }
   #dashboard.k69-enterprise .k69-kpi{min-height:104px}
-  #dashboard.k69-enterprise .k69-advanced-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:600px){
   #dashboard.k69-enterprise > .k69-workbench{
@@ -351,7 +366,6 @@
   #dashboard.k69-enterprise .k69-inline-details details.k62-item summary{
     padding:10px;gap:5px 8px;
   }
-  #dashboard.k69-enterprise .k69-advanced-tools{grid-template-columns:minmax(0,1fr)}
   #dashboard.k69-enterprise > :is(.k592-panel,.k63-panel,.k59-coverage-panel,.k58-panel,.k50-calendar-panel,.k57-panel){
     padding:13px 12px;
   }
