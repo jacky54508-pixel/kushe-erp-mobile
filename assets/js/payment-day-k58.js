@@ -35,8 +35,12 @@ function summarize(rows) {
   const groups=new Map(),review=[],settled=[];
   for(const row of rows){
     const reasons=[];
-    if(!row||typeof row!=='object'){review.push({sourceNo:'來源不明',reasons:['無有效應收來源']});continue;}
+    if(!row||typeof row!=='object'){review.push({sourceNo:'來源不明',bucket:'review',reasons:['無有效應收來源']});continue;}
     const arId=asId(row.id),billingId=asId(row.billingId);
+    const exclude=(bucket='review')=>review.push({
+      id:arId,billingId,sourceNo:asId(row.sourceNo)||arId||'無來源編號',bucket,
+      customerName:asId(row.customerName),projectName:asId(row.projectName),reasons
+    });
     if(!arId||!billingId||seenAr.get(arId)!==1||seenBilling.get(billingId)!==1)
       reasons.push('原請款／應收 ID 不存在或重複');
     if(!asId(row.customerId)||!asId(row.projectId))
@@ -59,8 +63,7 @@ function summarize(rows) {
        retentionCredit!==null&&retentionReceived!==null&&retentionCredit>retentionReceived)
       reasons.push('銀行入帳與已沖銷來源不一致');
     if(reasons.length){
-      review.push({id:arId,sourceNo:asId(row.sourceNo)||arId||'無來源編號',
-        customerName:asId(row.customerName),projectName:asId(row.projectName),reasons});
+      exclude();
       continue;
     }
     if(outstanding===0){
@@ -75,8 +78,11 @@ function summarize(rows) {
        typeof row.dueConfirmed!=='boolean')
       reasons.push('放款日期尚未獲得唯一有效來源');
     if(reasons.length){
-      review.push({id:arId,sourceNo:asId(row.sourceNo)||arId,
-        customerName:asId(row.customerName),projectName:asId(row.projectName),reasons});
+      // K59 missing dates are a subset of K58's non-forecast rows. All
+      // source and balance checks above must pass before assigning this tag.
+      const missing=!asId(row.dueDate)&&row.dueConfirmed===false&&
+        row.isEstimated===true&&['本期未收','本期部分收款'].includes(row.status);
+      exclude(missing?'missing':'review');
       continue;
     }
     const key=JSON.stringify([asId(row.customerId),asId(row.projectId),
@@ -91,9 +97,8 @@ function summarize(rows) {
     }
     if(!Number.isSafeInteger(group.remainingCents+outstanding) ||
        !Number.isSafeInteger(group.retentionCents+retentionDue)){
-      review.push({id:arId,sourceNo:asId(row.sourceNo)||arId,
-        customerName:asId(row.customerName),projectName:asId(row.projectName),
-        reasons:['彙總金額超過安全數值範圍']});
+      reasons.push('彙總金額超過安全數值範圍');
+      exclude();
       continue;
     }
     group.remainingCents+=outstanding;
@@ -120,7 +125,27 @@ function summarize(rows) {
   };
 }
 
+// Preserve the original fallback keys for downstream joins without exposing
+// an internal receivable or billing ID as an original document number.
+function displayNumber(row){
+  const number=asId(row.sourceNo);
+  return escaped(number&&number!==asId(row.id)&&number!==asId(row.billingId)
+    ?number:'原單編號待核對');
+}
+function excludedList(key,title,unit,items){
+  if(!items.length)return '';
+  return '<details class="k58-review" data-k72-excluded="'+key+'">'+
+    '<summary>'+title+' · '+items.length+' '+unit+'</summary>'+
+    '<ul class="k58-bill-list">'+items.map(row=>
+      '<li><strong>'+displayNumber(row)+'</strong><span>'+
+      escaped(row.customerName||'建商待核對')+'｜'+escaped(row.projectName||'案場待核對')+
+      '</span></li>').join('')+'</ul></details>';
+}
+
 function markup(summary) {
+  if(!summary)return '<section class="k58-panel commission-panel" aria-label="K58 同日預計放款唯讀彙總">'+
+    '<header><h2>同日預計放款彙總</h2><p role="note">來源無法核對，暫停顯示預計放款金額及筆數。</p></header>'+
+    '<button class="commission-secondary" type="button" data-k58-ar-open>前往應收帳款查核</button></section>';
   const groups=summary.groups||[], reviews=summary.review||[], settled=summary.settled||[];
   const expected=groups.reduce((total,group)=>total+group.remaining,0);
   const confirmed=groups.filter(x=>x.confirmed).reduce((total,group)=>total+group.remaining,0);
@@ -136,7 +161,7 @@ function markup(summary) {
       '<div class="k58-day-detail"><p>本期未收彙總，不含保留款 '+format(group.retentionSeparate)+
       '；已確認銀行入帳僅供核對，不重複計為預計放款。</p>'+
       '<ul class="k58-bill-list">'+group.records.map(row=>
-        '<li><strong>'+escaped(row.sourceNo)+'</strong><span>請款日 '+escaped(row.billingDate||'待核對')+
+        '<li><strong>'+displayNumber(row)+'</strong><span>請款日 '+escaped(row.billingDate||'待核對')+
         '</span><span>本期未收 '+format(row.remaining)+
         '</span><span>銀行核對入帳 '+format(row.bankVerifiedCredit)+
         '</span>'+
@@ -144,10 +169,9 @@ function markup(summary) {
         (row.cycleNote?'<small role="note">'+escaped(row.cycleNote)+'</small>':'')+
         '</li>').join('')+'</ul></div></details>';
   }).join('');
-  const caution=reviews.length?'<p class="k58-review" role="note">'+
-    reviews.length+' 張來源待核對原單未計入預計合計：'+
-    reviews.slice(0,10).map(row=>escaped(row.sourceNo)).join('、')+
-    (reviews.length>10?'，其餘 '+(reviews.length-10)+' 張請至應收帳款核對':'')+'</p>':'';
+  const caution=reviews.length?'<p class="k58-empty" role="note">以下項目未列入預計放款合計，點選分類查看明細。</p>'+
+    excludedList('missing','待補日期依據','張',reviews.filter(r=>r.bucket==='missing'))+
+    excludedList('review','來源待核對','筆',reviews.filter(r=>r.bucket!=='missing')):'';
   return '<section class="k58-panel commission-panel" aria-label="K58 同日預計放款唯讀彙總">'+
     '<header><h2>同日預計放款彙總</h2><p>同建商、同案場與同一天分組，各張原單保留獨立帳務。'+
     '預估放款不代表建商核准或銀行入帳。</p></header>'+
@@ -155,17 +179,19 @@ function markup(summary) {
     '<div><span>本期預計待收合計</span><strong>'+format(expected)+'</strong></div>'+
     '<div><span>原單約定日期</span><strong>'+format(confirmed)+'</strong></div>'+
     '<div><span>建商週期預估</span><strong>'+format(estimated)+'</strong></div></div>'+
-    (groupHtml||'<p class="k58-empty">目前沒有可核對預計日期的未收原單，請參閱下方 K57 明細。</p>')+
+    (groupHtml||'<p class="k58-empty">目前沒有可核對預計日期的未收原單，請至應收帳款查核。</p>')+
     caution+'<footer><p>保留款不併入本期未收；來源無法核對則排除合計。'+
     '不修改任何應收、發票、銀行、薪資或抽成，也不做跨月共同收款分配。</p>'+
     '<button class="commission-secondary" type="button" data-k58-ar-open>前往應收帳款查核</button></footer>'+
-    '<small class="k58-settled">已結清 '+settled.length+' 張原單不再計入待收預估。</small></section>';
+    '<small class="k58-settled">本期款已結清 '+settled.length+' 張，保留款另列。</small></section>';
 }
 function mount(host,data,options={}) {
   if(!host||!host.querySelector||!root||!root.KushePaymentReality?.project)return;
   const before=host.querySelector(':scope > .k58-panel');
   const openKeys=new Set(before ? [...before.querySelectorAll('details.k58-day-group[open]')].map(
     node=>node.getAttribute('data-k58-key')):[]);
+  const openExcluded=new Set(before?[...before.querySelectorAll('details[data-k72-excluded][open]')]
+    .map(node=>node.dataset.k72Excluded):[]);
   // The dashboard calls K50.refresh repeatedly. Preserve open groups on rerender.
   const cal=options.calendar||root.KushePaymentCalendar;
   let summary;
@@ -173,7 +199,7 @@ function mount(host,data,options={}) {
     summary=summarize(root.KushePaymentReality.project(data,cal,options));
   } catch (_) {
     // Unexpected source errors fail closed: do not show any calculated forecast.
-    summary={groups:[],settled:[],review:[{sourceNo:'計算來源待核對'}]};
+    summary=null;
   }
   const doc=host.ownerDocument,holder=doc.createElement('div');
   holder.innerHTML=markup(summary);
@@ -185,6 +211,9 @@ function mount(host,data,options={}) {
   else host.appendChild(panel);
   panel.querySelectorAll('details.k58-day-group').forEach(node=>{
     if(openKeys.has(node.getAttribute('data-k58-key')))node.open=true;
+  });
+  panel.querySelectorAll('details[data-k72-excluded]').forEach(node=>{
+    if(openExcluded.has(node.dataset.k72Excluded))node.open=true;
   });
   const navigate=panel.querySelector('[data-k58-ar-open]');
   navigate?.addEventListener('click',()=>root.KushePhase1?.navigate?.('receivables'));

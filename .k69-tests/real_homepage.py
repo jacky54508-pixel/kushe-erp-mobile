@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K70: load the real ERP index.html + scripts, not fabricated main containers.
+"""K72: load the real ERP index.html + scripts, not fabricated main containers.
 
 The server is localhost-only, requests to all other hosts are blocked and
 no real ERP credentials, IndexedDB contents or Supabase data are supplied.
@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k70-collection-review')
+OUT=Path('/tmp/k72-collection-safety')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -49,24 +49,41 @@ def fixture(case):
             {'id':'SYN-P-B','name':'虛構案場乙','customer':'SYN-C-B','status':'進行中'},
             {'id':'SYN-P-D','name':'虛構案場丁','customer':'SYN-C-B','status':'進行中'},
             {'id':'SYN-P-C','name':'虛構案場丙','customer':'SYN-C-C','status':'進行中'}]
-        def add(no,project,amount,due=None):
+        def add(no,project,amount,due=None,retention=0,released=0):
             b,r='SYN-B-'+no,'SYN-AR-'+no
             c=next(p['customer'] for p in data['projects'] if p['id']==project)
             bill={'id':b,'number':no,'receivableId':r,'customer':c,'project':project,
-                  'date':issued,'retentionAmount':0}
+                  'date':issued,'retentionAmount':retention}
+            if retention:
+                bill.update(total=amount,grossTotal=amount+retention,retentionReceived=released,
+                            remainingRetention=retention-released)
             if due:bill['dueDate']=due
             data['billings'].append(bill)
             data['receivables'].append({'id':r,'billingId':b,'sourceNo':no,
                 'customer':c,'project':project,'date':issued,'amount':amount,
-                'received':0,'retention':0,'retentionReceived':0})
+                'received':0,'retention':retention,'retentionReceived':released})
+            if retention:
+                data['receivables'][-1].update(retentionAmount=retention,remainingRetention=retention-released,
+                                                grossTotal=amount+retention)
             return data['receivables'][-1]
-        add('SYN-CONFIRMED-1','SYN-P-A',30000,(today-timedelta(days=5)).isoformat())
+        add('SYN-CONFIRMED-1','SYN-P-A',30000,(today-timedelta(days=5)).isoformat(),retention=500)
         add('SYN-CONFIRMED-2','SYN-P-B',8100,(today-timedelta(days=3)).isoformat())
         add('SYN-ESTIMATED','SYN-P-A',550200)
         add('SYN-MISSING','SYN-P-B',20000)
         add('SYN-MISSING-2','SYN-P-D',3000)
         add('SYN-MISSING-3','SYN-P-C',7000)
         add('SYN-SOON','SYN-P-A',4000,(today+timedelta(days=3)).isoformat())
+        # One open and one fully settled principal have unreleased retention.
+        # Their outstanding retention is 500 + (1000 - 200), separate from overdue.
+        paid=add('SYN-RETAINED','SYN-P-C',7900,retention=1000,released=200)
+        paid['received']=7900
+        for key,kind,rid,amount in [('receipts','receivable_receipt','SYN-CURRENT',7900),
+                                   ('retentionReceipts','retention_receipt','SYN-RELEASE',200)]:
+            data[key].append({'id':rid,'receivableId':paid['id'],'billingId':paid['billingId'],
+                              'bankTransactionId':'T-'+rid,'amount':amount,'fee':0,
+                              'feePayer':'company','netAmount':amount,'date':issued})
+            data['bankTransactions'].append({'id':'T-'+rid,'sourceType':kind,'sourceId':rid,
+                'direction':'in','type':'收入','receivableId':paid['id'],'date':issued,'amount':amount})
         # Book status alone must never add an amount to the review row.
         partial=add('SYN-PARTIAL','SYN-P-A',12000)
         partial.update(received=3500,legacyReceived=3500)
@@ -90,8 +107,8 @@ def check(cond,msg,details=None):
 
 def expected_groups(case,key):
     if key=='review':
-        if case=='orphan':return {'unknown':['FAKE-AR-01']}
-        if case=='mixed':return {'settled':['SYN-SETTLED'],'partial':['SYN-PARTIAL'],'unknown':['SYN-AR-ORPHAN']}
+        if case=='orphan':return {'unknown':['原單編號待核對']}
+        if case=='mixed':return {'settled':['SYN-SETTLED'],'partial':['SYN-PARTIAL'],'unknown':['原單編號待核對']}
     if key=='missing' and case=='mixed':
         return {'SYN-C-B':['SYN-MISSING','SYN-MISSING-2'],'SYN-C-C':['SYN-MISSING-3']}
     return {}
@@ -108,6 +125,7 @@ def check_groups(page,case,key):
         const members=[...section.querySelectorAll('details.k62-item')];
         const label=review?{settled:'帳列已收',partial:'帳列部分收款',unknown:'收款狀態待核對'}[id]:
           members[0]?.dataset.k70CustomerName;
+        const hint={settled:'避免重複催收',partial:'核對剩餘款項',unknown:'先核對原單'}[id];
         return {
           id, title:title?.textContent, count:count?.textContent,
           sources:members.map(item=>item.querySelector('summary small').textContent.replace(/^原單 /,'')).sort(),
@@ -115,12 +133,12 @@ def check_groups(page,case,key):
             count?.offsetHeight>0&&Number(count.textContent.match(/\d+/)?.[0])===members.length&&
             !section.closest('details')&&!section.querySelector('button,[aria-expanded]')&&
             members.every(item=>item.dataset[attr]===id&&item.querySelector('summary').offsetHeight>0)&&
-            section.scrollWidth<=section.clientWidth+2
+            (!review||section.innerText.includes(hint))&&section.scrollWidth<=section.clientWidth+2
         };
       });
       return {groups:info,items:items.length,
         noDuplicates:new Set(items.map(x=>x.querySelector('summary small').textContent)).size===items.length,
-        noMoney:!review||(!/NT\$|已入帳|銀行已核對/.test(slot.textContent)&&
+        noMoney:!review||(!/NT\$|已入帳|銀行已核對|FAKE-AR-01|SYN-AR-ORPHAN/.test(slot.textContent)&&
           (!items.length||slot.textContent.includes('未確認銀行入帳'))),
         emptyOK:items.length>0||!!slot.querySelector('.k62-empty')?.offsetHeight};
     }""",key)
@@ -153,6 +171,93 @@ def viewport_shot(page,button,name):
     }""")
     check(visible['readable'],'K70 viewport clipped selected button or panel '+name,visible)
     page.screenshot(path=str(OUT/(name+'.png')))
+
+def click_centered(locator):
+    locator.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+    locator.click()
+
+def check_retention(page,case,prefix):
+    row=page.locator('#dashboard .k69-list > button[data-k72-retention]')
+    slot=page.locator('#dashboard #k72-inline-retention')
+    if case!='mixed':
+        check(row.count()==slot.count()==0,'K72 phantom retention row or slot')
+        return []
+    def assert_state(opened):
+        check(row.count()==slot.count()==1 and row.is_visible() and slot.is_visible()==opened and
+              row.get_attribute('aria-expanded')==str(opened).lower() and
+              row.get_attribute('aria-controls')=='k72-inline-retention' and
+              row.locator('.k69-task-count').inner_text().replace(' ','') in ('2張','2筆') and
+              row.locator('.k69-task-amount').inner_text()=='NT$1,300' and
+              row.evaluate("""el=>el.previousElementSibling.id==='k69-inline-soon'&&
+                el.nextElementSibling.id==='k72-inline-retention'&&el.scrollWidth<=el.clientWidth+2"""),
+              'K72 retention row count, amount, disclosure or placement incorrect')
+        if opened:
+            check(slot.evaluate("""el=>{
+              const a=el.previousElementSibling.getBoundingClientRect(),b=el.getBoundingClientRect();
+              return b.height>0&&Math.abs(a.bottom-b.top)<=2&&b.left>=-2&&b.right<=innerWidth+2&&
+                el.scrollWidth<=el.clientWidth+2&&
+                !document.querySelector('#dashboard [data-k69-task][aria-expanded="true"]')&&
+                !document.querySelector('#dashboard [id^="k69-inline-"]:not([hidden])');
+            }""") and inspect(page)['detailsHidden'],'K72 retention must open alone and inline')
+    assert_state(False)
+    principal=page.locator('#dashboard [data-k69-task="confirmedPast"]')
+    click_centered(principal)
+    click_centered(row)
+    assert_state(True)
+    items=slot.locator('details.k72-item')
+    def summaries():
+        texts=items.locator('summary').all_inner_texts()
+        check(len(texts)==2 and
+              any(all(token in s for token in ('SYN-CONFIRMED-1','本期尚未收足','NT$500')) for s in texts) and
+              any(all(token in s for token in ('SYN-RETAINED','本期已收足','NT$800')) for s in texts),
+              'K72 retained principal state or remaining balance incorrect',texts)
+        return texts
+    labels=summaries()
+    paid=items.filter(has_text='SYN-RETAINED')
+    click_centered(paid.locator('summary'))
+    facts=paid.locator('.k62-facts')
+    check(paid.get_attribute('open') is not None and facts.is_visible() and
+          all(amount in facts.inner_text() for amount in ('NT$1,000','NT$200')),
+          'K72 retention original and released values missing')
+    page.evaluate("() => window.KusheDashboard.refresh()")
+    assert_state(True)
+    check(summaries()==labels and paid.get_attribute('open') is not None and
+          slot.locator('details.k72-item[open]').count()==1,'K72 retained item changed on refresh')
+    viewport_shot(page,row,prefix+'retention')
+    click_centered(paid.locator('summary'))
+    check(paid.get_attribute('open') is None,'K72 retained item did not collapse')
+    click_centered(principal)
+    assert_state(False)
+    check(principal.get_attribute('aria-expanded')=='true','K72 could not return to principal')
+    click_centered(row)
+    assert_state(True)
+    click_centered(row)
+    assert_state(False)
+    return labels
+
+def check_day_split(page,case,opened):
+    panel=page.locator('#dashboard > .k58-panel')
+    totals=panel.locator('.k58-summary-stats strong').all_inner_texts()
+    expected=['NT$592,300','NT$42,100','NT$550,200'] if case=='mixed' else ['NT$0']*3
+    check(totals==expected,'K72 forecast includes retention or excluded records',totals)
+    result={}
+    for key,title,unit in [('missing','待補日期依據','張'),('review','來源待核對','筆')]:
+        expected=sorted(src for rows in expected_groups(case,key).values() for src in rows)
+        section=panel.locator(f'details.k58-review[data-k72-excluded="{key}"]')
+        check(section.count()==int(bool(expected)),'K72 missing or duplicate K58 section '+key)
+        if not expected:continue
+        summary=section.locator('summary')
+        check(summary.inner_text().strip()==f'{title} · {len(expected)} {unit}' and
+              (section.get_attribute('open') is not None)==opened,'K72 K58 disclosure mismatch '+key)
+        if not opened:click_centered(summary)
+        actual=sorted(section.locator('ul.k58-bill-list > li > strong').all_inner_texts())
+        check(actual==expected and section.evaluate("""el=>el.open&&el.scrollWidth<=el.clientWidth+2&&
+            [...el.querySelectorAll('li')].every(li=>li.offsetHeight>0&&!li.textContent.includes('NT$'))"""),
+            'K72 K58 sources disagree with tasks '+key,actual)
+        result[key]=actual
+    check(panel.locator('.k58-review').count()==len(result) and
+          panel.evaluate("el=>el.scrollWidth<=el.clientWidth+2"),'K72 duplicate or overflowing K58 rows')
+    return result
 
 def inspect(page):
     return page.evaluate("""() => {
@@ -207,9 +312,11 @@ def main():
     check("window.KusheCollectionsK69?.mount('#dashboard');" in dash,'real dashboard K69 hook missing')
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
-    for key in ('assets/js/collection-workbench-k69.js?v=k70-review-20261218-1',
-                'assets/css/collection-workbench-k69.css?v=k70-review-20261218-1',
-                'assets/js/payment-review-k62.js?v=k70-review-20261218-1',
+    for key in ('assets/js/collection-workbench-k69.js?v=k72-safety-20261218-1',
+                'assets/css/collection-workbench-k69.css?v=k72-safety-20261218-1',
+                'assets/js/payment-review-k62.js?v=k72-safety-20261218-1',
+                'assets/js/payment-reality-k57.js?v=k72-safety-20261218-1',
+                'assets/js/payment-day-k58.js?v=k72-safety-20261218-1',
                 'assets/js/dashboard.js?v=k69-homepage-20261217-1',
                 'assets/js/payment-calendar-k50.js?v=k69-homepage-20261217-1'):
         check(html.count(key)==1,'missing/duplicate exact index asset '+key)
@@ -290,7 +397,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k70-review-20261218-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k72-safety-20261218-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -309,7 +416,7 @@ def main():
                         }""")
                         record['visual']=visual
                         check(visual['stylesheetLoaded'] and visual['metricCount']==3 and
-                              visual['rowCount']==5 and visual['leftAccent']>=3 and
+                              visual['rowCount']==(6 if case=='mixed' else 5) and visual['leftAccent']>=3 and
                               visual['panelRadius']>=10 and visual['actionColored'] and
                               visual['sourceStillPresent'],
                               'K69E consolidated visual contract absent',visual)
@@ -334,6 +441,11 @@ def main():
                         for val in status['metrics']:
                             check(val['value']==src[val['key']],'K69 changed K59.2 KPI value',val)
                         taskSrc=dict((r['key'],r['value']) for r in status['originalTasks'])
+                        if case=='mixed':
+                            check(src['overdue']==taskSrc['confirmedPast']=='NT$38,100' and
+                                  taskSrc['missing']=='NT$30,000' and taskSrc['soon']=='NT$4,000' and
+                                  taskSrc['estimatedPast']=='NT$550,200',
+                                  'K72 principal or date totals changed by retained funds',taskSrc)
                         for val in status['tasks']:
                             if val['key']=='review':
                                 n=sum(map(len,expected_groups(case,'review').values()))
@@ -440,6 +552,7 @@ def main():
                             row.click()
                             check(page.locator('#dashboard .k69-inline-details:not([hidden])').count()==0,
                                   'K69F reclick after refresh did not collapse')
+                        record['retention']=check_retention(page,case,prefix)
                         # Only in-memory synthetic records; no source writes.
                         check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                               'K69F source snapshot changed after inline actions')
@@ -545,11 +658,18 @@ def main():
                         # Same selection collapses without hiding the optional menu.
                         page.locator('#dashboard [data-k69-tool="k57"]').click()
                         advanced_state(True)
-                        page.locator('#dashboard [data-k69-tool="k58"]').click()
+                        click_centered(page.locator('#dashboard [data-k69-tool="k58"]'))
                         advanced_state(True,'k58')
+                        record['daySplit']=check_day_split(page,case,False)
                         page.evaluate("() => window.KusheDashboard.refresh()")
                         record['refreshedTool']=advanced_state(True,'k58')
-                        toggle.click()
+                        check(check_day_split(page,case,True)==record['daySplit'],
+                              'K72 K58 lost split rows or open sections on refresh')
+                        if case=='mixed':
+                            page.locator('#dashboard .k58-panel [data-k72-excluded="missing"]').evaluate(
+                                "el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+                            page.screenshot(path=str(OUT/(prefix+'day-split.png')))
+                        click_centered(toggle)
                         advanced_state(False)
                         check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                               'K69G optional tools changed original synthetic snapshot')
@@ -616,8 +736,26 @@ def main():
                             page.screenshot(path=str(OUT/(case+'-'+str(width)+'-viewport-visible.png')))
                         page.locator('#dashboard #k69-collection-workbench').screenshot(
                             path=str(OUT/(case+'-'+str(width)+'-workbench.png')))
+                        if case=='mixed':
+                            # Mount a second source view without swapping or mutating Store.
+                            # An open retention panel must disappear with its source.
+                            retention=page.locator('#dashboard button[data-k72-retention]')
+                            click_centered(retention)
+                            check(page.locator('#k72-inline-retention').is_visible(),
+                                  'K72 retention missing before empty remount')
+                            page.evaluate("""data=>{
+                              window.KushePaymentCalendar.mount('#dashboard',data);
+                              window.KusheCollectionsK69.mount('#dashboard');
+                            }""",fixture('empty'))
+                            check_retention(page,'empty',prefix)
+                            check(inspect(page)['taskRows']==5,'K72 empty remount lost original tasks')
+                            page.evaluate("() => window.KusheDashboard.refresh()")
+                            check(retention.count()==1 and retention.get_attribute('aria-expanded')=='false' and
+                                  not page.locator('#k72-inline-retention').is_visible() and
+                                  page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
+                                  'K72 stale retention selection or changed source after remount')
                         record['status']='PASS'
-                        print('PASS real index.html dashboard K70',case,width,flush=True)
+                        print('PASS real index.html dashboard K72',case,width,flush=True)
                     except Exception:
                         record['status']='FAIL'
                         record['traceback']=traceback.format_exc()
@@ -634,7 +772,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K70: real ERP HTML, desktop+mobile, 12 cases, grouped tasks, six inline tools, refresh and source equality',flush=True)
+    print('PASS K72: real ERP HTML, 12 cases, split dates, retention, six tools, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()

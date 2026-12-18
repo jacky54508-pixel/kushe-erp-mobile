@@ -51,9 +51,68 @@
         element(doc,'h4','k70-group-title',group.title),
         element(doc,'span','k70-group-count',group.rows.length+(review?' 筆':' 張'))
       );
-      section.append(header,...group.rows);
+      section.append(header);
+      if(review){
+        const hint={
+          unknown:'先核對原單、應收與銀行流水，再判斷收款狀態。',
+          partial:'核對剩餘款項與扣款憑證，再確認應追收金額。',
+          settled:'本期帳面已收足，請補核來源，避免重複催收。'
+        };
+        section.append(element(doc,'p','k72-advice',hint[id]));
+      }
+      section.append(...group.rows);
       copy.append(section);
     }
+  }
+  // Disclosure state belongs to these elements only. Never persist customer
+  // identifiers, reuse the prior panel's money, or infer a release date.
+  const retentionKeys=new WeakMap();
+  function retentionRow(doc,list,previous,summary,select){
+    if(!summary?.items?.length)return null;
+    const oldSlot=previous?.querySelector('#k72-inline-retention');
+    const expanded=new Set([...(oldSlot?.querySelectorAll('details[open]')||[])]
+      .map(item=>retentionKeys.get(item)));
+    const button=element(doc,'button','k69-task-row');
+    button.id='k72-retention';
+    button.type='button';
+    button.dataset.k72Retention='';
+    const slot=element(doc,'div','k69-inline-details');
+    slot.id='k72-inline-retention';
+    slot.setAttribute('role','region');
+    slot.setAttribute('aria-labelledby',button.id);
+    button.setAttribute('aria-controls',slot.id);
+    button.append(element(doc,'span','k69-task-title','保留款待收'),
+      element(doc,'span','k69-task-count',summary.items.length+' 張'),
+      element(doc,'strong','k69-task-amount',summary.amount),
+      element(doc,'span','k69-task-arrow','›'));
+    slot.append(element(doc,'p','k62-clarification',
+      '僅列來源可核對的未收保留款。請依合約與驗收條件確認返還日，不列入本期逾期或預計收款。'));
+    for(const row of summary.items){
+      const item=element(doc,'details','k62-item k72-item');
+      retentionKeys.set(item,row.key);
+      item.open=expanded.has(row.key);
+      const line=element(doc,'summary');
+      const origin=element(doc,'span');
+      origin.append(element(doc,'strong','',row.customer+'｜'+row.project),
+        element(doc,'small','',row.sourceNo?'原單 '+row.sourceNo:'原單編號待核對'));
+      const state=element(doc,'span','k72-balance',row.amount);
+      state.append(element(doc,'small','',row.closed?'本期已收足':'本期尚未收足'));
+      line.append(origin,state);
+      const facts=element(doc,'div','k62-facts');
+      if(row.date)facts.append(element(doc,'p','','請款日 '+row.date));
+      facts.append(element(doc,'p','','保留款原額 '+row.original+'｜已收回 '+row.released));
+      item.append(line,facts);
+      slot.append(item);
+    }
+    function show(open){
+      slot.hidden=!open;
+      button.setAttribute('aria-expanded',String(open));
+      button.setAttribute('aria-pressed',String(open));
+    }
+    show(Boolean(oldSlot&&!oldSlot.hidden));
+    button.addEventListener('click',()=>select(button,slot.hidden));
+    list.append(button,slot);
+    return {slot,show};
   }
   function mount(target){
     const host=typeof target==='string'?root?.document?.querySelector(target):target;
@@ -164,11 +223,13 @@
     ['待辦分類','筆數','未收金額',''].forEach(v=>columns.append(element(doc,'span','',v)));
     list.append(columns);
     const rendered=new Map(),slots=new Map();
+    let retention;
     function sync(){
       const selected=value(review.dataset.k62Selected);
       const view=views.get(selected);
       const active=Boolean(view&&!details.hidden&&!view.hidden);
-      host.dataset.k69DetailsOpen=String(active);
+      if(active)retention?.show(false);
+      host.dataset.k69DetailsOpen=String(active||Boolean(retention&&!retention.slot.hidden));
       rendered.forEach((node,key)=>{
         const selectedRow=key===selected&&active;
         const slot=slots.get(key);
@@ -229,6 +290,14 @@
       rendered.set(key,button);
       slots.set(key,slot);
     });
+    retention=retentionRow(doc,list,previous,root?.KushePaymentReviewK62?.retentionFor?.(review),
+      (button,open)=>{
+        const selected=value(review.dataset.k62Selected);
+        if(open&&selected)tasks.get(selected)?.click();
+        retention.show(open);
+        sync();
+        revealSelection(button);
+      });
     const note=element(doc,'p','k69-footnote',
       '分類可能重疊，金額不可相加。週期預估不代表已確認逾期；實際收款以原單、應收與銀行核對為準。');
     // The compact workbench owns the entry points, not the financial logic.
