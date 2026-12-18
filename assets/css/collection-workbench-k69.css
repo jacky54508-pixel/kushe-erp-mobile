@@ -224,6 +224,22 @@
 #dashboard.k69-enterprise .k70-group-count{
   flex:none;font-size:.76rem;color:#506c80;font-weight:650;font-variant-numeric:tabular-nums;
 }
+#dashboard.k69-enterprise .k72-advice{
+  margin:3px 0 0;color:#516d80;font-size:.76rem;line-height:1.6;
+}
+#dashboard.k69-enterprise .k69-task-row[data-k72-retention]{
+  border-top:1px solid var(--k69-line);border-bottom:none;
+}
+#dashboard.k69-enterprise [data-k72-retention] .k69-task-title{color:#21665e}
+#dashboard.k69-enterprise #k72-inline-retention .k72-item summary{flex-wrap:nowrap}
+#dashboard.k69-enterprise #k72-inline-retention .k72-balance{
+  margin-left:auto;text-align:right;flex:none;font-weight:720;font-variant-numeric:tabular-nums;
+}
+#dashboard.k69-enterprise #k72-inline-retention .k72-item summary::after{margin-left:0}
+#dashboard.k69-enterprise > .k58-panel details[data-k72-excluded]{margin-top:10px}
+#dashboard.k69-enterprise > .k58-panel details[data-k72-excluded] summary{
+  cursor:pointer;font-weight:650;line-height:1.55;padding:5px 0;
+}
 /* Each tool is paired with its existing dashboard panel. */
 #dashboard.k69-enterprise .k69-tools-footer{
   margin:14px 0 0;padding:12px 0 0;border-top:1px solid #e5edf2;
@@ -363,6 +379,13 @@
   }
   #dashboard.k69-enterprise .k69-footnote{font-size:.69rem}
   #dashboard.k69-enterprise .k69-inline-details{padding:12px 10px}
+  #dashboard.k69-enterprise #k72-inline-retention .k72-item summary{flex-wrap:wrap}
+  #dashboard.k69-enterprise #k72-inline-retention .k72-balance{
+    flex:1 1 80%;text-align:left;margin-left:0;
+  }
+  #dashboard.k69-enterprise #k72-inline-retention .k72-balance small{
+    display:inline-block;margin-left:8px;font-weight:500;
+  }
   #dashboard.k69-enterprise .k69-inline-details details.k62-item summary{
     padding:10px;gap:5px 8px;
   }

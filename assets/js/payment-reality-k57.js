@@ -49,12 +49,13 @@
   };
   const issueOnce = (issues, message) => { if (!issues.includes(message)) issues.push(message); };
 
-  function linkBilling(ar, bills, byBill, byAr) {
+  const ambiguousBill='原請款單不存在或不唯一',missingBill='沒有原請款單唯一來源';
+  function linkBilling(ar, byBill, byAr) {
     const requested = id(ar.billingId);
     const direct = requested ? (byBill.get(requested) || []) : [];
     const reverse = (byAr.get(id(ar.id)) || []);
     if (requested) {
-      if (direct.length !== 1) return { billing:null,issue:'原請款單不存在或不唯一' };
+      if (direct.length !== 1) return { billing:null,issue:ambiguousBill };
       const billing = direct[0];
       if (id(billing.receivableId) && id(billing.receivableId) !== id(ar.id))
         return { billing:null, issue:'請款單與應收帳款相互指向不一致' };
@@ -62,8 +63,12 @@
         return { billing:null, issue:'同一應收指向多筆請款單' };
       return { billing };
     }
-    if (reverse.length === 1) return { billing:reverse[0] };
-    return { billing:null, issue:reverse.length ? '同一應收對應多筆請款單' : '沒有原請款單唯一來源' };
+    if (reverse.length === 1) {
+      // A unique reverse link is insufficient when the same bill ID is reused.
+      if (one(byBill,reverse[0].id)!==reverse[0]) return {billing:null,issue:ambiguousBill};
+      return {billing:reverse[0]};
+    }
+    return { billing:null, issue:reverse.length ? '同一應收對應多筆請款單' : missingBill };
   }
 
   // K61: business invoice/AR dates always win. A schedule is only a read-only,
@@ -165,16 +170,82 @@
       {valid:false,total,reason:'應收已沖銷總額與原收款明細不一致'};
   }
 
+  // K72 checks the entire snapshot before allocating any verified credit.
+  // The same transaction cannot belong to two ARs or two kinds of receipts.
+  function ambiguousTransactions(transactions,receipts,retentions) {
+    const ids=new Set(),owners=new Map(),ambiguous=new Set();
+    function claim(txId,kind,receiptId) {
+      const key=id(txId),owner=kind+':'+id(receiptId);
+      if(!key)return;
+      if(owners.has(key)&&owners.get(key)!==owner)ambiguous.add(key);
+      owners.set(key,owner);
+    }
+    for(const tx of transactions){
+      const key=id(tx?.id);
+      if(!key)continue;
+      if(ids.has(key))ambiguous.add(key);
+      ids.add(key);
+      if(id(tx.receiptId))claim(key,'current',tx.receiptId);
+      if(id(tx.retentionReceiptId))claim(key,'retention',tx.retentionReceiptId);
+      if(id(tx.sourceId)){
+        if(['receipt','receivable_receipt'].includes(id(tx.sourceType)))claim(key,'current',tx.sourceId);
+        if(id(tx.sourceType)==='retention_receipt')claim(key,'retention',tx.sourceId);
+      }
+    }
+    for(const r of receipts){
+      if(!r)continue;
+      claim(r.bankTransactionId,'current',r.id);
+      claim(r.handoverTransactionId,'current',r.id);
+    }
+    for(const r of retentions)if(r)claim(r.bankTransactionId,'retention',r.id);
+    return ambiguous;
+  }
+
+  function cents(value) {
+    if(typeof value!=='number' && !(typeof value==='string' && /^\d+(?:\.\d+)?$/.test(value.trim())))return null;
+    const amount=nonnegative(value);
+    if(amount===null)return null;
+    const n=Math.round(amount*100);
+    return Number.isSafeInteger(n) && Math.abs(amount-n/100)<1e-6 ? n : null;
+  }
+  function retentionMatches(ar,retentions,received) {
+    let total=cents(ar.legacyRetentionReceived===undefined?0:ar.legacyRetentionReceived);
+    if(total===null)return false;
+    for(const r of retentions){
+      const amount=cents(r.amount);
+      if(amount===null || !Number.isSafeInteger(total+amount))return false;
+      total+=amount;
+    }
+    return total===cents(received);
+  }
+  function receiptNet(r) {
+    // Deductions reduce AR but do not contribute to cash or pay a bank fee.
+    const cash=cents(r.cashAmount===undefined?r.amount:r.cashAmount);
+    const fee=cents(r.fee===undefined?0:r.fee),payer=id(r.feePayer);
+    if(cash===null || fee===null || (r.amount!==undefined && cents(r.amount)!==cash) ||
+       (fee>0 && !['company','counterparty'].includes(payer)))return null;
+    const net=cash-(payer==='company'?fee:0);
+    if(net<0 || (r.netAmount!==undefined && cents(r.netAmount)!==net))return null;
+    return {cash,fee,payer,net};
+  }
+  const bankIdWarning='銀行流水編號重複或對應多筆收款';
+  const netWarning='收款金額、手續費與入帳淨額不一致';
   // Exact receipt IDs + one inward bank source are needed to describe money
   // as a verified bank credit. Uncashed cheque / employee cash are not cash in bank.
-  function receiptBankCheck(receipts,transactions,kind,cheques=[]) {
+  function receiptBankCheck(receipts,transactions,kind,cheques=[],ambiguous,warnings=[]) {
     let credited=0,verified=0,unverified=0,pendingCheque=0;
     const seen=new Set();
     const current=kind==='current';
+    if(!ambiguous)ambiguous=ambiguousTransactions(transactions,current?receipts:[],current?[]:receipts);
     const allowed=current ? ['receipt','receivable_receipt'] : ['retention_receipt'];
     for (const receipt of receipts) {
       const receiptId=id(receipt && receipt.id);
       if (!receiptId) { unverified++; continue; }
+      if(ambiguous.has(id(receipt.bankTransactionId)) || ambiguous.has(id(receipt.handoverTransactionId)) ||
+          (id(receipt.bankTransactionId) && id(receipt.handoverTransactionId) &&
+           id(receipt.bankTransactionId)!==id(receipt.handoverTransactionId))){
+        issueOnce(warnings,bankIdWarning);unverified++;continue;
+      }
       // A cheque is not bank cash before an explicitly cleared ticket with a
       // matching receipt ID and transaction ID (legacy settled cheques have
       // no chequeId and remain governed by ordinary historical bank evidence).
@@ -192,12 +263,25 @@
       const pendingCash=current && receipt.collectionType==='employee_cash' &&
         receipt.handoverStatus==='pending';
       const matches=transactions.filter(tx => {
+        if(!tx)return false;
         const source=id(tx.sourceType);
         const direct=id(current ? tx.receiptId : tx.retentionReceiptId)===receiptId;
         const related=allowed.includes(source)&&id(tx.sourceId)===receiptId;
         return (direct || related) &&
           (!id(receipt.bankTransactionId) || id(tx.id)===id(receipt.bankTransactionId));
       });
+      if(matches.some(tx=>ambiguous.has(id(tx.id)))){
+        issueOnce(warnings,bankIdWarning);unverified++;continue;
+      }
+      // A pending cash handover legitimately carries a zero net and no bank
+      // entry. Never mislabel it as an incorrect fee or a verified deposit.
+      if(pendingCash&&!matches.length&&!id(receipt.bankTransactionId)&&
+          !id(receipt.handoverTransactionId)&&cents(receipt.netAmount)===0){
+        pendingCheque++;
+        continue;
+      }
+      const expected=receiptNet(receipt);
+      if(!expected){issueOnce(warnings,netWarning);unverified++;continue;}
       if (matches.length!==1 || !id(matches[0].id) || seen.has(id(matches[0].id))) {
         if (pendingCash) pendingCheque++;
         else unverified++;
@@ -210,27 +294,33 @@
       const otherKindId=id(current ? tx.retentionReceiptId : tx.receiptId);
       const receiptBank=id(receipt.handoverBankId || receipt.bankAccountId || receipt.bankId);
       const transactionBank=id(tx.bankAccountId || tx.bankId);
-      const amount=firstAmount([tx.actualCredit,tx.amount,tx.netAmount]);
-      const net=firstAmount([receipt.netAmount,
-        nonnegative(receipt.amount)!==null && nonnegative(receipt.fee)===0 ? receipt.amount : undefined]);
-      const amountFields=[tx.actualCredit,tx.amount,tx.netAmount].map(nonnegative).filter(x=>x!==null);
+      const amounts=[tx.actualCredit,tx.amount,tx.netAmount].filter(x=>x!==undefined);
+      if(amounts.some(value=>cents(value)!==expected.net) ||
+         (tx.receiptAmount!==undefined && cents(tx.receiptAmount)!==expected.cash) ||
+         (tx.fee!==undefined && cents(tx.fee)!==expected.fee) ||
+         (expected.fee>0 && id(tx.feePayer) && id(tx.feePayer)!==expected.payer)){
+        issueOnce(warnings,netWarning);unverified++;continue;
+      }
+      // Preserve the original evidence rule for legacy receipts without a net.
+      const hasNet=receipt.netAmount!==undefined || (receipt.amount!==undefined && cents(receipt.fee)===0);
       const conflicting= !allowed.includes(source) ||
         id(tx.sourceId) && id(tx.sourceId)!==receiptId ||
         directId && directId!==receiptId ||
         otherKindId ||
         id(tx.receivableId) && id(tx.receivableId)!==id(receipt.receivableId) ||
         receiptBank && transactionBank && receiptBank!==transactionBank ||
-        chequeId && id(tx.chequeId) && id(tx.chequeId)!==chequeId ||
-        amountFields.some(x=>Math.abs(x-amount)>0.02);
-      if (tx.direction!=='in' || amount===null || net===null || conflicting ||
-          Math.abs(amount-net)>0.02 || pendingCash) {
+        chequeId && id(tx.chequeId) && id(tx.chequeId)!==chequeId;
+      if (tx.direction!=='in' || !amounts.length || !hasNet || conflicting || pendingCash) {
         unverified++;
         continue;
       }
+      if(!Number.isSafeInteger(credited+expected.net)){
+        issueOnce(warnings,netWarning);unverified++;continue;
+      }
       seen.add(id(tx.id));
-      credited+=amount;verified++;
+      credited+=expected.net;verified++;
     }
-    return {credited,verified,unverified,pendingCheque,count:receipts.length,
+    return {credited:credited/100,verified,unverified,pendingCheque,count:receipts.length,
       status:unverified ? '待核對' : pendingCheque ? '支票／代收未入帳' :
       receipts.length ? '銀行已核對' : '無銀行入帳來源'};
   }
@@ -249,6 +339,7 @@
       retentionIds=indexById(array(data,'retentionReceipts')),
       arIds=indexById(ars);
     const transactions=array(data,'bankTransactions');
+    const ambiguous=ambiguousTransactions(transactions,array(data,'receipts'),array(data,'retentionReceipts'));
     const financeService=options.financeForReceivable ||
       (root && root.KusheBillingAllowance && root.KusheBillingAllowance.forReceivable);
     const allowanceLedger=data && data.meta && data.meta.billingAllowances;
@@ -270,7 +361,7 @@
         continue;
       }
       if((arIds.get(id(ar.id))||[]).length!==1)issueOnce(issues,'應收帳款 ID 重複');
-      const linked=linkBilling(ar,bills,byBill,byAr),billing=linked.billing;
+      const linked=linkBilling(ar,byBill,byAr),billing=linked.billing;
       if(linked.issue)issueOnce(issues,linked.issue);
       if(id(billing && billing.id) && arByBill.get(id(billing.id))>1)
         issueOnce(issues,'同一請款單被多筆應收引用');
@@ -306,14 +397,24 @@
       // Duplicated AR and receipt IDs cannot safely attribute even one bank credit.
       const arIdUnique=(arIds.get(id(ar.id))||[]).length===1;
       const blocked={credited:0,verified:0,unverified:1,pendingCheque:0,count:0,status:'待核對'};
-      const bank=arIdUnique && uniqueReceipts ?
-        receiptBankCheck(receipts,transactions,'current',Array.isArray(ar.receivableCheques)?ar.receivableCheques:[]) :
+      const warnings=[];
+      if(values.retentionReceived!==null && !retentionMatches(ar,retentions,values.retentionReceived))
+        warnings.push('保留款已收金額與歷史結轉及收款明細不一致');
+      let bank=arIdUnique && uniqueReceipts ?
+        receiptBankCheck(receipts,transactions,'current',Array.isArray(ar.receivableCheques)?ar.receivableCheques:[],ambiguous,warnings) :
         {...blocked,count:receipts.length};
-      const retentionBank=arIdUnique && uniqueRetentions ?
-        receiptBankCheck(retentions,transactions,'retention') :
+      let retentionBank=arIdUnique && uniqueRetentions ?
+        receiptBankCheck(retentions,transactions,'retention',[],ambiguous,warnings) :
         {...blocked,count:retentions.length};
       if(bank.unverified>0 || retentionBank.unverified>0)
         issueOnce(issues,'部分收款尚未與唯一銀行流水核對');
+      if(warnings.length || (linked.issue && linked.issue!==missingBill)){
+        // Keep contradictory rows out of the book-status shortcuts and totals,
+        // including any partial credit accumulated before detecting the issue.
+        issues.push(...warnings);
+        bank={...blocked,count:receipts.length};
+        retentionBank={...blocked,count:retentions.length};
+      }
       const settlement=settlementEvidence(ar,receipts,values.received);
       if(!settlement.valid) issueOnce(issues,settlement.reason);
       if(values.received!==null && values.received>0 && bank.count===0)
