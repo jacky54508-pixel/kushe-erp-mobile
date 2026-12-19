@@ -95,7 +95,7 @@
   // Disclosure state belongs to these elements only. Never persist customer
   // identifiers, reuse the prior panel's money, or infer a release date.
   const retentionKeys=new WeakMap();
-  function retentionRow(doc,list,previous,summary,select){
+  function retentionRow(doc,list,previous,summary,attach,select){
     if(!summary?.items?.length)return null;
     const oldSlot=previous?.querySelector('#k72-inline-retention');
     const expanded=new Set([...(oldSlot?.querySelectorAll('details[open]')||[])]
@@ -129,6 +129,7 @@
       const facts=element(doc,'div','k62-facts');
       if(row.date)facts.append(element(doc,'p','','請款日 '+row.date));
       facts.append(element(doc,'p','','保留款原額 '+row.original+'｜已收回 '+row.released));
+      attach?.(facts,row,'retention');
       item.append(line,facts);
       slot.append(item);
     }
@@ -156,7 +157,7 @@
   }
   // Keep grouping and open state keyed by identity, even for namesakes.
   const customerKeys=new WeakMap();
-  function customerPanel(doc,list,heading,previous,view){
+  function customerPanel(doc,list,heading,previous,view,attach){
     if(!view?.groups?.length)return;
     const expanded=new Set([...(previous?.querySelectorAll('.k74-customer[open]')||[])]
       .map(node=>customerKeys.get(node)));
@@ -190,6 +191,7 @@
           badge.append(element(doc,'small','',(item.kind==='estimated'?'週期預估 ':'約定到期 ')+item.due));
         line.append(origin,badge);
         if(item.invoice)line.append(element(doc,'small','k74-source-note',item.invoice+' · '+item.reason));
+        attach?.(line,item,'customer');
         details.append(line);
       }
       panel.append(details);
@@ -330,6 +332,7 @@
     const rendered=new Map(),slots=new Map();
     const api=root?.KushePaymentReviewK62;
     const byCustomer=api?.customersFor?.(review);
+    const attach=api?.actionsFor?.(review);
     const subtotals=new Map((byCustomer?.groups||[]).map(g=>[g.key,g.missing]));
     let historyOpen=previous?.querySelector('#k69-inline-review details[data-k70-group="settled"]')?.open;
     let retention;
@@ -364,6 +367,7 @@
           const original=originals[i];
           item.removeAttribute('data-k62-item');
           item.open=original.open;
+          if(key!=='review')attach?.(item.querySelector('.k62-facts'),original,'task');
           const gap=key==='review'&&api?.gapFor?.(original);
           function mirror(){
             original.open=item.open;
@@ -417,7 +421,7 @@
       rendered.set(key,button);
       slots.set(key,slot);
     });
-    retention=retentionRow(doc,list,previous,root?.KushePaymentReviewK62?.retentionFor?.(review),
+    retention=retentionRow(doc,list,previous,api?.retentionFor?.(review),attach,
       (button,open)=>{
         const selected=value(review.dataset.k62Selected);
         if(open&&selected)tasks.get(selected)?.click();
@@ -450,7 +454,7 @@
     });
     toolsFooter.append(sourceToggle);
     box.append(head,kpisRegion,listHeader,list,note,toolsFooter);
-    customerPanel(doc,list,listHeading,previous,byCustomer);
+    customerPanel(doc,list,listHeading,previous,byCustomer,attach);
     const openBefore=host.dataset.k69SourceOpen==='true';
     const toolBefore=value(host.dataset.k69ActiveTool);
     function showSource(){
