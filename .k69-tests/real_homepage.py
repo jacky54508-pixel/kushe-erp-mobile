@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K72: load the real ERP index.html + scripts, not fabricated main containers.
+"""K74: exercise the real ERP index and dashboard in an isolated browser.
 
 The server is localhost-only, requests to all other hosts are blocked and
 no real ERP credentials, IndexedDB contents or Supabase data are supplied.
@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k72-collection-safety')
+OUT=Path('/tmp/k74-collection-followup')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -72,6 +72,17 @@ def fixture(case):
         add('SYN-MISSING','SYN-P-B',20000)
         add('SYN-MISSING-2','SYN-P-D',3000)
         add('SYN-MISSING-3','SYN-P-C',7000)
+        # Identical customer names must not cross-link invoice evidence.
+        # The third bill has no linked output invoice.
+        for no,number,amount in [('SYN-MISSING','SYN12345',20000),('SYN-MISSING-2','',3000)]:
+            bill=next(b for b in data['billings'] if b['number']==no)
+            bill.update(invoiceStatus='invoiced' if number else 'invoice_pending',
+                        hasInvoice=True,invoiceNo=number,total=amount,grossTotal=amount)
+            data['invoices'].append({
+                'id':'SYN-I-'+no,'invoiceType':'output','type':'銷項','billingId':bill['id'],
+                'sourceType':'billing','sourceId':bill['id'],'sourceNo':no,'number':number,
+                'customerId':bill['customer'],'projectId':bill['project'],'grossAmount':amount,
+                'status':'issued' if number else 'pending'})
         add('SYN-SOON','SYN-P-A',4000,(today+timedelta(days=3)).isoformat())
         # One open and one fully settled principal have unreleased retention.
         # Their outstanding retention is 500 + (1000 - 200), separate from overdue.
@@ -131,7 +142,9 @@ def check_groups(page,case,key):
           sources:members.map(item=>item.querySelector('summary small').textContent.replace(/^原單 /,'')).sort(),
           valid:!!id&&!!label&&title?.textContent.includes(label)&&title.offsetHeight>0&&
             count?.offsetHeight>0&&Number(count.textContent.match(/\d+/)?.[0])===members.length&&
-            !section.closest('details')&&!section.querySelector('button,[aria-expanded]')&&
+            (review&&id==='settled'?section.matches('details[open]')&&
+              !section.parentElement.closest('details'):!section.closest('details'))&&
+            !section.querySelector('button,[aria-expanded]')&&
             members.every(item=>item.dataset[attr]===id&&item.querySelector('summary').offsetHeight>0)&&
             (!review||section.innerText.includes(hint))&&section.scrollWidth<=section.clientWidth+2
         };
@@ -175,6 +188,132 @@ def viewport_shot(page,button,name):
 def click_centered(locator):
     locator.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
     locator.click()
+
+def check_followup(page,case,key,button,prefix):
+    slot=page.locator('#k69-inline-'+key)
+    if key=='missing':
+        if case!='mixed':
+            check(not slot.locator('.k74-invoice,.k74-reason,.k74-subtotal').count(),
+                  'K74 empty source invented invoice or balance')
+            return
+        labels={'SYN-MISSING':'已登錄發票號碼','SYN-MISSING-2':'待開票','SYN-MISSING-3':'未連結銷項'}
+        evidence=slot.locator('details.k62-item').evaluate_all("""items=>items.map(item=>({
+            no:item.querySelector('summary small').textContent.replace(/^原單 /,''),
+            invoice:item.querySelector('.k74-invoice')?.textContent.trim(),
+            reason:item.querySelector('.k74-reason')?.textContent,
+            visible:item.querySelector('.k74-invoice')?.offsetHeight>0&&item.querySelector('.k74-reason')?.offsetHeight>0,
+            fits:item.scrollWidth<=item.clientWidth+2
+        }))""")
+        check({r['no']:r.get('invoice') for r in evidence}==labels and
+              all(r['visible'] and r['fits'] and '到期日' in r.get('reason','') for r in evidence),
+              'K74 missing-date invoice evidence mixed up or omitted',evidence)
+        for customer,total in [('SYN-C-B','NT$23,000'),('SYN-C-C','NT$7,000')]:
+            subtotal=slot.locator(f'[data-k70-group="{customer}"] .k74-subtotal')
+            check(subtotal.is_visible() and total in subtotal.inner_text(),
+                  'K74 same-name customer subtotal incorrect '+customer)
+        return
+    history=slot.locator('details[data-k70-group="settled"]')
+    check(('差額待核對' in button.inner_text())==(case=='mixed') and
+          history.count()==int(case=='mixed'),'K74 false or absent review reminder')
+    if case!='mixed':return
+    partial=slot.locator('[data-k70-group="partial"]')
+    check('差額待核對' in partial.locator('.k70-group-head').inner_text() and
+          history.get_attribute('open') is None and not history.locator('.k62-item').is_visible() and
+          not slot.locator('[data-k70-group="unknown"] .k74-gap').count() and
+          not history.locator('.k74-gap').count(),'K74 review types not separated')
+    viewport_shot(page,button,prefix+'history-collapsed')
+    click_centered(history.locator(':scope > summary'))
+    check(history.get_attribute('open') is not None and history.locator('.k62-item').is_visible(),
+          'K74 history did not open')
+
+def check_gap(page,button,prefix):
+    # Preserve the no-money review test until this one deliberate disclosure.
+    before=inspect(page)
+    slot=page.locator('#k69-inline-review')
+    item=slot.locator('[data-k70-group="partial"] details.k62-item')
+    trigger=item.locator('summary')
+    click_centered(trigger)
+    gap=item.locator('.k74-gap')
+    gap.wait_for(state='visible',timeout=4000)
+    check(slot.locator('.k74-gap:visible').count()==1 and '帳列差額 NT$8,500' in gap.inner_text() and
+          '不列計' in gap.inner_text() and '應催收' not in gap.inner_text() and
+          'NT$' not in page.locator('#dashboard > .k62-panel [data-k62-view="review"]').text_content() and
+          'NT$' not in button.inner_text() and
+          slot.evaluate('el=>el.scrollWidth<=el.clientWidth+2'),'K74 difference escaped disclosure')
+    opened=inspect(page)
+    check(opened['metrics']==before['metrics'] and opened['tasks']==before['tasks'],
+          'K74 review disclosure changed task or KPI amounts')
+    viewport_shot(page,button,prefix+'difference')
+    click_centered(trigger)
+    page.wait_for_function("""()=>!document.querySelector('#k69-inline-review').textContent.includes('NT$')&&
+        !document.querySelector('#dashboard > .k62-panel [data-k62-view="review"] details[open]')""",
+        timeout=4000)
+    check(not gap.is_visible() and item.get_attribute('open') is None,
+          'K74 difference remained visible after collapse')
+
+def check_customers(page,case,prefix):
+    panel=page.locator('#dashboard #k74-customers')
+    by_customer=page.locator('#dashboard #k74-customers-toggle')
+    by_task=page.locator('#dashboard #k74-tasks-toggle')
+    tasks=page.locator('#dashboard #k69-collection-workbench .k69-list')
+    if case!='mixed':
+        check(not panel.is_visible() and not by_customer.is_visible() and tasks.is_visible(),
+              'K74 unexpected customer amounts without verified outstanding bills')
+        return []
+    def mode(customers):
+        check(by_customer.get_attribute('aria-pressed')==str(customers).lower() and
+              by_task.get_attribute('aria-pressed')==str(not customers).lower() and
+              panel.is_visible()==customers and tasks.is_visible()!=customers and
+              inspect(page)['noHorizontalOverflow'],'K74 wrong list mode or viewport overflow')
+    mode(False)
+    click_centered(by_customer)
+    mode(True)
+    groups=panel.locator('details.k74-customer')
+    # Three customer IDs including two identical names, with future amounts,
+    # overdue amounts and undated bills included once, and retention excluded.
+    expected=[
+      ('NT$584,200',{'SYN-CONFIRMED-1':'NT$30,000','SYN-ESTIMATED':'NT$550,200','SYN-SOON':'NT$4,000'}),
+      ('NT$31,100',{'SYN-CONFIRMED-2':'NT$8,100','SYN-MISSING':'NT$20,000','SYN-MISSING-2':'NT$3,000'}),
+      ('NT$7,000',{'SYN-MISSING-3':'NT$7,000'})]
+    check(groups.count()==3 and panel.locator('.k74-total').is_visible() and
+          'NT$622,300' in panel.locator('.k74-total').inner_text() and
+          not any(n in panel.text_content() for n in ('SYN-SETTLED','SYN-PARTIAL','SYN-RETAINED','SYN-AR-ORPHAN')),
+          'K74 wrong overall balance or unverified/closed bill counted')
+    def verify_group(index):
+        group=groups.nth(index)
+        summary=group.locator(':scope > summary')
+        total,records=expected[index]
+        check(summary.locator('.k74-amount').inner_text().strip()==total and
+              group.get_attribute('open') is not None and
+              group.evaluate("""el=>[el,...el.querySelectorAll('.k74-original,summary')].every(n=>
+                n.offsetHeight>0&&n.scrollWidth<=n.clientWidth+2&&n.getBoundingClientRect().left>=-2&&
+                n.getBoundingClientRect().right<=innerWidth+2)"""),
+              'K74 customer total or in-place layout incorrect '+total)
+        originals=group.locator('.k74-original').all_inner_texts()
+        check(len(originals)==len(records) and all(sum(no in text and amount in text for text in originals)==1
+              for no,amount in records.items()),'K74 duplicated or misattributed customer originals',originals)
+        return originals
+    seen=[]
+    for index in (0,2,1):
+        group=groups.nth(index)
+        summary=group.locator(':scope > summary')
+        check(group.get_attribute('open') is None,'K74 customer opened without selection')
+        click_centered(summary)
+        originals=verify_group(index)
+        seen.extend(originals)
+        if index==1:
+            page.evaluate("() => window.KusheDashboard.refresh()")
+            mode(True)
+            check(panel.locator('details.k74-customer[open]').count()==1 and verify_group(index)==originals,
+                  'K74 refresh lost selected same-name customer')
+            by_customer.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+            page.screenshot(path=str(OUT/(prefix+'customers.png')))
+        click_centered(summary)
+        check(group.get_attribute('open') is None and not group.locator('.k74-original').first.is_visible(),
+              'K74 customer did not fold on second click')
+    click_centered(by_task)
+    mode(False)
+    return seen
 
 def check_retention(page,case,prefix):
     row=page.locator('#dashboard .k69-list > button[data-k72-retention]')
@@ -312,9 +451,10 @@ def main():
     check("window.KusheCollectionsK69?.mount('#dashboard');" in dash,'real dashboard K69 hook missing')
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
-    for key in ('assets/js/collection-workbench-k69.js?v=k72-safety-20261218-1',
-                'assets/css/collection-workbench-k69.css?v=k72-safety-20261218-1',
-                'assets/js/payment-review-k62.js?v=k72-safety-20261218-1',
+    for key in ('assets/js/collection-workbench-k69.js?v=k74-followup-20261219-1',
+                'assets/css/collection-workbench-k69.css?v=k74-followup-20261219-1',
+                'assets/js/payment-review-k62.js?v=k74-followup-20261219-1',
+                'assets/js/collection-evidence-k74.js?v=k74-followup-20261219-1',
                 'assets/js/payment-reality-k57.js?v=k72-safety-20261218-1',
                 'assets/js/payment-day-k58.js?v=k72-safety-20261218-1',
                 'assets/js/dashboard.js?v=k69-homepage-20261217-1',
@@ -397,7 +537,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k72-safety-20261218-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k74-followup-20261219-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -500,8 +640,10 @@ def main():
                             if case=='mixed':
                                 check(after['items']>=1,'Mixed fixture missing actual original '+key,after)
                             if key in ('missing','review'):
+                                check_followup(page,case,key,button,prefix)
                                 record['groups'][key]=check_groups(page,case,key)
                                 if case=='mixed':
+                                    if key=='review':check_gap(page,button,prefix)
                                     viewport_shot(page,button,prefix+key+'-groups')
                                     # Click a non-leading item so reordered groups have
                                     # to forward the disclosure to its own original.
@@ -527,6 +669,15 @@ def main():
                                     check_disclosure(True)
                                     item.locator('summary').click()
                                     check_disclosure(False)
+                                    if key=='review':
+                                        history=page.locator('#k69-inline-review [data-k70-group="settled"]')
+                                        click_centered(history.locator(':scope > summary'))
+                                        check(history.get_attribute('open') is None and not item.is_visible(),
+                                              'K74 history did not fold after review')
+                                        click_centered(button)
+                                        click_centered(button)
+                                        check(history.get_attribute('open') is None and not item.is_visible(),
+                                              'K74 closed history reopened on category re-selection')
                             if key=='confirmedPast':
                                 page.locator('#dashboard #k69-collection-workbench').screenshot(
                                     path=str(OUT/(case+'-'+str(width)+'-confirmed-inline.png')))
@@ -553,6 +704,7 @@ def main():
                             check(page.locator('#dashboard .k69-inline-details:not([hidden])').count()==0,
                                   'K69F reclick after refresh did not collapse')
                         record['retention']=check_retention(page,case,prefix)
+                        record['customerOriginals']=check_customers(page,case,prefix)
                         # Only in-memory synthetic records; no source writes.
                         check(page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                               'K69F source snapshot changed after inline actions')
@@ -748,6 +900,7 @@ def main():
                               window.KusheCollectionsK69.mount('#dashboard');
                             }""",fixture('empty'))
                             check_retention(page,'empty',prefix)
+                            check_customers(page,'empty',prefix)
                             check(inspect(page)['taskRows']==5,'K72 empty remount lost original tasks')
                             page.evaluate("() => window.KusheDashboard.refresh()")
                             check(retention.count()==1 and retention.get_attribute('aria-expanded')=='false' and
@@ -755,7 +908,7 @@ def main():
                                   page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                                   'K72 stale retention selection or changed source after remount')
                         record['status']='PASS'
-                        print('PASS real index.html dashboard K72',case,width,flush=True)
+                        print('PASS real index.html dashboard K74',case,width,flush=True)
                     except Exception:
                         record['status']='FAIL'
                         record['traceback']=traceback.format_exc()
@@ -772,7 +925,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K72: real ERP HTML, 12 cases, split dates, retention, six tools, refresh and source equality',flush=True)
+    print('PASS K74: real ERP HTML, 12 cases, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()
