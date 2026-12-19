@@ -370,7 +370,8 @@
    if(!panel)return;
    if(result){
      retentionByPanel.set(panel,result.retention);
-     customerViews.set(panel,result.customers);
+     // The customer view must use the same Taipei day as the task list.
+     customerViews.set(panel,result.customers&&Object.freeze({...result.customers,today:result.today}));
      const items=panel.querySelectorAll('[data-k62-view="review"] details.k62-item');
      if(items.length===result.lists.review.length)items.forEach((item,i)=>{
        const fact=reviewFacts.get(result.lists.review[i]);

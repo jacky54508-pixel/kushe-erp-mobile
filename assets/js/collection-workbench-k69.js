@@ -1,5 +1,5 @@
 /* K69: homepage collection workbench. View-only projection of verified K59.2/K62.
-   No ERP Store writes, no dates/amount calculations and no network connections.
+   No ERP Store writes, no changes to dates or amounts and no network connections.
    Source buttons retain ownership of the original detail/navigation handlers. */
 (function(root,factory){
   const api=factory(root);
@@ -120,6 +120,18 @@
     list.append(button,slot);
     return {slot,show};
   }
+  // K62 already validated the calendar dates. Compare its ISO day strings,
+  // without a second clock read or assuming a forecast is a contractual date.
+  function dateBadge(doc,item,today){
+    const badge=(state,label)=>element(doc,'span','k75-date-state k75-'+state,label);
+    if(item.kind==='missing')return badge('missing','待補日期依據');
+    const forecast=item.kind==='estimated';
+    if(!today||!item.due||(!forecast&&item.kind!=='confirmed'))
+      return badge('missing','日期待核對');
+    if(item.due<today)return forecast?badge('estimated-past','預估日已過'):badge('confirmed-past','約定日已過');
+    if(item.due===today)return badge('today',forecast?'今日預估放款':'今日到期');
+    return badge('upcoming',forecast?'預估日未到':'尚未到期');
+  }
   // Keep grouping and open state keyed by identity, even for namesakes.
   const customerKeys=new WeakMap();
   function customerPanel(doc,list,heading,previous,view){
@@ -146,12 +158,14 @@
         const line=element(doc,'div','k74-original');
         const origin=element(doc,'div','k74-origin');
         const trace=item.sourceNo?'原單 '+item.sourceNo:'原單編號待核對';
-        origin.append(element(doc,'strong','',item.project||'案場待核對'),
+        const project=element(doc,'div','k75-project');
+        project.append(element(doc,'strong','',item.project||'案場待核對'),dateBadge(doc,item,view.today));
+        origin.append(project,
           element(doc,'small','',trace+(item.billingDate?' · 請款 '+item.billingDate:'')));
         const badge=element(doc,'div','k74-balance');
-        badge.append(element(doc,'strong','',item.amount),
-          element(doc,'small','',item.kind==='missing'?'待補日期依據':
-            (item.kind==='estimated'?'週期預估 ':'約定到期 ')+item.due));
+        badge.append(element(doc,'strong','',item.amount));
+        if(item.due&&(item.kind==='confirmed'||item.kind==='estimated'))
+          badge.append(element(doc,'small','',(item.kind==='estimated'?'週期預估 ':'約定到期 ')+item.due));
         line.append(origin,badge);
         if(item.invoice)line.append(element(doc,'small','k74-source-note',item.invoice+' · '+item.reason));
         details.append(line);
