@@ -1,0 +1,130 @@
+name: K76 task date status and read-only regression
+on:
+  push:
+    branches: [codex/k76-task-date-status-20261219]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify single K75 parent, exact paths and reviewed blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          BASE=9b6dafbc59fb5eabc6a1034c8fc6b4ce5ebbdf34
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | sort > /tmp/k76-paths
+          printf '%s\n' '.github/workflows/k76-task-date-status.yml' '.k63-tests/payment_priority_browser.py' '.k69-tests/real_homepage.py' 'assets/css/collection-workbench-k69.css' 'assets/js/collection-workbench-k69.js' 'assets/js/payment-review-k62.js' 'index.html' | sort | diff -u - /tmp/k76-paths
+          test "$(git hash-object .k63-tests/payment_priority_browser.py)" = 653a907cbe4969e4ad663046a25ab5501b1d0a3d
+          test "$(git hash-object .k69-tests/real_homepage.py)" = d1aa77722e77cb5bd84b14bfb7847d88fd498b5a
+          test "$(git hash-object assets/css/collection-workbench-k69.css)" = fdb5d92c77b61db7f9ca564a3f4fbfeac231ba23
+          test "$(git hash-object assets/js/collection-workbench-k69.js)" = eeb496b159f82a6fd4bd57bd3df3a7a2975d2abb
+          test "$(git hash-object assets/js/payment-review-k62.js)" = 31d7b5f303a107bc447983a832d9ea0a9f1a794a
+          test "$(git hash-object index.html)" = 6e70f8d1a27d991c88c09284d8f38d3d72853d07
+          node --check assets/js/collection-workbench-k69.js
+          node --check assets/js/payment-review-k62.js
+          python -m py_compile .k63-tests/payment_priority_browser.py .k69-tests/real_homepage.py
+      - name: Check three cache updates and verify browser isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          base='9b6dafbc59fb5eabc6a1034c8fc6b4ce5ebbdf34'
+          for file in ('index.html','.k63-tests/payment_priority_browser.py'):
+              before=subprocess.check_output(['git','show',base+':'+file])
+              after=Path(file).read_bytes()
+              expected=before
+              for name in (b'payment-review-k62.js',b'collection-workbench-k69.css',b'collection-workbench-k69.js'):
+                  expected=expected.replace(name+b'?v=k75-date-status-20261219-1',name+b'?v=k76-task-status-20261219-1')
+              assert after==expected and before!=after
+          diff=subprocess.check_output(['git','diff','-U0',base,'HEAD','--','assets/js'],text=True)
+          added='\n'.join(line[1:].lower() for line in diff.splitlines() if line.startswith('+') and not line.startswith('+++'))
+          for token in ('fetch(', 'xmlhttprequest','localstorage','indexeddb','kusheerpstore','supabase','sendbeacon','innerhtml'):
+              assert token not in added,token
+          js=Path('assets/js/collection-workbench-k69.js').read_text(encoding='utf8')
+          for token in ("host.id!=='dashboard'","source.click()","view.cloneNode(true)","original.open=item.open",
+                        "entry.control.click()","button.insertAdjacentElement('afterend',entry.panel)","list.append(button,slot)"):
+              assert token in js,token
+          browser=Path('.k69-tests/real_homepage.py').read_text(encoding='utf8')
+          for token in ("await original.loadEphemeralSnapshot(data,{userId,syncVersion:0})","service_workers='block'",
+                        "route.abort()","window.KusheDashboard.refresh()","row.nextElementSibling===slot",
+                        "slot.textContent===original.textContent","texts(slot)===texts(original)","b.nextElementSibling===n",
+                        "for case in ('empty','orphan','mixed')","for width in (1440,780,390,320)",
+                        "K72 stale retention selection or changed source after remount",
+                        "check_task_days(page,fake,prefix)","check_task_colors(page,case,",
+                        "check_date_badges(group,records)","check_date_boundaries(page,group,prefix)",
+                        "check_customers(page,case,prefix)","check_gap(page,button,prefix)",
+                        "K74 history did not fold after review","check_retention(page,case,prefix)","check_day_split(page,case,True)",
+                        "K70 store snapshot changed after tool refresh","state['numericCards']==0","state['clickVisible']"):
+              assert token in browser,token
+          PY
+      - name: Run existing receipt and date contracts plus synthetic K74 follow-up checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in .k{57,58,59,592,593,61,62,63,70,72,74}-tests/*.cjs; do
+            node "$test"
+          done
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned isolated Chromium and CJK fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Verify task and customer date states, day boundaries, grouped tasks and six tools across twelve cases
+        run: python .k69-tests/real_homepage.py
+      - name: Regression original verified K50 through K68 synthetic sources
+        run: python .k68-05-tests/dashboard_real_entrypoint.py
+      - name: Preserve synthetic screenshots and results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k76-task-date-status-synthetic-only
+          path: |
+            /tmp/k76-task-date-status/
+            /tmp/k68-05-dashboard/
+          if-no-files-found: error
+          retention-days: 14
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless exact scope and real browser pass
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'K76 task date status PASS, no release.'

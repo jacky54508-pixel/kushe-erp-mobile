@@ -372,6 +372,20 @@
      retentionByPanel.set(panel,result.retention);
      // The customer view must use the same Taipei day as the task list.
      customerViews.set(panel,result.customers&&Object.freeze({...result.customers,today:result.today}));
+     // The seven-day list can mix today's dates with later ones and
+     // confirmed terms with forecasts. Label each verified original before
+     // the dashboard mirrors it. Never derive dates from the rendered text.
+     if(host.id==='dashboard'){
+       const soon=panel.querySelectorAll('[data-k62-view="soon"] details.k62-item summary strong');
+       if(soon.length===result.lists.soon.length)soon.forEach((name,i)=>{
+         const row=result.lists.soon[i],today=row.dueDate===result.today;
+         const label=host.ownerDocument.createElement('span');
+         label.className='k75-date-state k76-due '+(today?'k75-today':'k75-upcoming');
+         label.textContent=today?(row.confirmed?'今日到期':'今日預估放款'):
+           (row.confirmed?'尚未到期':'預估日未到');
+         name.after(label);
+       });
+     }
      const items=panel.querySelectorAll('[data-k62-view="review"] details.k62-item');
      if(items.length===result.lists.review.length)items.forEach((item,i)=>{
        const fact=reviewFacts.get(result.lists.review[i]);
