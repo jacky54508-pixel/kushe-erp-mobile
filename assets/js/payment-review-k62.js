@@ -90,7 +90,7 @@
  }
  // Snapshot-local projection. Never attach retention to a principal bucket:
  // a settled principal drops out of K59 but can still have a retention balance.
- const retentionByPanel=new WeakMap();
+ const retentionByPanel=new WeakMap(),actionsByPanel=new WeakMap();
  function retentionSummary(sources,cover,verified,seen){
    const settled=new Set((verified.settled||[]).map(r=>id(r.id)));
    const items=[];
@@ -108,7 +108,7 @@
        (!seen.has(key)&&cover.get(key).row.bucket!=='missing'))continue;
      total=add(total,due);
      items.push(Object.freeze({
-       key:JSON.stringify([key,id(r.billingId)]),sourceNo:id(r.sourceNo),
+       id:key,key:JSON.stringify([key,id(r.billingId)]),sourceNo:id(r.sourceNo),
        customer:id(r.customerName),project:id(r.projectName),date:date(r.billingDate),
        closed,due,amount:format(due),original:format(face),released:format(paid)
      }));
@@ -151,7 +151,7 @@
      total=add(total,amount);
      if(undatedRow)group.missing=add(group.missing,amount);
      group.items.push(Object.freeze({
-       sourceNo:id(r.sourceNo),project:id(r.projectName),billingDate:date(r.billingDate),
+       id:key,sourceNo:id(r.sourceNo),project:id(r.projectName),billingDate:date(r.billingDate),
        due:date(r.dueDate),kind:row.bucket,amount:format(amount),
        invoice:undatedRow?.invoice||'',reason:undatedRow?.reason||''
      }));
@@ -351,13 +351,13 @@
    const selected=id(before?.dataset.k62Selected);
    const expanded=new Set(before?[...before.querySelectorAll('details.k62-item[open]')]
      .map(x=>x.getAttribute('data-k62-item')):[]);
-   let result=null;
+   let result=null,rows;
    try{
      const cal=options.calendar||root?.KushePaymentCalendar;
      if(!root?.KushePaymentReality?.project||!root?.KushePaymentDayK58?.summarize||
         !root?.KushePaymentDateCoverageK59?.summarize)
        throw Error('K62 upstream projection unavailable');
-     const rows=root.KushePaymentReality.project(data,cal,options);
+     rows=root.KushePaymentReality.project(data,cal,options);
      const verified=root.KushePaymentDayK58.summarize(rows);
      const coverage=root.KushePaymentDateCoverageK59.summarize(rows);
      result=summarize(verified,coverage,rows,
@@ -376,6 +376,22 @@
      // confirmed terms with forecasts. Label each verified original before
      // the dashboard mirrors it. Never derive dates from the rendered text.
      if(host.id==='dashboard'){
+       // Bind to the actual K62 nodes, before grouping or mirroring. Never match by title.
+       const attach=root?.KusheCollectionSourceK77?.createActions(data,rows);
+       if(attach){
+         const entries=new WeakMap();
+         for(const {key,money} of tabs){
+           if(!money)continue;
+           const originals=panel.querySelectorAll('[data-k62-view="'+key+'"] details.k62-item');
+           if(originals.length!==result.lists[key].length)continue;
+           originals.forEach((node,i)=>{
+             const item=result.lists[key][i];
+             if(node.dataset.k62Item===JSON.stringify([key,item.id,i]))entries.set(node,item);
+           });
+         }
+         actionsByPanel.set(panel,(target,source,kind)=>
+           attach(target,kind==='task'?entries.get(source):source,kind));
+       }
        const soon=panel.querySelectorAll('[data-k62-view="soon"] details.k62-item summary strong');
        if(soon.length===result.lists.soon.length)soon.forEach((name,i)=>{
          const row=result.lists.soon[i],today=row.dueDate===result.today;
@@ -425,5 +441,6 @@
      root.KushePaymentPriorityK63.mount(host,result);
  }
  return Object.freeze({summarize,markup,mount,todayTaipei,retentionFor:panel=>retentionByPanel.get(panel),
+   actionsFor:panel=>actionsByPanel.get(panel),
    customersFor:panel=>customerViews.get(panel),gapFor:item=>gapByDetail.get(item)});
 });

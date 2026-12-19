@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K76: exercise the real ERP index and dashboard in an isolated browser.
+"""K77: exercise the real ERP index and read-only source details in an isolated browser.
 
 The server is localhost-only, requests to all other hosts are blocked and
 no real ERP credentials, IndexedDB contents or Supabase data are supplied.
@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k76-task-date-status')
+OUT=Path('/tmp/k77-collection-source')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -67,6 +67,8 @@ def fixture(case):
                                                 grossTotal=amount+retention)
             return data['receivables'][-1]
         add('SYN-CONFIRMED-1','SYN-P-A',30000,(today-timedelta(days=5)).isoformat(),retention=500)
+        data['billings'][-1]['lines']=[{'house':1208,'item':'虛構修補 <A>','unit':'處',
+                                       'qty':6,'price':5000,'subtotal':30000}]
         add('SYN-CONFIRMED-2','SYN-P-B',8100,(today-timedelta(days=3)).isoformat())
         add('SYN-ESTIMATED','SYN-P-A',550200)
         add('SYN-MISSING','SYN-P-B',20000)
@@ -144,7 +146,8 @@ def check_groups(page,case,key):
             count?.offsetHeight>0&&Number(count.textContent.match(/\d+/)?.[0])===members.length&&
             (review&&id==='settled'?section.matches('details[open]')&&
               !section.parentElement.closest('details'):!section.closest('details'))&&
-            !section.querySelector('button,[aria-expanded]')&&
+            !section.querySelector('button:not(.k77-action),[aria-expanded]')&&
+            [...section.querySelectorAll('button')].every(b=>!review&&b.closest('.k62-facts'))&&
             members.every(item=>item.dataset[attr]===id&&item.querySelector('summary').offsetHeight>0)&&
             (!review||section.innerText.includes(hint))&&section.scrollWidth<=section.clientWidth+2
         };
@@ -188,6 +191,93 @@ def viewport_shot(page,button,name):
 def click_centered(locator):
     locator.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
     locator.click()
+
+def check_source_dialog(page,item,no,project,amount,prefix,*,escape=False,refresh=False):
+    """Use the button on this precise row, then require a return to the same row."""
+    action=item.locator('button.k77-action')
+    check(action.count()==1 and action.is_visible(),'K77 missing or duplicated action '+no)
+    before=action.evaluate("""async b=>{
+      b.scrollIntoView({block:'center',behavior:'instant'});
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      const r=b.getBoundingClientRect();
+      return {scroll:document.querySelector('#appShell .page-frame').scrollTop,top:r.top,
+        fits:b.scrollWidth<=b.clientWidth+2&&r.left>=-2&&r.right<=innerWidth+2&&
+          b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};
+    }""")
+    check(before['fits'],'K77 clipped source button '+no,before)
+    action.click()
+    dialog=page.locator('dialog.k77-dialog[open]')
+    dialog.wait_for(state='visible',timeout=4000)
+    content=dialog.inner_text()
+    customer='虛構建商甲' if no=='SYN-CONFIRMED-1' else '虛構建商乙'
+    check(all(token in content for token in (no,customer,project,amount,'已收','未收','應收')) and
+          all(name not in content for name in ('虛構案場甲','虛構案場乙','虛構案場丙','虛構案場丁') if name!=project),
+          'K77 original, paid/unpaid balances or same-name project confused '+no,content)
+    check(dialog.evaluate("""d=>{
+      const r=d.getBoundingClientRect();
+      return d.matches(':modal')&&d.contains(document.activeElement)&&
+        !d.querySelector('input,textarea,select,form,[contenteditable=true],button:not(.k77-close)')&&
+        r.left>=-2&&r.right<=innerWidth+2&&r.top>=-2&&r.bottom<=innerHeight+2&&
+        d.scrollWidth<=d.clientWidth+2&&[...d.querySelectorAll('.k77-close,.k77-receipt-current,.k77-receipt-retention')]
+          .every(el=>el.scrollWidth<=el.clientWidth+2);
+    }"""),'K77 modal focus, read-only or overflow failure '+no)
+    current=dialog.locator('.k77-receipt-current')
+    retention=dialog.locator('.k77-receipt-retention')
+    if no=='SYN-RETAINED':
+        check(current.count()==retention.count()==1 and
+              all(s in current.inner_text() for s in ('本期收款','NT$7,900')) and
+              all(s in retention.inner_text() for s in ('保留款收回','NT$200')) and
+              'NT$800' in content and 'NT$1,000' in content,
+              'K77 missing or commingled principal and retention receipts',content)
+    else:
+        check(current.count()==retention.count()==0,'K77 unrelated receipts attached '+no)
+    if no=='SYN-CONFIRMED-1':
+        dialog.locator('.k77-lines summary').click()
+        detail=dialog.locator('.k77-lines[open]')
+        check(all(x in detail.inner_text() for x in ('1208','虛構修補 <A>','6處','NT$30,000')) and
+              not detail.locator('a').count() and
+              detail.evaluate('el=>el.scrollWidth<=el.clientWidth+2'),
+              'K77 original house, quantity, line amount, escaping or overflow')
+    if no=='SYN-RETAINED':
+        check('保留款返還日' in content and '待補日期依據' not in content,'K77 retention due-date confusion')
+    page.screenshot(path=str(OUT/(prefix+'source-'+no+'.png')))
+    if refresh:
+        page.evaluate('() => window.KusheDashboard.refresh()')
+    if dialog.count():
+        if escape:page.keyboard.press('Escape')
+        else:dialog.locator('.k77-close').click()
+    dialog.wait_for(state='hidden',timeout=4000)
+    after=action.evaluate("""async b=>{
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      return {focused:b===document.activeElement,open:!!b.closest('details[open]'),
+        scroll:document.querySelector('#appShell .page-frame').scrollTop,top:b.getBoundingClientRect().top};
+    }""")
+    check(after['focused'] and after['open'] and action.is_visible() and
+          all(abs(before[k]-after[k])<=2 for k in ('scroll','top')),
+          'K77 lost origin, scroll, disclosure or focus '+no,[before,after])
+
+def check_source_permissions(page,fake,prefix):
+    before=inspect(page)
+    button=page.locator('#k69-task-missing')
+    if button.get_attribute('aria-expanded')!='true':click_centered(button)
+    item=page.locator('#k69-inline-missing .k62-item').filter(has_text='SYN-MISSING-3')
+    if item.get_attribute('open') is None:click_centered(item.locator('summary'))
+    action=item.locator('button.k77-action')
+    check(action.is_visible(),'K77 authorized missing-date action absent')
+    page.evaluate("() => {window.k77DeniedView='billings'}")
+    click_centered(action)
+    check(not page.locator('dialog.k77-dialog[open]').count(),'K77 stale action ignored revoked access')
+    page.evaluate('() => window.KusheDashboard.refresh()')
+    check(not page.locator('#dashboard .k77-action').count(),'K77 revoked access exposed source actions')
+    page.evaluate("() => {window.k77DeniedView='';window.KusheDashboard.refresh()}")
+    check_source_dialog(page,item,'SYN-MISSING-3','虛構案場丙','NT$7,000',prefix+'remount-',refresh=True)
+    click_centered(item.locator('summary'))
+    click_centered(button)
+    after=inspect(page)
+    check(before['metrics']==after['metrics'] and before['tasks']==after['tasks'] and
+          page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
+          'K77 source actions changed metrics, tasks or original records')
+    print('PASS K77 source details, permissions, focus and scroll',prefix,flush=True)
 
 def check_followup(page,case,key,button,prefix):
     slot=page.locator('#k69-inline-'+key)
@@ -302,7 +392,11 @@ def check_task_days(page,fake,prefix):
           return window.KusheCollectionsK69.mount(host);
         }""",today.isoformat()),'K76 isolated remount failed')
         click_centered(button)
-        check(slot.is_visible() and slot.text_content()==page.locator(
+        check(slot.is_visible() and slot.evaluate("""el=>{
+              const copy=el.cloneNode(true);
+              copy.querySelectorAll('button.k77-action').forEach(b=>b.remove());
+              return copy.textContent;
+            }""")==page.locator(
               '#dashboard > .k62-panel [data-k62-view="soon"]').text_content(),
               'K76 original dates, text or amounts lost')
         items=slot.locator('details.k62-item')
@@ -444,6 +538,11 @@ def check_customers(page,case,prefix):
         click_centered(summary)
         originals=verify_group(index)
         seen.extend(originals)
+        if index in (1,2):
+            no,project,amount=('SYN-MISSING-2','虛構案場丁','NT$3,000') if index==1 else (
+                               'SYN-MISSING-3','虛構案場丙','NT$7,000')
+            check_source_dialog(page,group.locator('.k74-original').filter(has_text=no),
+                                no,project,amount,prefix,escape=index==1)
         if index==0:
             group.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
             page.screenshot(path=str(OUT/(prefix+'date-status.png')))
@@ -506,6 +605,7 @@ def check_retention(page,case,prefix):
     check(paid.get_attribute('open') is not None and facts.is_visible() and
           all(amount in facts.inner_text() for amount in ('NT$1,000','NT$200')),
           'K72 retention original and released values missing')
+    check_source_dialog(page,paid,'SYN-RETAINED','虛構案場丙','NT$7,900',prefix)
     page.evaluate("() => window.KusheDashboard.refresh()")
     assert_state(True)
     check(summaries()==labels and paid.get_attribute('open') is not None and
@@ -599,9 +699,10 @@ def main():
     check("window.KusheCollectionsK69?.mount('#dashboard');" in dash,'real dashboard K69 hook missing')
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
-    for key in ('assets/js/collection-workbench-k69.js?v=k76-task-status-20261219-1',
-                'assets/css/collection-workbench-k69.css?v=k76-task-status-20261219-1',
-                'assets/js/payment-review-k62.js?v=k76-task-status-20261219-1',
+    for key in ('assets/js/collection-workbench-k69.js?v=k77-source-20261219-1',
+                'assets/css/collection-workbench-k69.css?v=k77-source-20261219-1',
+                'assets/js/payment-review-k62.js?v=k77-source-20261219-1',
+                'assets/js/collection-source-k77.js?v=k77-source-20261219-1',
                 'assets/js/collection-evidence-k74.js?v=k74-followup-20261219-1',
                 'assets/js/payment-reality-k57.js?v=k72-safety-20261218-1',
                 'assets/js/payment-day-k58.js?v=k72-safety-20261218-1',
@@ -652,7 +753,11 @@ def main():
                            const userId='K69-LOCAL-SYNTHETIC-ONLY';
                            window.KusheAuthGate=Object.freeze({
                              ...gate,
-                             session:()=>({access_token:'LOCAL_K69_TEST_TOKEN_NOT_REAL'}),
+                             session:()=>({access_token:'LOCAL_K69_TEST_TOKEN_NOT_REAL',user:{id:userId}}),
+                             companyContext:()=>({companyId:'SYN-CO',userId,role:'owner',
+                               status:'active',shadowVerified:true}),
+                             canView:key=>key!==window.k77DeniedView&&
+                               ['dashboard','billings','receivables','banks'].includes(key),
                              user:()=>({id:userId})
                            });
                            const loaded=await original.loadEphemeralSnapshot(data,{userId,syncVersion:0});
@@ -685,7 +790,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k76-task-status-20261219-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k77-source-20261219-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -758,14 +863,22 @@ def main():
                               const texts=view=>JSON.stringify([...view.querySelectorAll('details.k62-item')]
                                 .map(item=>JSON.stringify([item.querySelector('summary').textContent,
                                   item.querySelector('.k62-facts').textContent,item.textContent])).sort());
+                              const matchesSource=(slot,original)=>{
+                                slot.querySelectorAll('button.k77-action').forEach(b=>b.remove());
+                                return ['missing','review'].includes(key)?texts(slot)===texts(original):
+                                  slot.textContent===original.textContent;
+                              };
                               return {
                                 adjacent:row.nextElementSibling===slot,
                                 position:Math.abs(a.bottom-b.top)<=2&&b.height>0,
                                 nextBelow:!next||next.getBoundingClientRect().top>=b.bottom-2,
                                 sourceHidden:getComputedStyle(origin).display==='none',
                                 sourceSelected:origin.dataset.k62Selected===key&&!original.hidden,
-                                sameText:['missing','review'].includes(key)?texts(slot)===texts(original):
-                                  slot.textContent===original.textContent,
+                                sameText:matchesSource(slot.cloneNode(true),original),
+                                sourceActions:[...slot.querySelectorAll('details.k62-item')].every(item=>
+                                  item.querySelectorAll('.k62-facts button.k77-action').length===(key==='review'?0:1))&&
+                                  !slot.querySelector('summary .k77-action')&&
+                                  (key!=='review'||!slot.querySelector('.k77-action')),
                                 sameCounts:slot.querySelectorAll('details.k62-item').length===
                                   original.querySelectorAll('details.k62-item').length,
                                 items:slot.querySelectorAll('details.k62-item').length,
@@ -849,6 +962,10 @@ def main():
                                   'K69F refresh lost selected inline category')
                             check(item.get_attribute('open') is not None,
                                   'K69F refresh lost original item disclosure')
+                            matched=page.locator('#k69-inline-confirmedPast details.k62-item').filter(
+                                has_text='SYN-CONFIRMED-1')
+                            if matched.get_attribute('open') is None:click_centered(matched.locator('summary'))
+                            check_source_dialog(page,matched,'SYN-CONFIRMED-1','虛構案場甲','NT$30,000',prefix,escape=True)
                             row.click()
                             check(page.locator('#dashboard .k69-inline-details:not([hidden])').count()==0,
                                   'K69F reclick after refresh did not collapse')
@@ -1057,8 +1174,13 @@ def main():
                                   page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                                   'K72 stale retention selection or changed source after remount')
                             check_task_days(page,fake,prefix)
+                            check_source_permissions(page,fake,prefix)
+                        else:
+                            check(not page.locator('#dashboard .k77-action').count(),
+                                  'K77 phantom sources on empty or orphan fixture')
+                        check(not any('collection-source-k77' in e for e in errors),'K77 JavaScript exception',errors)
                         record['status']='PASS'
-                        print('PASS real index.html dashboard K76',case,width,flush=True)
+                        print('PASS real index.html dashboard K77',case,width,flush=True)
                     except Exception:
                         record['status']='FAIL'
                         record['traceback']=traceback.format_exc()
@@ -1075,7 +1197,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K76: real ERP HTML, 12 cases, task colors, date states and boundaries, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
+    print('PASS K77: real ERP HTML, 12 cases, source permissions, receipt separation, focus, task colors, date boundaries, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()
