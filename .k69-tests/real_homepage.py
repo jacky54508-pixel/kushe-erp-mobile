@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K75: exercise the real ERP index and dashboard in an isolated browser.
+"""K76: exercise the real ERP index and dashboard in an isolated browser.
 
 The server is localhost-only, requests to all other hosts are blocked and
 no real ERP credentials, IndexedDB contents or Supabase data are supplied.
@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k75-customer-date-status')
+OUT=Path('/tmp/k76-task-date-status')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -250,6 +250,92 @@ def check_gap(page,button,prefix):
         timeout=4000)
     check(not gap.is_visible() and item.get_attribute('open') is None,
           'K74 difference remained visible after collapse')
+
+def check_task_colors(page,case,prefix):
+    rows=page.locator('#dashboard .k69-list > .k69-task-row').evaluate_all("""buttons=>buttons.map(b=>{
+      const label=b.querySelector('.k76-category');
+      const cells=[b,...b.children,...b.querySelectorAll('.k69-task-title > span')];
+      return {key:b.dataset.k69Task||'retention',name:label?.textContent,
+        color:label&&getComputedStyle(label).color,
+        empty:b.querySelector('.k69-task-count').textContent.startsWith('0 '),
+        fits:b.querySelectorAll('.k76-category').length===1&&cells.every(el=>
+          el.offsetHeight>0&&el.scrollWidth<=el.clientWidth+2&&el.getBoundingClientRect().left>=-2&&
+          el.getBoundingClientRect().right<=innerWidth+2),
+        extra:!!b.querySelector('.k76-today-count')};
+    })""")
+    expected={
+      'confirmedPast':('原單到期日已過','rgb(160, 33, 49)'),
+      'estimatedPast':('預估日已過','rgb(145, 68, 0)'),
+      'missing':('待補日期依據','rgb(71, 85, 105)'),
+      'review':('來源待核對','rgb(71, 85, 105)'),
+      'soon':('未來 7 日到期','rgb(17, 100, 72)'),
+      'retention':('保留款待收','rgb(24, 94, 105)')}
+    for r in rows:
+        name,color=expected[r['key']]
+        if r['empty']:color='rgb(85, 103, 119)'
+        check(r['name']==name and r['color']==color and not r['extra'] and r['fits'],
+              'K76 task label, color, false today or overflow',r)
+    if case=='mixed':
+        check(all(not r['empty'] for r in rows),'K76 missing active task')
+        page.locator('#dashboard .k69-list').screenshot(path=str(OUT/(prefix+'task-colors.png')))
+    return rows
+
+def check_task_days(page,fake,prefix):
+    # The same source may move from upcoming to today and then to past.
+    # Use the verified K74 dates without moving the clock or editing any bill.
+    panel=page.locator('#dashboard #k74-customers')
+    def due(no):
+        row=panel.locator('.k74-original').filter(has_text=no)
+        return datetime.strptime(row.locator('.k74-balance small').text_content().split()[-1],'%Y-%m-%d').date()
+    day,forecast=due('SYN-CONFIRMED-2'),due('SYN-ESTIMATED')
+    before=inspect(page)
+    button=page.locator('#dashboard [data-k69-task="soon"]')
+    slot=page.locator('#k69-inline-soon')
+    for today,source,label in (
+        (day,'SYN-CONFIRMED-2','今日到期'),
+        (forecast-timedelta(days=1),'SYN-ESTIMATED','預估日未到'),
+        (forecast,'SYN-ESTIMATED','今日預估放款'),
+        (due('SYN-SOON'),'SYN-SOON','今日到期')):
+        check(page.evaluate("""today=>{
+          const host=document.getElementById('dashboard');
+          window.KushePaymentReviewK62.mount(host,window.KuSheERPStore.getState(),{today});
+          return window.KusheCollectionsK69.mount(host);
+        }""",today.isoformat()),'K76 isolated remount failed')
+        click_centered(button)
+        check(slot.is_visible() and slot.text_content()==page.locator(
+              '#dashboard > .k62-panel [data-k62-view="soon"]').text_content(),
+              'K76 original dates, text or amounts lost')
+        items=slot.locator('details.k62-item')
+        check(items.filter(has_text=source).locator('.k76-due').inner_text()==label,
+              'K76 confirmed/forecast mix-up '+source)
+        blue=slot.locator('.k76-due.k75-today').count()
+        note=button.locator('.k76-today-count')
+        qty=items.count()
+        check(button.locator('.k69-task-count').inner_text()==f'{qty} 張' and
+              button.locator('.k69-task-amount').inner_text()==page.locator(
+                  '#dashboard > .k62-panel [data-k62-select="soon"] strong').inner_text() and
+              note.count()==int(blue>0) and (not blue or note.inner_text()==f'含今日 {blue} 張') and
+              button.locator('.k76-category').evaluate("el=>getComputedStyle(el).color")==
+                ('rgb(23, 85, 138)' if blue==qty else 'rgb(17, 100, 72)'),
+              'K76 today was double-counted or changed the seven-day amount')
+        check(slot.locator('.k76-due').count()==qty and page.evaluate("""()=>{
+          const nodes=document.querySelectorAll('#k69-task-soon,#k69-task-soon .k69-task-title,#k69-inline-soon,#k69-inline-soon summary,#k69-inline-soon .k76-due');
+          return [...nodes].every(el=>el.offsetHeight>0&&el.scrollWidth<=el.clientWidth+2&&
+            el.getBoundingClientRect().right<=innerWidth+2&&el.getBoundingClientRect().left>=-2);
+        }"""),'K76 date chips overflow')
+        if source=='SYN-CONFIRMED-2':
+            check(items.filter(has_text='SYN-SOON').locator('.k76-due.k75-upcoming').inner_text()=='尚未到期'
+                  and 0<blue<qty,'K76 same-list today and future not separated')
+            viewport_shot(page,button,prefix+'task-today')
+        click_centered(button)
+        check(not slot.is_visible(),'K76 reclick did not collapse')
+    page.evaluate("() => window.KusheDashboard.refresh()")
+    after=inspect(page)
+    check(after['metrics']==before['metrics'] and after['tasks']==before['tasks'] and
+          not button.locator('.k76-today-count').count() and
+          page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
+          'K76 stale today, modified totals or data after refresh')
+    print('PASS K76 task date cases',prefix,flush=True)
 
 def check_date_badges(group,records):
     rows=group.locator('.k74-original').evaluate_all("""rows=>rows.map(row=>{
@@ -513,9 +599,9 @@ def main():
     check("window.KusheCollectionsK69?.mount('#dashboard');" in dash,'real dashboard K69 hook missing')
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
-    for key in ('assets/js/collection-workbench-k69.js?v=k75-date-status-20261219-1',
-                'assets/css/collection-workbench-k69.css?v=k75-date-status-20261219-1',
-                'assets/js/payment-review-k62.js?v=k75-date-status-20261219-1',
+    for key in ('assets/js/collection-workbench-k69.js?v=k76-task-status-20261219-1',
+                'assets/css/collection-workbench-k69.css?v=k76-task-status-20261219-1',
+                'assets/js/payment-review-k62.js?v=k76-task-status-20261219-1',
                 'assets/js/collection-evidence-k74.js?v=k74-followup-20261219-1',
                 'assets/js/payment-reality-k57.js?v=k72-safety-20261218-1',
                 'assets/js/payment-day-k58.js?v=k72-safety-20261218-1',
@@ -599,7 +685,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k75-date-status-20261219-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k76-task-status-20261219-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -639,6 +725,7 @@ def main():
                         check(status['legacyHidden'] and status['reviewHidden'] and status['advancedHidden'] and status['extraHidden'],
                               'Legacy cards or sources still visible in homepage',status)
                         check(status['panelBeforeFooter'] and status['noHorizontalOverflow'],'New homepage panel positioning/overflow failure',status)
+                        record['taskColors']=check_task_colors(page,case,f'{case}-{width}-')
                         src=dict((r['key'],r['value']) for r in status['sources'])
                         for val in status['metrics']:
                             check(val['value']==src[val['key']],'K69 changed K59.2 KPI value',val)
@@ -969,8 +1056,9 @@ def main():
                                   not page.locator('#k72-inline-retention').is_visible() and
                                   page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                                   'K72 stale retention selection or changed source after remount')
+                            check_task_days(page,fake,prefix)
                         record['status']='PASS'
-                        print('PASS real index.html dashboard K75',case,width,flush=True)
+                        print('PASS real index.html dashboard K76',case,width,flush=True)
                     except Exception:
                         record['status']='FAIL'
                         record['traceback']=traceback.format_exc()
@@ -987,7 +1075,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K75: real ERP HTML, 12 cases, date states and boundaries, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
+    print('PASS K76: real ERP HTML, 12 cases, task colors, date states and boundaries, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()

@@ -17,6 +17,28 @@
     if(content!==undefined)node.textContent=value(content);
     return node;
   }
+  // Use the same label palette as the customer view. Keep the existing
+  // count, amount and the optional partial-payment reminder separate.
+  function taskTitle(doc,key,name,count,view){
+    const title=element(doc,'span','k69-task-title');
+    const tone={confirmedPast:'confirmed-past',estimatedPast:'estimated-past',
+      missing:'missing',review:'missing',retention:'retention',soon:'upcoming'};
+    let state=count>0?tone[key]:'empty';
+    let today=0;
+    if(key==='soon'&&count>0){
+      const dated=view.querySelectorAll('.k76-due');
+      // A stale source must not imply all dates are still in the future.
+      if(dated.length!==count)state='missing';
+      else{
+        today=view.querySelectorAll('.k76-due.k75-today').length;
+        if(today===count)state='today';
+      }
+    }
+    const label=element(doc,'span','k75-date-state k75-'+state+' k76-category',name);
+    title.append(label);
+    if(today)title.append(element(doc,'span','k76-today-count k75-today','含今日 '+today+' 張'));
+    return title;
+  }
   // Reorder only the mirrored disclosures. Their K62 originals keep the
   // source order and own every amount, reason and disclosure state.
   function groupItems(doc,key,copy,items,subtotals,historyOpen){
@@ -87,7 +109,7 @@
     slot.setAttribute('role','region');
     slot.setAttribute('aria-labelledby',button.id);
     button.setAttribute('aria-controls',slot.id);
-    button.append(element(doc,'span','k69-task-title','保留款待收'),
+    button.append(taskTitle(doc,'retention','保留款待收',summary.items.length),
       element(doc,'span','k69-task-count',summary.items.length+' 張'),
       element(doc,'strong','k69-task-amount',summary.amount),
       element(doc,'span','k69-task-arrow','›'));
@@ -375,7 +397,7 @@
       button.setAttribute('aria-pressed','false');
       button.setAttribute('aria-expanded','false');
       button.append(
-        element(doc,'span','k69-task-title',name),
+        taskTitle(doc,key,name,Number(count),views.get(key)),
         element(doc,'span','k69-task-count',count+(key==='review'?' 筆':' 張')),
         element(doc,'strong','k69-task-amount',key==='review'?'不列計':amount),
         element(doc,'span','k69-task-arrow','›')

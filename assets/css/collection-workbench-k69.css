@@ -135,8 +135,6 @@
   min-width:0;color:#27435a;font-size:.87rem;font-weight:760;
   line-height:1.5;overflow-wrap:anywhere;
 }
-#dashboard.k69-enterprise .k69-task-row[data-k69-task="confirmedPast"] .k69-task-title{color:#88503c}
-#dashboard.k69-enterprise .k69-task-row[data-k69-task="estimatedPast"] .k69-task-title{color:#826131}
 #dashboard.k69-enterprise .k69-task-count{
   justify-self:start;min-width:0;padding:4px 8px;
   border:1px solid #e8eef3;border-radius:7px;background:#f7f9fb;
@@ -230,7 +228,6 @@
 #dashboard.k69-enterprise .k69-task-row[data-k72-retention]{
   border-top:1px solid var(--k69-line);border-bottom:none;
 }
-#dashboard.k69-enterprise [data-k72-retention] .k69-task-title{color:#21665e}
 #dashboard.k69-enterprise #k72-inline-retention .k72-item summary{flex-wrap:nowrap}
 #dashboard.k69-enterprise #k72-inline-retention .k72-balance{
   margin-left:auto;text-align:right;flex:none;font-weight:720;font-variant-numeric:tabular-nums;
@@ -483,6 +480,27 @@
 #dashboard.k69-enterprise .k75-today{color:#17558a;background:#e3efff}
 #dashboard.k69-enterprise .k75-upcoming{color:#116448;background:#e0f5eb}
 #dashboard.k69-enterprise .k75-missing{color:#475569;background:#e9edf2}
+/* Task headers retain the single full-width button and its focus ring. */
+#dashboard.k69-enterprise .k69-task-title{
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;
+}
+#dashboard.k69-enterprise .k76-category{
+  box-sizing:border-box;font-size:inherit;font-weight:inherit;line-height:1.5;
+  padding:3px 9px;gap:7px;
+}
+#dashboard.k69-enterprise .k75-empty{color:#556777;background:#f1f4f6}
+#dashboard.k69-enterprise .k75-retention{color:#185e69;background:#e0f3f6}
+#dashboard.k69-enterprise .k76-today-count{
+  font-size:.75rem;line-height:1.5;border-radius:5px;padding:2px 7px;font-weight:650;
+}
+#dashboard.k69-enterprise .k69-inline-details .k76-due{
+  box-sizing:border-box;margin-inline-start:7px;vertical-align:middle;
+}
+#dashboard.k69-enterprise .k69-task-title .k74-alert{margin:0}
+@media(max-width:720px){
+  #dashboard.k69-enterprise .k76-category{padding:2px 6px;gap:5px}
+  #dashboard.k69-enterprise .k69-inline-details .k76-due{display:flex;width:fit-content;margin:4px 0 0}
+}
 #dashboard.k69-enterprise .k74-balance{text-align:right}
 #dashboard.k69-enterprise .k74-source-note{grid-column:1/-1}
 #dashboard.k69-enterprise .k74-alert,

@@ -6,7 +6,7 @@ R=Path(__file__).resolve().parents[1]
 index=(R/'index.html').read_text(encoding='utf8')
 assert 'payment-priority-k63.js?v=k63-readonly-candidate-1' in index
 assert 'payment-priority-k63.css?v=k63-readonly-candidate-1' in index
-assert 'payment-review-k62.js?v=k75-date-status-20261219-1' in index
+assert 'payment-review-k62.js?v=k76-task-status-20261219-1' in index
 assert 'KushePaymentPriorityK63.mount(host,result)' in (R/'assets/js/payment-review-k62.js').read_text(encoding='utf8')
 assert "KushePaymentCalendar.mount('#projectsApp',data)" in (R/'assets/js/projects.js').read_text(encoding='utf8')
 source=[
