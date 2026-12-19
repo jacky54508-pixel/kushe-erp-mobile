@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K74: exercise the real ERP index and dashboard in an isolated browser.
+"""K75: exercise the real ERP index and dashboard in an isolated browser.
 
 The server is localhost-only, requests to all other hosts are blocked and
 no real ERP credentials, IndexedDB contents or Supabase data are supplied.
@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k74-collection-followup')
+OUT=Path('/tmp/k75-customer-date-status')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -251,6 +251,62 @@ def check_gap(page,button,prefix):
     check(not gap.is_visible() and item.get_attribute('open') is None,
           'K74 difference remained visible after collapse')
 
+def check_date_badges(group,records):
+    rows=group.locator('.k74-original').evaluate_all("""rows=>rows.map(row=>{
+      const tag=row.querySelector('.k75-date-state');
+      return {
+        no:row.querySelector('.k74-origin small').textContent.split(' ')[1],
+        label:tag?.textContent,ink:tag&&getComputedStyle(tag).color,
+        when:row.querySelector('.k74-balance small')?.textContent||'',
+        fits:row.querySelectorAll('.k75-date-state').length===1&&tag.offsetHeight>0&&
+          tag.scrollWidth<=tag.clientWidth+1&&tag.getBoundingClientRect().right<=innerWidth+1
+      };
+    })""")
+    expected={
+        'SYN-CONFIRMED-1':('約定日已過','rgb(160, 33, 49)','約定到期 '),
+        'SYN-CONFIRMED-2':('約定日已過','rgb(160, 33, 49)','約定到期 '),
+        'SYN-ESTIMATED':('預估日已過','rgb(145, 68, 0)','週期預估 '),
+        'SYN-SOON':('尚未到期','rgb(17, 100, 72)','約定到期 ')}
+    check({r['no'] for r in rows}==set(records),'K75 original identity changed',rows)
+    for row in rows:
+        label,ink,kind=expected.get(row['no'],('待補日期依據','rgb(71, 85, 105)',''))
+        check(row['fits'] and row['label']==label and row['ink']==ink and
+              (row['when'].startswith(kind) and len(row['when'])==len(kind)+10 if kind else not row['when']),
+              'K75 date status, source, color or width mismatch',row)
+
+def check_date_boundaries(page,group,prefix):
+    # Reuse the same immutable fixture. Supply only the as-of day to the real
+    # K62 projection and remount K69, without changing any original date.
+    before=inspect(page)
+    for source,labels in (
+        ('SYN-ESTIMATED',('預估日未到','今日預估放款','預估日已過')),
+        ('SYN-SOON',('尚未到期','今日到期','約定日已過'))):
+        row=group.locator('.k74-original').filter(has_text=source)
+        date_text=row.locator('.k74-balance small').inner_text()
+        due=datetime.strptime(date_text.split()[-1],'%Y-%m-%d').date()
+        for delta,label in zip((-1,0,1),labels):
+            check(page.evaluate("""today=>{
+              const host=document.getElementById('dashboard');
+              window.KushePaymentReviewK62.mount(host,window.KuSheERPStore.getState(),{today});
+              return window.KusheCollectionsK69.mount(host);
+            }""",(due+timedelta(days=delta)).isoformat()),'K75 date remount failed')
+            badge=row.locator('.k75-date-state')
+            check(badge.is_visible() and badge.inner_text()==label and
+                  row.locator('.k74-balance small').inner_text()==date_text and
+                  page.locator('#k74-customers .k74-total').inner_text()=='NT$622,300' and
+                  group.evaluate("el=>el.scrollWidth<=el.clientWidth+2"),
+                  'K75 incorrect date boundary or changed balance '+source+' '+str(delta))
+            if delta==0:
+                check(badge.evaluate("el=>getComputedStyle(el).color")=='rgb(23, 85, 138)',
+                      'K75 today color missing')
+                group.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+                page.screenshot(path=str(OUT/(prefix+'today-'+source+'.png')))
+    page.evaluate("() => window.KusheDashboard.refresh()")
+    after=inspect(page)
+    check(after['metrics']==before['metrics'] and after['tasks']==before['tasks'],
+          'K75 original tasks or totals changed after date checks')
+    print('PASS K75 date boundaries',prefix,flush=True)
+
 def check_customers(page,case,prefix):
     panel=page.locator('#dashboard #k74-customers')
     by_customer=page.locator('#dashboard #k74-customers-toggle')
@@ -292,6 +348,7 @@ def check_customers(page,case,prefix):
         originals=group.locator('.k74-original').all_inner_texts()
         check(len(originals)==len(records) and all(sum(no in text and amount in text for text in originals)==1
               for no,amount in records.items()),'K74 duplicated or misattributed customer originals',originals)
+        check_date_badges(group,records)
         return originals
     seen=[]
     for index in (0,2,1):
@@ -301,6 +358,11 @@ def check_customers(page,case,prefix):
         click_centered(summary)
         originals=verify_group(index)
         seen.extend(originals)
+        if index==0:
+            group.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+            page.screenshot(path=str(OUT/(prefix+'date-status.png')))
+            check_date_boundaries(page,group,prefix)
+            check(verify_group(index)==originals,'K75 original details changed after date checks')
         if index==1:
             page.evaluate("() => window.KusheDashboard.refresh()")
             mode(True)
@@ -451,9 +513,9 @@ def main():
     check("window.KusheCollectionsK69?.mount('#dashboard');" in dash,'real dashboard K69 hook missing')
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
-    for key in ('assets/js/collection-workbench-k69.js?v=k74-followup-20261219-1',
-                'assets/css/collection-workbench-k69.css?v=k74-followup-20261219-1',
-                'assets/js/payment-review-k62.js?v=k74-followup-20261219-1',
+    for key in ('assets/js/collection-workbench-k69.js?v=k75-date-status-20261219-1',
+                'assets/css/collection-workbench-k69.css?v=k75-date-status-20261219-1',
+                'assets/js/payment-review-k62.js?v=k75-date-status-20261219-1',
                 'assets/js/collection-evidence-k74.js?v=k74-followup-20261219-1',
                 'assets/js/payment-reality-k57.js?v=k72-safety-20261218-1',
                 'assets/js/payment-day-k58.js?v=k72-safety-20261218-1',
@@ -537,7 +599,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k74-followup-20261219-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k75-date-status-20261219-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -908,7 +970,7 @@ def main():
                                   page.evaluate("() => JSON.parse(JSON.stringify(window.KuSheERPStore.getState()))")==fake,
                                   'K72 stale retention selection or changed source after remount')
                         record['status']='PASS'
-                        print('PASS real index.html dashboard K74',case,width,flush=True)
+                        print('PASS real index.html dashboard K75',case,width,flush=True)
                     except Exception:
                         record['status']='FAIL'
                         record['traceback']=traceback.format_exc()
@@ -925,7 +987,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K74: real ERP HTML, 12 cases, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
+    print('PASS K75: real ERP HTML, 12 cases, date states and boundaries, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()
