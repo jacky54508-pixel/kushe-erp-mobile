@@ -1412,11 +1412,13 @@
     const view = publicStatus(value) || {};
     setText('cloudSyncEmail', view.userEmail || '—');
     setText('cloudSyncLocalTime', view.localUpdatedAt ? formatTime(view.localUpdatedAt) : '未知');
-    setText('cloudSyncRemoteTime', view.remoteUpdatedAt ? formatTime(view.remoteUpdatedAt) : '尚無資料');
+    setText('cloudSyncRemoteTime', view.remoteUpdatedAt ? formatTime(view.remoteUpdatedAt) : '—');
     setText('cloudSyncLocalScore', view.localScore ?? 0);
     setText('cloudSyncRemoteScore', view.remoteScore ?? 0);
-    setText('cloudSyncState', view.code || '—');
-    setText('cloudSyncMessage', view.message || '');
+    if (view.code !== 'SYNCED') {
+      setText('cloudSyncState', view.code || '—');
+      setText('cloudSyncMessage', view.message || '');
+    }
     setText('cloudSyncFingerprint', `本機 ${view.localFingerprint || '—'}／雲端 ${view.remoteFingerprint || '—'}`);
     const priority=view.code==='TRUSTED_PRIORITY_AVAILABLE';
     const upload = document.getElementById('cloudSyncUpload');
@@ -1453,10 +1455,18 @@
     return { code, message: STATUS_TEXT[code] || STATUS_TEXT.ERROR, canUpload: false, canRestore: false };
   }
 
+  // A timestamp belongs only to this explicit check in this session. Never
+  // infer it from a business timestamp, background sync or a later repaint.
+  const inspectionTimes = new WeakMap();
+  let displayRevision = 0;
   async function inspectOperation() {
+    const revision = displayRevision;
     setBusy(true);
     try {
       currentStatus = await inspectCore();
+      if (revision === displayRevision && currentStatus.code === 'SYNCED' && currentStatus.local && currentStatus.remote) {
+        inspectionTimes.set(currentStatus, Date.now());
+      }
     } catch (error) {
       if (!activeOperation || activeOperation.generation === syncGeneration) currentStatus = failure(error?.code || 'ERROR');
     } finally {
@@ -1984,7 +1994,60 @@
 
   function renderAutoState() {
     setText('cloudSyncAutoState', autoState.message || AUTO_STATUS_TEXT[autoState.code] || '—');
+    const ui = window.KusheSyncStatusK80;
+    const summary = document.getElementById('cloudSyncSummary');
+    if (!summary && !ui) return;
+    try {
+      if (!ui) return unavailableDisplay();
+      const status = currentStatus;
+      const account = observedPrincipal();
+      const sameAccount = account && (!status?.auth || status.auth.user.id === account);
+      const mode = sameAccount
+        ? ui.deviceMode(deviceSecurityStatus().trusted, window.KuSheERPStore?.isEphemeralMode?.())
+        : 'unknown';
+      const offline = window.navigator?.onLine === false;
+      const normal = mode === 'trusted' && ['ARMED','AUTO_SYNCED'].includes(autoState.code)
+        || mode === 'temporary' && autoState.code === 'DEVICE_TRUST_REQUIRED';
+      if (busy || offline || autoState.pending || !normal) inspectionTimes.delete(status);
+      const changed = status?.auth && !sameAccount;
+      ui.paint({
+        mode, busy, offline, pending: autoState.pending,
+        autoCode: autoState.code, autoMessage: autoState.message,
+        code: changed ? 'AUTH_CHANGED' : status?.code,
+        message: changed ? STATUS_TEXT.AUTH_CHANGED : status?.message,
+        backupReady: !changed && Boolean(status?.backupReady),
+        hasLocal: !changed && Boolean(status?.local), hasRemote: !changed && Boolean(status?.remote),
+        localUpdatedAt: !changed && status?.local?.time?.value,
+        remoteUpdatedAt: !changed && (status?.remote?.time?.value ?? Date.parse(status?.remoteUpdatedAt || '')),
+        checkedAt: inspectionTimes.get(status)
+      });
+    } catch (_) { unavailableDisplay(); }
+
+    function unavailableDisplay() {
+      // A missing display script must neither signal success nor block recovery.
+      if (summary) summary.dataset.status = 'review';
+      setText('cloudSyncCheckedAt', '—');
+      setText('cloudSyncState', '待核對');
+      setText('cloudSyncMessage', currentStatus && currentStatus.code !== 'SYNCED'
+        ? currentStatus.message : '狀態顯示未就緒，請重新載入。');
+      for (const id of ['Email', 'LocalTime', 'RemoteTime', 'LocalScore', 'RemoteScore', 'Fingerprint']) {
+        setText('cloudSync' + id, '—');
+      }
+    }
   }
+
+  function invalidateDisplayedInspection() {
+    displayRevision += 1;
+    inspectionTimes.delete(currentStatus);
+    if (window.KusheSyncStatusK80 || document.getElementById('cloudSyncSummary')) renderAutoState();
+  }
+  window.addEventListener('kushe:data-updated', invalidateDisplayedInspection);
+  window.addEventListener('kushe:device-trust-changed', invalidateDisplayedInspection);
+  window.addEventListener('storage', event => {
+    if (event.key === DEVICE_TRUST_KEY || event.key === null) invalidateDisplayedInspection();
+  });
+  window.addEventListener('offline', invalidateDisplayedInspection);
+  window.addEventListener('online', invalidateDisplayedInspection);
 
   function setAutoState(code, options = {}) {
     if (activeOperation && activeOperation.generation !== syncGeneration) return autoStatus();

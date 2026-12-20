@@ -98,6 +98,7 @@
   <!-- K69 isolated enterprise home collection workbench; read-only style -->
   <link rel="stylesheet" href="assets/css/collection-workbench-k69.css?v=k79-layout-20261220-2">
   <link rel="stylesheet" href="assets/css/workforce-actions-k68.css?v=k68-03-cache-20261216">
+  <link rel="stylesheet" href="assets/css/sync-status-k80.css?v=k80-sync-20261220-1">
 </head>
 <body>
   <main class="auth-view" id="loginView" aria-labelledby="loginTitle">
@@ -400,22 +401,30 @@
     <button class="auth-modal-backdrop" id="cloudSyncBackdrop" type="button" aria-label="關閉雲端同步"></button>
     <section class="auth-modal cloud-sync-modal" role="dialog" aria-modal="true" aria-labelledby="cloudSyncTitle">
       <header>
-        <div><small>安全雲端備份</small><h2 id="cloudSyncTitle">雲端同步</h2></div>
+        <div><small>資料安全</small><h2 id="cloudSyncTitle">雲端同步</h2></div>
         <button class="auth-modal-close" id="cloudSyncHeaderClose" type="button" aria-label="關閉雲端同步">×</button>
       </header>
       <div class="cloud-sync-body">
-        <p class="cloud-sync-intro">本機資料正常儲存後，系統會在確認雲端版本未被其他裝置變更時自動備份；如偵測到衝突會停止自動覆蓋。</p>
-        <div class="cloud-sync-grid">
-          <div class="cloud-sync-item"><span>登入帳號</span><b id="cloudSyncEmail">—</b></div>
-          <div class="cloud-sync-item"><span>狀態</span><b id="cloudSyncState">—</b></div>
-          <div class="cloud-sync-item"><span>自動備份</span><b id="cloudSyncAutoState">未啟用</b></div>
-          <div class="cloud-sync-item"><span>本機更新</span><b id="cloudSyncLocalTime">未知</b></div>
-          <div class="cloud-sync-item"><span>雲端更新</span><b id="cloudSyncRemoteTime">尚無資料</b></div>
-          <div class="cloud-sync-item"><span>本機資料筆數</span><b id="cloudSyncLocalScore">0</b></div>
-          <div class="cloud-sync-item"><span>雲端資料筆數</span><b id="cloudSyncRemoteScore">0</b></div>
+        <div class="cloud-sync-status" id="cloudSyncSummary" role="status" aria-atomic="true">
+          <div class="sync-result"><strong id="cloudSyncState">待核對</strong><span>本次核對一致時間（台灣）<b id="cloudSyncCheckedAt">—</b></span></div>
+          <p id="cloudSyncMessage">尚未檢查。</p>
         </div>
-        <div class="cloud-sync-status"><strong>安全檢查結果</strong><p id="cloudSyncMessage">尚未檢查。</p></div>
-        <p class="cloud-sync-fingerprint" id="cloudSyncFingerprint">本機 —／雲端 —</p>
+        <dl class="sync-methods">
+          <div><dt>裝置模式</dt><dd><b id="cloudSyncMode">待確認</b><small id="cloudSyncModeNote"></small></dd></div>
+          <div><dt>自動同步</dt><dd id="cloudSyncAutoState">待確認</dd></div>
+          <div><dt>完整安全備份</dt><dd id="cloudSyncBackupState">JSON 下載權限待確認</dd></div>
+        </dl>
+        <div class="sync-details">
+          <div class="sync-account"><span>登入帳號</span><b id="cloudSyncEmail">—</b></div>
+          <table aria-label="本次資料核對明細">
+            <thead><tr><th scope="col">資料來源</th><th scope="col">資料更新時間（台灣）</th><th scope="col">筆數</th></tr></thead>
+            <tbody>
+              <tr><th scope="row" id="cloudSyncLocalLabel">此裝置</th><td id="cloudSyncLocalTime">—</td><td id="cloudSyncLocalScore">—</td></tr>
+              <tr><th scope="row">雲端</th><td id="cloudSyncRemoteTime">—</td><td id="cloudSyncRemoteScore">—</td></tr>
+            </tbody>
+          </table>
+          <p class="cloud-sync-fingerprint" id="cloudSyncFingerprint">本機 —／雲端 —</p>
+        </div>
       </div>
       <footer><button class="auth-modal-cancel" id="cloudSyncClose" type="button">關閉</button><button class="auth-modal-cancel" id="cloudSyncRefresh" type="button">重新檢查</button><button class="auth-modal-cancel" id="cloudSyncRestore" type="button" disabled>從雲端還原至本機</button><button class="auth-modal-submit cloud-sync-upload" id="cloudSyncUpload" type="button" disabled>上傳本機至雲端</button><button class="auth-modal-cancel" id="cloudSyncKeepRemote" type="button" hidden>保留雲端版本</button><button class="auth-modal-submit" id="cloudSyncUseTrusted" type="button" hidden>以公司信任裝置為準</button></footer>
     </section>
@@ -441,7 +450,8 @@
   <script src="assets/js/legacy-adapter.js?v=20260809-nav4"></script>
   <script src="assets/js/erp-store.js?v=k63-customer-name-20261211"></script>
   <script src="assets/js/form-dialog-guard-k44.js?v=k44-form-clarity-20261204-1"></script>
-  <script src="assets/js/cloud-sync.js?v=k46-monthly-material-tax-1"></script>
+  <script src="assets/js/sync-status-k80.js?v=k80-sync-20261220-1"></script>
+  <script src="assets/js/cloud-sync.js?v=k80-sync-20261220-1"></script>
   <script src="assets/js/recovery.js?v=20260909-p17-1b-2-integration1"></script>
   <script src="assets/js/receivable-cheques.js?v=p41-k30-commission-agreements-20261128-2"></script>
   <!-- K33 RETENTION SCRIPTS BEGIN -->
@@ -505,7 +515,7 @@
   <script src="assets/js/billing.js?v=k63-customer-name-20261211"></script>
   <script src="assets/js/quotations.js?v=k63-customer-name-20261211"></script>
   <script src="assets/js/reports.js?v=k63-customer-name-20261211"></script>
-  <script src="assets/js/settings.js?v=k38-data-safety-20261202-1"></script>
+  <script src="assets/js/settings.js?v=k80-sync-20261220-1"></script>
   <script src="assets/js/employee-shell.js?v=k38-data-safety-20261202-1"></script>
   <!-- K40 LIST ACTIONS BEGIN -->
   <script src="assets/js/list-actions-k40.js?v=k40-1-20261203"></script>

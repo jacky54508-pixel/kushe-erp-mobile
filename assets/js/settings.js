@@ -129,13 +129,17 @@
           </article>
 
           <article class="commission-panel settings-card">
-            <header class="settings-card-head"><div><span class="settings-icon" aria-hidden="true"><i data-icon="arrow-down-to-line"></i></span><div><h2>同步與備份</h2><p>沿用目前安全 Cloud Sync；偵測衝突時不會強制覆蓋。</p></div></div></header>
-            <dl class="settings-kv"><div><dt>自動同步</dt><dd>${esc(auto.message || '正在確認…')}</dd></div><div><dt>ERP 資料更新</dt><dd>${esc(businessStamp(data.meta?.updatedAt))}</dd></div></dl>
+            <header class="settings-card-head"><div><span class="settings-icon" aria-hidden="true"><i data-icon="arrow-down-to-line"></i></span><div><h2>同步與備份</h2><p>系統會核對雲端版本，遇到衝突時停止自動覆蓋。</p></div></div></header>
+            <dl class="settings-kv settings-sync-status">
+              <div><dt>自動同步</dt><dd id="settingsSyncAutoState">${esc(auto.message || '正在確認…')}</dd></div>
+              <div><dt>完整安全備份</dt><dd id="settingsSyncBackupState">${device.trusted?'手動下載 JSON':'臨時裝置不提供 JSON 下載'}</dd></div>
+              <div><dt>ERP 資料更新</dt><dd>${esc(businessStamp(data.meta?.updatedAt))}</dd></div>
+            </dl>
             <div class="settings-button-grid">
               <button class="commission-primary" id="settingsCloud" type="button">開啟雲端同步</button>
               <button class="commission-secondary" id="settingsBackup" type="button" ${device.trusted?'':'disabled title="臨時裝置禁止下載完整 ERP 業務快照"'}>下載安全 JSON 備份</button>
             </div>
-            <p class="settings-caption">${device.trusted?'JSON 備份包含已提交的 ERP 業務資料與非敏感設定，不包含登入／雲端憑證。':'臨時裝置使用 Cloud-only 模式：查詢與修改資料不寫入此裝置的 ERP 本機快取，且禁止下載完整 JSON 業務快照。'}</p>
+            <p class="settings-caption">${device.trusted?'同步不會自動下載備份。JSON 包含已提交的 ERP 資料與非敏感設定，不含登入或雲端憑證。':'臨時裝置儲存時須連線並通過雲端版本檢查。如需完整備份，請在公司信任裝置下載。'}</p>
           </article>
 
           <article class="commission-panel settings-card">
@@ -155,6 +159,14 @@
     $('#settingsQuotation',host)?.addEventListener('click', () => window.KushePhase1?.navigate?.('quotations'));
     window.KusheIcons?.render(host);
     setBusy(false);
+    try {
+      const ui = window.KusheSyncStatusK80;
+      ui?.paintSettings({
+        mode: ui.deviceMode(device.trusted, store.isEphemeralMode?.()),
+        autoCode: auto.code, autoMessage: auto.message, pending: auto.pending,
+        offline: window.navigator?.onLine === false
+      });
+    } catch (_) { /* Keep the original controls and fallback labels available. */ }
   }
 
   async function changeDeviceTrust(mode) {
@@ -219,7 +231,7 @@
       link.href = url; link.download = backupFileName(); link.hidden = true;
       document.body.appendChild(link); link.click(); link.remove();
       queueMicrotask(() => URL.revokeObjectURL(url));
-      window.KushePhase1?.toast?.('安全 JSON 備份已建立');
+      window.KushePhase1?.toast?.('已送出 JSON 備份下載，請在瀏覽器下載清單確認檔案。');
     } catch (error) {
       window.KushePhase1?.toast?.(error?.message || '備份建立失敗');
     } finally {

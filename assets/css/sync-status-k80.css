@@ -1,0 +1,64 @@
+/* Keep the summary and actions legible when the dialog needs to scroll. */
+#cloudSyncModal { grid-template-columns: minmax(0, 1fr); }
+#cloudSyncModal .cloud-sync-modal { width: min(100%, 600px); min-width: 0; }
+#cloudSyncModal .cloud-sync-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  gap: 14px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  color: #153c56;
+}
+#cloudSyncSummary { padding: 14px 16px; }
+#cloudSyncSummary[data-status="matched"] { background: #edf9f5; border-color: #b1e2d4; }
+#cloudSyncSummary[data-status="matched"] strong { color: #00644d; }
+#cloudSyncSummary[data-status="review"] { background: #fff8eb; border-color: #f0d6a8; }
+#cloudSyncSummary[data-status="review"] strong { color: #884807; }
+#cloudSyncSummary .sync-result { display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+#cloudSyncSummary strong { font-size: 18px; line-height: 1.4; }
+#cloudSyncSummary span { color: #4c626f; font-size: 11px; text-align: right; }
+#cloudSyncSummary b { display: block; margin-top: 2px; color: #143f55; font-size: 13px; }
+#cloudSyncSummary p { color: #3c5366; line-height: 1.6; }
+#cloudSyncModal .sync-methods { margin: 0; border-block: 1px solid #dae5ec; }
+#cloudSyncModal .sync-methods > div,
+#cloudSyncModal .sync-account { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: 13px; line-height: 1.55; }
+#cloudSyncModal .sync-methods > div { padding: 10px 4px; }
+#cloudSyncModal .sync-methods > div + div { border-top: 1px solid #ebf0f4; }
+#cloudSyncModal .sync-methods dt,
+#cloudSyncModal .sync-account span { font-size: 12px; font-weight: 650; color: #54687a; }
+#cloudSyncModal .sync-methods dd { margin: 0; font-weight: 650; }
+#cloudSyncModal .sync-methods small { display: block; margin-top: 3px; color: #526a7d; font-size: 12px; font-weight: 450; }
+#cloudSyncModal .sync-account { padding: 0 4px 10px; }
+#cloudSyncModal .sync-details table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
+#cloudSyncModal .sync-details :is(th, td) { padding: 7px 10px; text-align: left; line-height: 1.45; white-space: normal; border-bottom: 1px solid #e6eef3; }
+#cloudSyncModal .sync-details thead th { background: #f3f7fa; color: #4a647b; font-size: 11px; }
+#cloudSyncModal .sync-details th:first-child { width: 25%; }
+#cloudSyncModal .sync-details tr > :last-child { width: 20%; text-align: right; font-weight: 700; }
+#cloudSyncModal .cloud-sync-fingerprint { margin: 9px 0 0; color: #5c7080; font-size: 11px; }
+#cloudSyncModal footer { flex-wrap: wrap; }
+#cloudSyncModal footer button[hidden] { display: none !important; }
+body[data-route="settings"] #settingsApp #settingsBackup:disabled {
+  border-color: #d8e2e9;
+  background: #f1f4f7;
+  color: #647385;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+@media (max-width: 540px) {
+  #cloudSyncModal .cloud-sync-body { padding: 12px; gap: 10px; }
+  #cloudSyncSummary { padding: 11px 12px; }
+  #cloudSyncSummary .sync-result { display: grid; }
+  #cloudSyncSummary span { text-align: left; }
+  #cloudSyncSummary b { display: inline-block; margin-left: 4px; font-size: 12px; }
+  #cloudSyncModal .sync-methods > div,
+  #cloudSyncModal .sync-account { grid-template-columns: 76px minmax(0, 1fr); gap: 7px; }
+  #cloudSyncModal .sync-methods > div { padding: 8px 0; }
+  #cloudSyncModal .sync-details :is(th, td) { padding: 6px 3px; }
+  #cloudSyncModal footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 10px; }
+  #cloudSyncModal footer button { height: auto; min-height: 44px; white-space: normal; padding: 6px 3px; }
+  body[data-route="settings"] #settingsApp .settings-sync-status dd { min-width: 0; overflow-wrap: anywhere; }
+}
+@media (max-height: 460px) {
+  #cloudSyncModal .cloud-sync-modal { display: block; overflow-y: auto; }
+  #cloudSyncModal .cloud-sync-body { overflow: visible; }
+}

@@ -1,0 +1,109 @@
+name: K80 read-only cloud sync and backup status regression
+on:
+  push:
+    branches: [codex/k80-sync-backup-status-20261220]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the K79 base, both K80 commits and eight candidate files
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          base=c92e723b23b2c36193b8e16848443927aa37190d
+          first=503dc8a86b14076598b86ee7585104212f5b6746
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $base"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          git diff --check "$first" HEAD
+          git diff --no-renames --name-only "$first" HEAD | sort > "$RUNNER_TEMP/k80-times"
+          sort <<'DISPLAY' | diff -u - "$RUNNER_TEMP/k80-times"
+          .github/workflows/k80-sync-status.yml
+          .k80-tests/status_browser.py
+          assets/css/sync-status-k80.css
+          assets/js/cloud-sync.js
+          assets/js/sync-status-k80.js
+          index.html
+          DISPLAY
+          git diff --check "$base" HEAD
+          git diff --no-renames --name-only "$base" HEAD | sort > "$RUNNER_TEMP/k80-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k80-paths"
+          .github/workflows/k80-sync-status.yml
+          .k80-tests/status.cjs
+          .k80-tests/status_browser.py
+          assets/css/sync-status-k80.css
+          assets/js/cloud-sync.js
+          assets/js/settings.js
+          assets/js/sync-status-k80.js
+          index.html
+          PATHS
+          while IFS= read -r path; do
+            test -f "$path" && test ! -L "$path" || exit 1
+          done < "$RUNNER_TEMP/k80-paths"
+      - name: Check source and synthetic test syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check assets/js/cloud-sync.js
+          node --check assets/js/settings.js
+          node --check assets/js/sync-status-k80.js
+          node --check .k80-tests/status.cjs
+          python -m py_compile .k80-tests/status_browser.py
+      - name: Verify sync and backup status with synthetic cases
+        run: node .k80-tests/status.cjs
+  browser:
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and CJK fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Verify the sync dialog and settings in the isolated browser
+        run: python .k80-tests/status_browser.py
+      - name: Preserve synthetic screenshots only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k80-sync-status-synthetic-only
+          path: '/tmp/k80-sync-status/**/*.png'
+          if-no-files-found: error
+          retention-days: 14
+  required:
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require successful source and browser checks
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BROWSER" = success
+          echo 'K80 sync and backup status checks passed.'
