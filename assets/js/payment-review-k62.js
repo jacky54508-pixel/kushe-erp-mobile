@@ -344,7 +344,7 @@
    const model=missingBreakdown(items,result.totals.missing);
    if(model)reasonsByPanel.set(panel,model);
  }
- function markup(result){
+ function markup(result,dashboard=false){
    if(!result)return '<section class="k62-panel commission-panel" aria-label="K62 工程款核對提醒">'+
      '<header><h2>收款待核對與到期提醒</h2>'+
      '<p role="note">來源暫時無法安全核對，已停止金額試算；請查看原始應收帳款。</p></header>'+
@@ -366,11 +366,21 @@
        const extra=tab.key==='missing'&&r.invoice?
          '<span class="k74-evidence"><span class="k74-invoice">'+safe(r.invoice)+
          '</span><span class="k74-reason">'+safe(r.reason)+'</span></span>':'';
+       // Only the dashboard needs independently aligned cells. Keep the same
+       // escaped text, source order and original disclosure for every view.
+       const origin='<strong>'+safe(r.customerName)+'｜'+safe(r.projectName)+'</strong>'+
+         '<small>'+(no?'原單 '+safe(no):'原單編號待核對')+'</small>';
+       const due=tab.money?safe(r.dueDate||'日期待確認'):'';
+       const balance=tab.money?safe(format(r.amountCents)):'';
+       const line=dashboard&&tab.money?
+         '<summary class="k79-line"><span class="k79-origin">'+origin+'</span>'+extra+
+         '<span class="k79-terms"><span class="k79-date">'+due+'</span>'+
+         '<span class="k79-divider" aria-hidden="true">｜</span>'+
+         '<span class="k79-amount">'+balance+'</span></span></summary>':
+         '<summary><span>'+origin+extra+'</span><span>'+(tab.money?due+'｜'+balance:
+           (r.recordDate?'帳列 '+safe(r.recordDate):'來源待核對'))+'</span></summary>';
        return '<details class="k62-item" data-k62-item="'+safe(key)+'"'+groupAttributes(tab.key,r)+'>'+
-         '<summary><span><strong>'+safe(r.customerName)+'｜'+safe(r.projectName)+'</strong>'+
-         '<small>'+(no?'原單 '+safe(no):'原單編號待核對')+'</small>'+extra+'</span>'+
-         '<span>'+(tab.money?safe(r.dueDate||'日期待確認')+'｜'+safe(format(r.amountCents)):
-           (r.recordDate?'帳列 '+safe(r.recordDate):'來源待核對'))+'</span></summary>'+
+         line+
          '<div class="k62-facts">'+
          (tab.money?'<p>原單未收：'+safe(format(r.amountCents))+
            '（不含保留款、非銀行新增入帳）</p>':'')+
@@ -412,7 +422,7 @@
        host.id==='dashboard'?root?.KusheCollectionEvidenceK74?.createLookup?.(data,{includeReasonCode:true}):undefined);
    }catch(_){result=null;}
    const wrapper=host.ownerDocument.createElement('div');
-   wrapper.innerHTML=markup(result);
+   wrapper.innerHTML=markup(result,host.id==='dashboard');
    const panel=wrapper.firstElementChild;
    if(!panel)return;
    if(result){

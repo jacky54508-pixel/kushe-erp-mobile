@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K78: exercise the real ERP index, date filters and source details in an isolated browser.
+"""K79: exercise the real ERP index, line layout, filters and source details in an isolated browser.
 
 The server is localhost-only, requests to all other hosts are blocked and
 no real ERP credentials, IndexedDB contents or Supabase data are supplied.
@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=Path('/tmp/k78-date-reasons')
+OUT=Path('/tmp/k79-collection-layout')
 OUT.mkdir(parents=True,exist_ok=True)
 KEYS=['banks','receivables','payables','billings','receipts','payroll','salaryPayments',
       'projects','customers','vendors','dailyLogs','employees','materials',
@@ -318,6 +318,89 @@ def check_followup(page,case,key,button,prefix):
     click_centered(history.locator(':scope > summary'))
     check(history.get_attribute('open') is not None and history.locator('.k62-item').is_visible(),
           'K74 history did not open')
+
+def check_line_layout(page,key,width):
+    """Measure the rendered text itself, not just the width of the amount column."""
+    expected={
+        'missing':{'SYN-MISSING':'NT$20,000','SYN-MISSING-2':'NT$3,000','SYN-MISSING-3':'NT$7,000'},
+        'confirmedPast':{'SYN-CONFIRMED-1':'NT$30,000','SYN-CONFIRMED-2':'NT$8,100'},
+        'estimatedPast':{'SYN-ESTIMATED':'NT$550,200'},
+        'soon':{'SYN-SOON':'NT$4,000'}
+    }[key]
+    slot=page.locator('#k69-inline-'+key)
+    measured=slot.evaluate(r"""async (slot,key)=>{
+      await document.fonts.ready;
+      const items=[...slot.querySelectorAll('details.k62-item')];
+      const textBox=el=>{
+        const range=document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect();
+      };
+      const measure=item=>{
+        const line=item.querySelector(':scope > summary.k79-line');
+        if(!line)return {error:'missing summary.k79-line'};
+        const origin=line.querySelector(':scope > .k79-origin'),terms=line.querySelector(':scope > .k79-terms');
+        const evidence=line.querySelector(':scope > .k74-evidence');
+        const title=origin?.querySelector('strong'),no=origin?.querySelector('small');
+        const date=terms?.querySelector('.k79-date'),amount=terms?.querySelector('.k79-amount');
+        const invoice=evidence?.querySelector('.k74-invoice');
+        const fields=[title,no,date,amount];
+        if(key==='missing')fields.push(invoice,evidence?.querySelector('.k74-reason'));
+        if(fields.some(el=>!el?.textContent.trim()))return {error:'missing line content'};
+        if(key==='missing'?date.textContent!=='日期待確認':!/^\d{4}-\d{2}-\d{2}$/.test(date.textContent))
+          return {error:'incorrect date',date:date.textContent};
+        const bounds=line.getBoundingClientRect(),price=textBox(amount),when=textBox(date);
+        const fits=el=>{
+          const r=textBox(el);
+          return r.width>0&&r.height>0&&r.left>=bounds.left-2&&r.right<=bounds.right+2&&
+            r.top>=bounds.top-2&&r.bottom<=bounds.bottom+2&&
+            el.scrollWidth<=el.clientWidth+2&&el.scrollHeight<=el.clientHeight+2;
+        };
+        return {
+          no:no.textContent.replace(/^原單 /,''),amount:amount.textContent.replace(/\s/g,''),
+          right:price.right,inset:bounds.right-price.right,dateLeft:when.left,
+          invoiceLeft:invoice?.getBoundingClientRect().left,
+          separate:price.left>=when.right-1||when.left>=price.right-1||
+            price.top>=when.bottom-1||when.top>=price.bottom-1,
+          fits:bounds.left>=-2&&bounds.right<=innerWidth+2&&fields.every(fits)&&
+            [item,line,origin,terms,evidence,slot].every(el=>!el||el.scrollWidth<=el.clientWidth+2)&&
+            line.querySelectorAll('.k79-amount').length===1&&line.querySelectorAll('.k79-date').length===1
+        };
+      };
+      const rows=items.map(measure);
+      let stress=null;
+      if(key==='missing'&&rows.length&&rows.every(r=>!r.error)){
+        // Test only a temporary copy of a mirror, never edit the source panel or the store.
+        const copy=items[0].cloneNode(false);
+        const summary=items[0].querySelector('summary').cloneNode(true);
+        summary.querySelector('.k79-origin strong').textContent=
+          '虛構長名稱建設股份有限公司'.repeat(3)+'｜'+'虛構高樓住宅工程分區'.repeat(3);
+        summary.querySelector('.k79-origin small').textContent='原單 SYN-'+'ABC12345'.repeat(10);
+        summary.querySelector('.k79-amount').textContent='NT$123,456,789,012';
+        copy.append(summary);
+        items[0].after(copy);
+        try{stress=measure(copy)}finally{copy.remove()}
+      }
+      return {rows,stress};
+    }""",key)
+    rows=measured['rows']
+    check(len(rows)==len(expected) and all(r.get('fits') and r['separate'] for r in rows) and
+          {r['no']:r['amount'] for r in rows}==expected,
+          'K79 missing, clipped, overlapping or mismatched source line '+key,rows)
+    if key=='missing':
+        def aligned(field):
+            values=[r[field] for r in rows]
+            return max(values)-min(values)<=2
+        check(all(-1<=r['inset']<=45 for r in rows) and aligned('right'),
+              'K79 amount text must align at the far right',rows)
+        if width==1440:
+            check(aligned('invoiceLeft') and aligned('dateLeft'),
+                  'K79 desktop invoice or date columns displaced',rows)
+        stress=measured['stress']
+        check(stress and stress.get('fits') and stress['separate'] and
+              slot.locator('details.k62-item').count()==3,
+              'K79 long company, project, source or large balance overflow',stress)
+    return measured
 
 def check_date_filters(page,fake,button,prefix):
     # The two customers have the same name. One has jobs with different
@@ -781,8 +864,8 @@ def main():
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
     for key in ('assets/js/collection-workbench-k69.js?v=k78-reasons-20261220-1',
-                'assets/css/collection-workbench-k69.css?v=k78-reasons-20261220-1',
-                'assets/js/payment-review-k62.js?v=k78-reasons-20261220-1',
+                'assets/css/collection-workbench-k69.css?v=k79-layout-20261220-1',
+                'assets/js/payment-review-k62.js?v=k79-layout-20261220-1',
                 'assets/js/collection-source-k77.js?v=k77-source-20261219-1',
                 'assets/js/collection-evidence-k74.js?v=k78-reasons-20261220-1',
                 'assets/js/payment-reality-k57.js?v=k72-safety-20261218-1',
@@ -871,7 +954,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k78-reasons-20261220-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k79-layout-20261220-1'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
@@ -973,6 +1056,7 @@ def main():
                         selected_keys=('confirmedPast','estimatedPast','missing','review','soon')
                         states={}
                         record['groups']={}
+                        record['lineLayout']={}
                         prefix=f'{case}-{width}-'
                         for key in selected_keys:
                             button=page.locator(f'#dashboard [data-k69-task="{key}"]')
@@ -982,6 +1066,8 @@ def main():
                                   'K69F inline placement/source/state failed '+key,after)
                             if case=='mixed':
                                 check(after['items']>=1,'Mixed fixture missing actual original '+key,after)
+                                if key!='review':
+                                    record['lineLayout'][key]=check_line_layout(page,key,width)
                             if key in ('missing','review'):
                                 check_followup(page,case,key,button,prefix)
                                 record['groups'][key]=check_groups(page,case,key)
@@ -1026,6 +1112,10 @@ def main():
                             if key=='confirmedPast':
                                 page.locator('#dashboard #k69-collection-workbench').screenshot(
                                     path=str(OUT/(case+'-'+str(width)+'-confirmed-inline.png')))
+                        if case=='mixed':
+                            check(set(record['lineLayout'])=={'missing','confirmedPast','estimatedPast','soon'},
+                                  'K79 incomplete line coverage')
+                            print('PASS K79 four categories, aligned amounts, dates, invoices and long text',width,flush=True)
                         record['inline']=states
                         # Last selection collapses on a second click, and the hidden
                         # original source is never presented again at the page bottom.
@@ -1263,7 +1353,7 @@ def main():
                                   'K77 phantom sources on empty or orphan fixture')
                         check(not any('collection-source-k77' in e for e in errors),'K77 JavaScript exception',errors)
                         record['status']='PASS'
-                        print('PASS real index.html dashboard K78',case,width,flush=True)
+                        print('PASS real index.html dashboard K79',case,width,flush=True)
                     except Exception:
                         record['status']='FAIL'
                         record['traceback']=traceback.format_exc()
@@ -1280,7 +1370,7 @@ def main():
         'actualDashboardRender':True,'fakeRecordsOnly':True,'externalRequestsBlocked':True,
         'productionConnected':False,'cases':results
     },ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('PASS K78: real ERP HTML, 12 cases, missing-date filters, source permissions, receipt separation, focus, task colors, date boundaries, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
+    print('PASS K79: real ERP HTML, 12 cases, line alignment, overflow, missing-date filters, source permissions, receipt separation, focus, task colors, date boundaries, customer balances, invoices, history, split dates, retention, six tools, refresh and source equality',flush=True)
 
 if __name__=='__main__':
     main()
