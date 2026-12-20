@@ -272,7 +272,7 @@
          projectName:id(ref.group.projectName),
          billingDate:id(ref.row.billingDate),dueDate:'',
          confirmed:false,amountCents:amount,
-         invoice:id(evidence?.invoice),
+         invoice:id(evidence?.invoice),reasonCode:id(evidence?.reasonCode),
          reason:id(evidence?.reason)||'尚無有效放款日期，請確認建商付款條件及原單',
          cycleCutoffDate:'',cycleNote:'',cycleProvisional:false
        });
@@ -296,6 +296,53 @@
        id(a.sourceNo).localeCompare(id(b.sourceNo)));
    }
    return out;
+ }
+ // Only the already verified missing-date bucket is eligible. Never scan
+ // other buckets or add rendered currency. Missing evidence stays unclassified.
+ const reasonsByPanel=new WeakMap();
+ const reasonCodes=['date','unset','disabled','cycle','other'];
+ function missingBreakdown(items,total){
+   if(!Array.isArray(items)||!items.length||!Number.isSafeInteger(total)||total<=0)return null;
+   const groups=new Map(),seen=new Set(),keys=[];
+   for(const key of ['all',...reasonCodes])groups.set(key,{count:0,sum:0,customers:new Map()});
+   for(const item of items){
+     const amount=item?.amountCents,customer=id(item?.customerId),key=id(item?.id);
+     if(!key||seen.has(key)||!customer||!Number.isSafeInteger(amount)||amount<=0||
+        item.dueDate!==''||item.confirmed!==false||amount>total-groups.get('all').sum)return null;
+     seen.add(key);
+     const code=reasonCodes.includes(item.reasonCode)?item.reasonCode:'other';
+     keys.push(code);
+     for(const name of ['all',code]){
+       const group=groups.get(name);
+       group.sum=add(group.sum,amount);
+       group.count++;
+       const part=group.customers.get(customer)||{count:0,sum:0};
+       part.sum=add(part.sum,amount);
+       part.count++;
+       group.customers.set(customer,part);
+     }
+   }
+   if(groups.get('all').sum!==total)return null;
+   const options=[];
+   for(const [code,group] of groups){
+     if(!group.count)continue;
+     const subtotals=new Map();
+     for(const [customer,part] of group.customers)
+       subtotals.set(customer,Object.freeze({count:part.count,amount:format(part.sum)}));
+     options.push(Object.freeze({code,count:group.count,amount:format(group.sum),
+       forCustomer:key=>subtotals.get(key)}));
+   }
+   return Object.freeze({codes:Object.freeze(keys),options:Object.freeze(options)});
+ }
+ function bindReasons(panel,result){
+   const items=result.lists.missing;
+   if(!items.length)return;
+   const originals=panel.querySelectorAll('[data-k62-view="missing"] details.k62-item');
+   if(originals.length!==items.length||!items.every((r,i)=>
+      originals[i].dataset.k70Customer===r.customerId&&
+      originals[i].dataset.k62Item===JSON.stringify(['missing',r.id,i])))return;
+   const model=missingBreakdown(items,result.totals.missing);
+   if(model)reasonsByPanel.set(panel,model);
  }
  function markup(result){
    if(!result)return '<section class="k62-panel commission-panel" aria-label="K62 工程款核對提醒">'+
@@ -362,7 +409,7 @@
      const coverage=root.KushePaymentDateCoverageK59.summarize(rows);
      result=summarize(verified,coverage,rows,
        options.today===undefined?todayTaipei():options.today,
-       host.id==='dashboard'?root?.KusheCollectionEvidenceK74?.createLookup?.(data):undefined);
+       host.id==='dashboard'?root?.KusheCollectionEvidenceK74?.createLookup?.(data,{includeReasonCode:true}):undefined);
    }catch(_){result=null;}
    const wrapper=host.ownerDocument.createElement('div');
    wrapper.innerHTML=markup(result);
@@ -376,6 +423,7 @@
      // confirmed terms with forecasts. Label each verified original before
      // the dashboard mirrors it. Never derive dates from the rendered text.
      if(host.id==='dashboard'){
+       bindReasons(panel,result);
        // Bind to the actual K62 nodes, before grouping or mirroring. Never match by title.
        const attach=root?.KusheCollectionSourceK77?.createActions(data,rows);
        if(attach){
@@ -442,5 +490,6 @@
  }
  return Object.freeze({summarize,markup,mount,todayTaipei,retentionFor:panel=>retentionByPanel.get(panel),
    actionsFor:panel=>actionsByPanel.get(panel),
+   missingBreakdown,reasonsFor:panel=>reasonsByPanel.get(panel),
    customersFor:panel=>customerViews.get(panel),gapFor:item=>gapByDetail.get(item)});
 });
