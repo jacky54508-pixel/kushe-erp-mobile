@@ -16,13 +16,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the K78 parent and the six candidate files
+      - name: Verify both K79 commits and the six candidate files against K78
         shell: bash
         run: |
           set -euo pipefail
           export LC_ALL=C
           base=fd986d39a879d8d2392076955c6dc938ad2e0da2
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base"
+          first=5fce15edf055356e640ea64c4e59b53dcdd0b738
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $base"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          git diff --check "$first" HEAD
+          git diff --no-renames --name-only "$first" HEAD | sort > "$RUNNER_TEMP/k79-tablet"
+          sort <<'TABLET' | diff -u - "$RUNNER_TEMP/k79-tablet"
+          .github/workflows/k79-collection-layout.yml
+          .k69-tests/real_homepage.py
+          assets/css/collection-workbench-k69.css
+          index.html
+          TABLET
           git diff --check "$base" HEAD
           git diff --no-renames --name-only "$base" HEAD | sort > "$RUNNER_TEMP/k79-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k79-paths"
@@ -64,11 +74,12 @@ jobs:
           scripts, styles = [], []
           Assets().feed(Path('index.html').read_text(encoding='utf8'))
           def original(path):
-              return subprocess.check_output(['git', 'show', 'HEAD^:' + path])
+              return subprocess.check_output(['git', 'show', 'HEAD~2:' + path])
 
-          version = 'k79-layout-20261220-1'
+          versions = {'assets/js/payment-review-k62.js': 'k79-layout-20261220-1',
+                      'assets/css/collection-workbench-k69.css': 'k79-layout-20261220-2'}
           expected = original('index.html')
-          for name in ('assets/js/payment-review-k62.js', 'assets/css/collection-workbench-k69.css'):
+          for name, version in versions.items():
               old = name + '?v=k78-reasons-20261220-1'
               new = name + '?v=' + version
               if expected.count(old.encode()) != 1:

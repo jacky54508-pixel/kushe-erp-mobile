@@ -687,6 +687,7 @@ dialog.k77-dialog .k77-receipt-retention strong{color:#135c61}
 #dashboard.k69-enterprise .k79-line .k74-evidence{
   grid-column:1/-1;gap:3px 8px;margin:0;line-height:1.45;
 }
+#dashboard.k69-enterprise .k79-line .k74-reason{text-wrap:balance}
 #dashboard.k69-enterprise .k79-line .k79-terms{
   grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;
 }
@@ -702,7 +703,7 @@ dialog.k77-dialog .k77-receipt-retention strong{color:#135c61}
 }
 @container collection-lines (min-width:40rem){
   #dashboard.k69-enterprise .k69-inline-details details.k62-item > summary.k79-line{
-    grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) clamp(15rem,29cqi,21rem) 10px;
+    grid-template-columns:minmax(0,1.1fr) minmax(12rem,1fr) clamp(13.5rem,29cqi,21rem) 10px;
     gap:0 12px;padding:9px 14px;
   }
   #dashboard.k69-enterprise .k79-line .k79-origin{grid-column:1/3}

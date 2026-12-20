@@ -350,6 +350,7 @@ def check_line_layout(page,key,width):
         if(key==='missing'?date.textContent!=='日期待確認':!/^\d{4}-\d{2}-\d{2}$/.test(date.textContent))
           return {error:'incorrect date',date:date.textContent};
         const bounds=line.getBoundingClientRect(),price=textBox(amount),when=textBox(date);
+        const reason=evidence?.querySelector('.k74-reason');
         const fits=el=>{
           const r=textBox(el);
           return r.width>0&&r.height>0&&r.left>=bounds.left-2&&r.right<=bounds.right+2&&
@@ -360,6 +361,8 @@ def check_line_layout(page,key,width):
           no:no.textContent.replace(/^原單 /,''),amount:amount.textContent.replace(/\s/g,''),
           right:price.right,inset:bounds.right-price.right,dateLeft:when.left,
           invoiceLeft:invoice?.getBoundingClientRect().left,
+          reasonLines:reason?Math.round(reason.getBoundingClientRect().height/
+            parseFloat(getComputedStyle(reason).lineHeight)):null,
           separate:price.left>=when.right-1||when.left>=price.right-1||
             price.top>=when.bottom-1||when.top>=price.bottom-1,
           fits:bounds.left>=-2&&bounds.right<=innerWidth+2&&fields.every(fits)&&
@@ -393,9 +396,11 @@ def check_line_layout(page,key,width):
             return max(values)-min(values)<=2
         check(all(-1<=r['inset']<=45 for r in rows) and aligned('right'),
               'K79 amount text must align at the far right',rows)
-        if width==1440:
+        if width in (1440,780):
             check(aligned('invoiceLeft') and aligned('dateLeft'),
                   'K79 desktop invoice or date columns displaced',rows)
+            check(all(r['reasonLines']==1 for r in rows),
+                  'K79 standard calendar explanations should fit on one line',rows)
         stress=measured['stress']
         check(stress and stress.get('fits') and stress['separate'] and
               slot.locator('details.k62-item').count()==3,
@@ -864,7 +869,7 @@ def main():
     check(dash.index("window.KushePaymentCalendar?.mount('#dashboard',vm.data);") <
           dash.index("window.KusheCollectionsK69?.mount('#dashboard');"),'K69 must mount after K50')
     for key in ('assets/js/collection-workbench-k69.js?v=k78-reasons-20261220-1',
-                'assets/css/collection-workbench-k69.css?v=k79-layout-20261220-1',
+                'assets/css/collection-workbench-k69.css?v=k79-layout-20261220-2',
                 'assets/js/payment-review-k62.js?v=k79-layout-20261220-1',
                 'assets/js/collection-source-k77.js?v=k77-source-20261219-1',
                 'assets/js/collection-evidence-k74.js?v=k78-reasons-20261220-1',
@@ -954,7 +959,7 @@ def main():
                           const primary=work?.querySelector('.k69-go-ar');
                           const list=work?.querySelector('.k69-list');
                           const sheet=[...document.styleSheets].some(s=>
-                            s.href?.includes('collection-workbench-k69.css?v=k79-layout-20261220-1'));
+                            s.href?.includes('collection-workbench-k69.css?v=k79-layout-20261220-2'));
                           return {
                             stylesheetLoaded:sheet,
                             metricCount:metrics.length,rowCount:rows.length,
