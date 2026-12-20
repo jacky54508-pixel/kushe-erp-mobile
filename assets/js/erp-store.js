@@ -2676,11 +2676,20 @@
   function commissionBasisAmounts(items=[]) {
     const taxRate=num(state.settings.defaultTax)||5;
     return (items||[]).reduce((totals,item)=>{
+      // Progress carries the contract price for reference. Its zero subtotal is intentional.
+      if(item?.pricingType==='lump_sum')return totals;
       const entered=Math.max(0,num(item?.subtotal)||num(item?.qty)*num(item?.inputPrice??item?.unitPrice??item?.price));
       const untaxed=Math.max(0,num(item?.untaxedSubtotal)||(item?.taxMode==='含稅'?Math.round(entered/(1+taxRate/100)):entered));
       const taxIncluded=item?.taxMode==='含稅'?entered:untaxed+Math.round(untaxed*taxRate/100);
       totals.preTax+=untaxed;totals.taxIncluded+=taxIncluded;return totals;
     },{preTax:0,taxIncluded:0});
+  }
+  const PROGRESS_COMMISSION_REVIEW='總價進度與原業績金額不一致，請先核對原施工與抽成紀錄。';
+  function progressCommissionNeedsReview(log) {
+    if(!log?.items?.some(item=>item?.pricingType==='lump_sum'))return false;
+    // groupTotal is the original work total, independent of later payroll basis changes.
+    const original=log.groupTotal??log.untaxedCommissionBaseAmount;
+    return original==null||Math.abs(num(original)-commissionBasisAmounts(log.items).preTax)>0.000001;
   }
   function projectCommissionBasisAmounts(employeeId,month,projectId) {
     const employee=String(employeeId||''),targetMonth=String(month||''),project=String(projectId||''),logs=(state.dailyLogs||[]).filter((log)=>String(log.employee||log.employeeId||'')===employee&&monthOf(log.date)===targetMonth&&String(log.project||log.projectId||'')===project);
@@ -2690,6 +2699,7 @@
       const taxIncludedBase=hasOwn(log,'taxIncludedCommissionBaseAmount')?num(log.taxIncludedCommissionBaseAmount):amounts.taxIncluded;
       totals.preTax+=preTaxBase;totals.taxIncluded+=taxIncludedBase;return totals;
     },{preTax:0,taxIncluded:0});
+    if(logs.some(progressCommissionNeedsReview))return {resolved:false,source:'daily',...daily,billingIds:[],billingNumbers:[],reason:PROGRESS_COMMISSION_REVIEW};
     const billableItems=logs.flatMap((log)=>(log.items||[]).filter((item)=>item.billable!==false&&item.pricingType!=='lump_sum'));
     const linkedIds=[...new Set(billableItems.map((item)=>String(item.billingId||'').trim()).filter(Boolean))];
     const hasLinked=linkedIds.length>0,hasMissingLink=billableItems.some((item)=>!String(item.billingId||'').trim());
@@ -2701,6 +2711,10 @@
       if(matches.length!==1)return {resolved:false,source:'billing',preTax:daily.preTax,taxIncluded:daily.taxIncluded,billingIds:linkedIds,billingNumbers:[],reason:matches.length?'billingId 對應多筆請款單':'billingId 找不到請款單'};
       const billing=matches[0];
       if(String(billing.project||billing.projectId||'')!==project)return {resolved:false,source:'billing',preTax:daily.preTax,taxIncluded:daily.taxIncluded,billingIds:linkedIds,billingNumbers:[],reason:'請款單案場與施工案場不一致'};
+      if(billing.sourceType==='mixed-pricing'||billing.sourceType==='quotation-progress'||billing.sourceContractRefs?.length||
+         billing.lines?.some(line=>line.pricingType==='lump_sum'||line.sourceContractRefs?.length)){
+        return {resolved:false,source:'billing',...daily,billingIds:linkedIds,billingNumbers:[],reason:'請款單含總價進度款，無法以整張請款金額重算實作抽成'};
+      }
       billings.push(billing);
     }
     return {
@@ -3167,6 +3181,7 @@
       if(problems.length)throw storeError(problems[0].message,problems[0].code==='DAILY_PAID_MONTH_UNVERIFIED'?problems[0].code:'DAILY_DRAFT_SOURCE_CHANGED');
     }
     const previous = editingBatchId ? batchRows(editingBatchId) : [];
+    if(previous.some(progressCommissionNeedsReview))throw new Error(PROGRESS_COMMISSION_REVIEW);
     const agreedRates=dailyAgreedRateInput(values,previous,editingBatchId);
     const strictLines=options?.strictRows===true?validateStrictDailyBatch(values,previous,options):null;
     if (previous.some((log) => log.billingId || (log.billingStatus && log.billingStatus !== '未請款'))) throw new Error('已進入請款流程的施工紀錄不可直接修改');
@@ -3383,6 +3398,7 @@
     const now=new Date().toISOString(),payrollDeltas=new Map();
     patches.forEach(({group,items},groupId)=>{
       const members=batchRows(batchId).filter(log=>(log.groupId||log.id)===groupId),oldItems=members[0].items,oldBasis=commissionBasisAmounts(oldItems),newBasis=commissionBasisAmounts(items),deltaPre=newBasis.preTax-oldBasis.preTax,deltaTax=newBasis.taxIncluded-oldBasis.taxIncluded,deltaGross=items.reduce((sum,row)=>sum+num(row.subtotal),0)-oldItems.reduce((sum,row)=>sum+num(row.subtotal),0),sorted=members.map(log=>log.employee).sort();
+      if(members.some(progressCommissionNeedsReview))fail(PROGRESS_COMMISSION_REVIEW);
       if(!Number.isFinite(newBasis.taxIncluded)||newBasis.taxIncluded>Number.MAX_SAFE_INTEGER||newBasis.preTax>Number.MAX_SAFE_INTEGER)fail('施工合計超過可儲存範圍');
       const prospectiveAgreementId=members[0]?.commissionAgreementId||'';
       if(prospectiveAgreementId&&(members.some(log=>log.commissionAgreementId!==prospectiveAgreementId)||commissionPolicyLifecycle(prospectiveAgreementId)))fail('新約定來源不一致或已定案，不能修改原工作');
@@ -5256,6 +5272,8 @@
   }
   function commissionAllocationReleaseState(row,allocation) {
     const sourceType=String(row?.sourceType||''),billingSet=new Map(),result={unlocked:false,releaseStatus:'來源待核對',billingIds:[],billingNumbers:[],customerId:String(row?.customer||''),customerName:'',projectId:String(row?.project||''),projectName:row?.projectName||'',receivedAmount:0,receivableAmount:0};
+    const logs=sourceType==='daily-log'&&row?.sourceId?(state.dailyLogs||[]).filter(log=>String(log.id||'')===String(row.sourceId)):[];
+    if(logs.some(progressCommissionNeedsReview)){result.releaseStatus='總價進度抽成待核對';return result}
     const explicitTerm=commissionPolicyRecords().commissionPaymentTerms.find(term=>term.commissionId===String(row?.id||''));
     if(row?.commissionPolicy===COMMISSION_POLICY||explicitTerm?.mode==='agreed-date'){
       const due=row?.commissionPolicy===COMMISSION_POLICY?row.paymentTerms?.dueDate:explicitTerm.agreedDueDate,terms=row?.commissionPolicy===COMMISSION_POLICY?row.paymentTerms?.terms:explicitTerm.reference;
@@ -5265,7 +5283,6 @@
       if(row.billingId)ids.add(String(row.billingId));result.billingIds=[...ids];result.billingNumbers=(state.billings||[]).filter(bill=>ids.has(String(bill.id))).map(bill=>String(bill.number||''));result.customerName=state.customers.find(customer=>String(customer.id)===result.customerId)?.name||'';return result;
     }
     if(sourceType==='daily-log'&&row?.sourceId){
-      const logs=(state.dailyLogs||[]).filter((log)=>String(log.id||'')===String(row.sourceId));
       if(logs.length!==1)return result;
       const targetHouse=String(allocation?.house||'未指定戶別'),items=(logs[0].items||[]).filter((item)=>{const house=String(item?.house||'').trim()||'未指定戶別',weight=Math.max(0,num(item?.untaxedSubtotal)||num(item?.qty)*num(item?.price));return house===targetHouse&&weight>0});
       if(!items.length)return result;
@@ -5550,10 +5567,12 @@
       const formalBasis=projectCommissionBasisAmounts(employeeId,month,projectId);
       if(!formalBasis.resolved)throw new Error(`此案場無法唯一核對正式請款金額：${formalBasis.reason||'請確認請款關聯'}`);
       const weights=targets.map((log)=>Math.max(0,commissionBasisAmounts(log.items||[]).preTax)),weightTotal=weights.reduce((sum,value)=>sum+value,0);
+      if(formalBasis.source==='billing'&&!weightTotal&&targets.some(log=>log.items?.some(item=>item.pricingType==='lump_sum')))throw new Error('缺少實作金額，無法分配請款抽成。');
       targets.forEach((log,index)=>{
         const sourceAmounts=commissionBasisAmounts(log.items||[]),ratio=formalBasis.source==='billing'?(weightTotal>0?weights[index]/weightTotal:1/targets.length):1,untaxedBase=formalBasis.source==='billing'?formalBasis.preTax*ratio:sourceAmounts.preTax,taxIncludedBase=formalBasis.source==='billing'?formalBasis.taxIncluded*ratio:sourceAmounts.taxIncluded,base=basis==='taxIncluded'?taxIncludedBase:untaxedBase,nextCommission=log.commissionEnabled===false?0:Math.round(base*num(log.rate)/100);
         log.untaxedCommissionBaseAmount=untaxedBase;log.taxIncludedCommissionBaseAmount=taxIncludedBase;log.commissionBasis=basis;log.commissionBaseAmount=base;log.commission=nextCommission;log.updatedAt=new Date().toISOString();
         const linked=(state.commissions||[]).filter((row)=>row.sourceType==='daily-log'&&String(row.sourceId||'')===String(log.id));
+        if(!linked.length&&!nextCommission&&log.items?.length&&log.items.every(item=>item.pricingType==='lump_sum'))return;
         if(linked.length!==1)throw new Error('抽成來源關聯不是唯一一筆，為避免帳務錯誤已停止修改。');
         Object.assign(linked[0],{untaxedAmount:num(log.untaxedPerformance??log.performance),commissionBasis:basis,commissionBaseAmount:base,rate:num(log.rate),commission:nextCommission,updatedAt:log.updatedAt});
       });
