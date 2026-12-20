@@ -12,10 +12,10 @@
   };
   const labels = Object.freeze({
     outstanding:'全部待收', all:'全部', claimable:'可請領', upcoming:'7 日內到期',
-    unplanned:'日期待確認', conditions_pending:'請領條件待確認', scheduled:'尚未到期',
+    pending_cheque:'支票待兌現', unplanned:'日期待確認', conditions_pending:'請領條件待確認', scheduled:'尚未到期',
     settled:'已收回', invalid:'資料待核對'
   });
-  const priority = {invalid:0, claimable:1, conditions_pending:2, upcoming:3, unplanned:4, scheduled:5, settled:6};
+  const priority = {invalid:0, claimable:1, conditions_pending:2, upcoming:3, unplanned:4, scheduled:5, pending_cheque:6, settled:7};
   let current = null;
   let lastDay = today();
 
@@ -23,11 +23,11 @@
     if (typeof store?.retentionClaimRows !== 'function') throw new Error('保留款請領功能尚未完整載入，請重新整理。');
     return data === undefined ? store.retentionClaimRows(receivableId, asOf) : store.retentionClaimRows(receivableId, asOf, data);
   }
-  function sumOpen(list) {
+  function sumOpen(list, excludePending = false) {
     let total = 0;
     for (const row of list) {
       if (!Number.isSafeInteger(row.outstanding) || row.outstanding < 0) return NaN;
-      total += row.outstanding;
+      total += excludePending ? row.availableToClaim ?? row.outstanding : row.outstanding;
       if (!Number.isSafeInteger(total)) return NaN;
     }
     return total;
@@ -91,7 +91,7 @@
     const id = esc(row.receivableId);
     const legacy = !row.hasPlan && row.legacyStatus === 'claimable' ? '<small>原紀錄：可請領；請另確認日期與條件。</small>' : '';
     const issue = row.reminderState === 'invalid' ? `<p class="retention-claim-issue">${esc((row.issues || []).map(item => typeof item === 'string' ? item : item.message || item.code).join('；') || '請先核對原請款與保留款紀錄。')}</p>` : '';
-    return `<article class="retention-claim-row" data-retention-row="${id}"><div class="retention-claim-party"><strong>${esc(row.projectName || '案場未填')}</strong><small>${esc(row.customerName || '客戶未填')} · ${esc(row.sourceNo || '單號未填')}</small>${legacy}</div><div class="retention-claim-date"><b>${esc(row.claimDate || '可請領日未設定')}</b>${badge(row)}<small>${row.conditionsConfirmed ? '請領條件已確認' : '請領條件尚未確認'}</small></div><div class="retention-claim-money"><small>尚待收回</small><strong>${money(row.outstanding)}</strong><small>已收回 ${money(row.retentionReceived)}</small></div><div class="retention-claim-actions"><button type="button" class="commission-secondary" data-retention-plan="${id}">${row.reminderState === 'invalid' || row.reminderState === 'settled' || !row.canSave ? '查看安排' : row.hasPlan ? '編輯安排' : '設定請領日'}</button>${Number.isFinite(row.outstanding) && row.outstanding > 0 && row.reminderState !== 'invalid' ? `<button type="button" class="commission-secondary" data-retention-collect="${id}">收保留款</button>` : ''}</div>${row.conditionNote ? `<p class="retention-claim-note">${esc(row.conditionNote)}</p>` : ''}${issue}</article>`;
+    return `<article class="retention-claim-row" data-retention-row="${id}"><div class="retention-claim-party"><strong>${esc(row.projectName || '案場未填')}</strong><small>${esc(row.customerName || '客戶未填')} · ${esc(row.sourceNo || '單號未填')}</small>${legacy}</div><div class="retention-claim-date"><b>${esc(row.claimDate || '可請領日未設定')}</b>${badge(row)}<small>${row.conditionsConfirmed ? '請領條件已確認' : '請領條件尚未確認'}</small></div><div class="retention-claim-money"><small>尚待收回</small><strong>${money(row.outstanding)}</strong><small>已收回 ${money(row.retentionReceived)}</small>${row.pendingRetentionReserved ? `<small>待收含支票 ${money(row.pendingRetentionReserved)} · 可再收 ${money(row.availableToClaim)}</small>` : ''}</div><div class="retention-claim-actions"><button type="button" class="commission-secondary" data-retention-plan="${id}">${row.reminderState === 'invalid' || row.reminderState === 'settled' || !row.canSave ? '查看安排' : row.hasPlan ? '編輯安排' : '設定請領日'}</button>${Number.isFinite(row.outstanding) && row.outstanding > 0 && row.reminderState !== 'invalid' ? `<button type="button" class="commission-secondary" data-retention-collect="${id}">${row.reminderState === 'pending_cheque' ? '查看支票' : '收保留款'}</button>` : ''}</div>${row.conditionNote ? `<p class="retention-claim-note">${esc(row.conditionNote)}</p>` : ''}${issue}</article>`;
   }
   function openManager(options = {}) {
     if (current?.busy) return;
@@ -101,7 +101,7 @@
     const filtered = all.filter(row => matches(row, selected)).sort((a, b) => (priority[a.reminderState] ?? 0) - (priority[b.reminderState] ?? 0) || String(a.claimDate || '9999').localeCompare(String(b.claimDate || '9999')) || String(a.sourceNo).localeCompare(String(b.sourceNo)));
     const open = all.filter(row => row.reminderState !== 'settled');
     const ready = all.filter(row => row.reminderState === 'claimable');
-    const body = `<div class="retention-claim-summary"><div><span>保留款待收</span><strong>${money(sumOpen(open))}</strong><small>${open.length} 筆</small></div><div><span>目前可請領</span><strong>${money(sumOpen(ready))}</strong><small>${ready.length} 筆 · 日期已到且條件已確認</small></div></div><p class="retention-claim-help">請依合約、驗收或保固約定填寫日期並確認請領條件。實際收到款項後，再使用「收保留款」登記。提醒顯示於 ERP 內，關閉網站時不會推播。</p><div class="retention-claim-filters"><label><span>請領狀態</span><select id="retentionClaimFilter">${Object.entries(labels).map(([value, label]) => `<option value="${value}"${selected.filter === value ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label><label><span>搜尋客戶／案場／單號／條件</span><input type="search" id="retentionClaimSearch" value="${esc(selected.query)}" placeholder="輸入關鍵字"></label></div><p class="retention-claim-count" aria-live="polite">符合 ${filtered.length} 筆 · 待收 ${money(sumOpen(filtered))}</p><div class="retention-claim-list">${filtered.map(rowMarkup).join('') || '<p class="retention-claim-empty">目前沒有符合條件的保留款。</p>'}</div>`;
+    const body = `<div class="retention-claim-summary"><div><span>保留款待收</span><strong>${money(sumOpen(open))}</strong><small>${open.length} 筆</small></div><div><span>目前可請領</span><strong>${money(sumOpen(ready, true))}</strong><small>${ready.length} 筆 · 日期已到且條件已確認</small></div></div><p class="retention-claim-help">請依合約、驗收或保固約定填寫日期並確認請領條件。待收含尚未兌現的支票，可請領金額已扣除這些票款。提醒顯示於 ERP 內，關閉網站時不會推播。</p><div class="retention-claim-filters"><label><span>請領狀態</span><select id="retentionClaimFilter">${Object.entries(labels).map(([value, label]) => `<option value="${value}"${selected.filter === value ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label><label><span>搜尋客戶／案場／單號／條件</span><input type="search" id="retentionClaimSearch" value="${esc(selected.query)}" placeholder="輸入關鍵字"></label></div><p class="retention-claim-count" aria-live="polite">符合 ${filtered.length} 筆 · 待收 ${money(sumOpen(filtered))}</p><div class="retention-claim-list">${filtered.map(rowMarkup).join('') || '<p class="retention-claim-empty">目前沒有符合條件的保留款。</p>'}</div>`;
     const ctx = shell('保留款請領安排', '依台灣日期 ' + today() + ' 顯示；涵蓋全部期間。', body, '<button type="button" class="commission-secondary" data-retention-close>關閉</button>');
     if (!ctx) return;
     ctx.manager = selected;
@@ -133,6 +133,10 @@
     let row;
     try { row = rows(receivableId).find(item => item.receivableId === receivableId); } catch (error) { reportError(error); return; }
     if (!row || row.reminderState === 'invalid' || !Number.isFinite(row.outstanding) || row.outstanding <= 0) { reportError(new Error('此筆保留款已更新，請重新開啟清單核對。')); return; }
+    if (row.reminderState === 'pending_cheque' && window.KusheCheques?.openManager) {
+      if (close(false)) window.KusheCheques.openManager({receivableId, filter:'pending'});
+      return;
+    }
     if (typeof window.KusheReceivables?.openRetentionReceipt !== 'function') { reportError(new Error('收款功能尚未完整載入，請重新整理。')); return; }
     if (!close(false)) return;
     window.KusheReceivables.openRetentionReceipt(receivableId);
@@ -246,7 +250,7 @@
     ];
     return types.flatMap(([state, type, tone]) => {
       const matching = all.filter(row => row.reminderState === state);
-      return matching.length ? [{type, tone, icon:'shield-check', count:matching.length, amount:sumOpen(matching), retentionFilter:state}] : [];
+      return matching.length ? [{type, tone, icon:'shield-check', count:matching.length, amount:sumOpen(matching, state !== 'invalid'), retentionFilter:state}] : [];
     });
   }
   document.addEventListener('click', event => {

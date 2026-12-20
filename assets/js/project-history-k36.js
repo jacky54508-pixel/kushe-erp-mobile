@@ -406,16 +406,22 @@
     receiptEvents(receipts, 'receipt', 'receipts');
     receiptEvents(retentionReceipts, 'retention_receipt', 'retentionReceipts');
 
+    const retentionIndex = index(retentionReceipts);
     const chequeRecords = ars.flatMap(ar => Array.isArray(ar.receivableCheques) ? ar.receivableCheques.filter(object).map(row => ({row, ar})) : []), chequeIds = new Map();
     for (const entry of chequeRecords) if (id(entry.row.id)) chequeIds.set(entry.row.id, [...(chequeIds.get(entry.row.id) || []), entry]);
     for (const [key, candidates] of chequeIds) {
       if (!candidates.some(entry => claimsProject(entry.ar) || arInfo(id(entry.ar.id)).projectId === projectId)) continue;
       const {row, ar} = candidates[0], relation = arInfo(id(ar.id));
-      if (candidates.length !== 1 || relation.error || row.schema !== 'kushe-receivable-cheque-v1' || !Number.isSafeInteger(row.revision) || row.revision < 1 || !agrees(row, relation) || row.receivableId && row.receivableId !== ar.id || !['pending', 'cleared', 'cancelled'].includes(row.status)) { notice('CHEQUE_SOURCE_UNRESOLVED', '支票識別、保存格式、原單歸屬或狀態待核對，未列為已收款。', [key]); continue; }
+      const retention = row.purpose === 'retention';
+      const validKind = retention ? row.schema === 'kushe-retention-cheque-v1' : row.schema === 'kushe-receivable-cheque-v1' && row.purpose === undefined;
+      if (candidates.length !== 1 || relation.error || !validKind || !Number.isSafeInteger(row.revision) || row.revision < 1 || !agrees(row, relation) || row.receivableId && row.receivableId !== ar.id || !['pending', 'cleared', 'cancelled'].includes(row.status)) { notice('CHEQUE_SOURCE_UNRESOLVED', '支票識別、保存格式、原單歸屬或狀態待核對，未列為已收款。', [key]); continue; }
       if (relation.projectId !== projectId) continue;
       if (row.status === 'cleared') {
-        const linkedReceipts = receiptIndex.get(id(row.receiptId)) || [], linked = linkedReceipts[0];
-        if (linkedReceipts.length !== 1 || linked.receivableId !== ar.id || linked.chequeId !== key || related(linked).error) {
+        const linkedReceipts = (retention ? retentionIndex : receiptIndex).get(id(row.receiptId)) || [], linked = linkedReceipts[0];
+        if (linkedReceipts.length !== 1 || linked.receivableId !== ar.id || linked.chequeId !== key || related(linked).error ||
+            retention && (row.retentionReceiptId !== linked.id || linked.retentionReceiptId !== linked.id ||
+              !id(row.bankTransactionId) || row.bankTransactionId !== linked.bankTransactionId ||
+              !text(row.number) || row.number !== linked.chequeNumber || !numeric(row.amount) || numeric(row.amount) !== numeric(linked.amount))) {
           notice('CHEQUE_CLEARANCE_UNRESOLVED', '支票標記已兌現，但找不到唯一且一致的實際收款關聯，已略過不明兌現紀錄。', [key, id(row.receiptId)]); continue;
         }
       }
@@ -423,7 +429,7 @@
       details.push(pair('票號', text(row.number) || '票號未填'), pair('票面日期', dateValue(row.dueDate) || '未記錄'), pair('紀錄性質', '票面金額為支票登記；實際兌現的收款另列。'));
       if (dateValue(row.clearedDate)) details.push(pair('已保存的兌現日期', row.clearedDate));
       const status = row.status === 'pending' ? state('pending', '待兌現', 'warning') : row.status === 'cancelled' ? state('cancelled', '已取消／退回', 'warning') : state('cleared', '已兌現；收款另列');
-      emit('cheque', row, {source, sourceIds: [key, ar.id, relation.billing.id, id(row.receiptId)], title: '支票登記 · ' + (text(row.number) || '票號未填'), date: date(row, 'receivedDate', source), dateLabel: '收票日期', status,
+      emit('cheque', row, {source, sourceIds: [key, ar.id, relation.billing.id, id(row.receiptId)], title: (retention ? '保留款支票登記 · ' : '支票登記 · ') + (text(row.number) || '票號未填'), date: date(row, 'receivedDate', source), dateLabel: '收票日期', status,
         amount: saved.value, amountSource: saved.source, amountLabel: '保存的票面金額', lineage: billLineage(relation), details});
     }
 
