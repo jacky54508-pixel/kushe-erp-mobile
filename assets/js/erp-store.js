@@ -3853,6 +3853,7 @@
       amount:totals.untaxed, tax:totals.tax, grossTotal:totals.grossTotal, preTaxAmount:totals.untaxed, taxAmount:totals.tax, taxIncludedAmount:totals.grossTotal,
       retention:totals.retention, retentionAmount:totals.retention, retentionRate:totals.retentionRate, retentionBase:totals.retentionBase, retentionEnabled:totals.retention>0,
       retentionMode:values.retentionMode||'none', retentionReceived:0, remainingRetention:totals.retention, retentionStatus:retentionState(totals.retention,0), total:totals.receivable,
+      ...(values.retentionMode==='custom'?{retentionCustom:Math.max(0,Math.round(num(values.retentionCustom)))}:{}),
       invoiceStatus:values.invoiceStatus==='no_invoice'?'no_invoice':String(values.invoiceNo||'').trim()?'invoiced':'invoice_pending',
       hasInvoice:values.invoiceStatus!=='no_invoice', invoiceNo:values.invoiceStatus==='no_invoice'?'':String(values.invoiceNo||'').trim(), invoiceDate:values.invoiceStatus==='no_invoice'?'':values.invoiceDate||'', status:'未收款', note:values.note||'',
       sourceType:sourceRefs.length&&canonicalContracts.length?'mixed-pricing':canonicalContracts.length?'quotation-progress':'daily-work', sourceItemRefs:sourceRefs.map((ref)=>cloneBillingRef(ref)),sourceContractRefs:canonicalContracts.map((ref)=>cloneBillingRef(ref)), createdAt:now, updatedAt:now
@@ -3996,6 +3997,8 @@
       for(const key of ['dueDate','paymentTerms'])if(hasOwn(values,key)){billingChanges[key]=confirmedCollection[key];receivableChanges[key]=confirmedCollection[key];}
     }
     // K32 COLLECTION EDIT END.
+    if(retentionMode==='custom')billingChanges.retentionCustom=Math.round(retentionCustom);
+    else delete billing.retentionCustom;
     Object.assign(billing,billingChanges);Object.assign(receivable,receivableChanges);
     syncBillingInvoiceRecord(billing,now);
     billingSourceRefs(billing).forEach((ref)=>availableSourceCopies(ref).forEach(({log,item})=>{if(item.billingId===billing.id){item.billingNo=number;syncLogBillingState(log)}}));
@@ -6630,7 +6633,7 @@
     if([untaxed,tax,grossTotal,retention,receivable].every(value=>value!==null)&&(untaxed+tax!==grossTotal||grossTotal-retention!==receivable))issues.push('已保存的未稅、稅額、保留款與應收合計不一致');
     return {untaxed,tax,grossTotal,retention,receivable,issues,read};
   }
-  function billingDocumentContext(id) {
+  function billingDocumentContext(id,{allowReopenPending=false}={}) {
     const key=String(id||''),matches=(state.billings||[]).filter(row=>String(row.id)===key);
     if(!key||matches.length!==1)throw new Error('找不到唯一請款單，請先核對資料');
     const billing=matches[0],issues=[],amounts=billingRecordedAmounts(billing);issues.push(...amounts.issues);
@@ -6651,7 +6654,9 @@
     if(invoice){
       if((invoice.billingId&&String(invoice.billingId)!==key)||(invoice.sourceType==='billing'&&invoice.sourceId&&String(invoice.sourceId)!==key))issues.push('發票來源關聯不一致');
       if((invoice.invoiceType&&invoice.invoiceType!=='output')||/進項/.test(String(invoice.type||'')))issues.push('來源發票不是銷項發票');
-      if(invoiceStatus(invoice.status,invoice.invoiceNumber||invoice.number)==='void')issues.push('來源發票已作廢，請先核對帳務');
+      // Turning off a pending invoice leaves an unnumbered void row for this bill.
+      const reopen=allowReopenPending&&billingInvoiceStatus(billing)==='no_invoice'&&!invoice.invoiceNumber&&!invoice.number;
+      if(!reopen&&invoiceStatus(invoice.status,invoice.invoiceNumber||invoice.number)==='void')issues.push('來源發票已作廢，請先核對帳務');
       const numbers=[billing.invoiceNo,ar?.invoiceNo,invoice.invoiceNumber,invoice.number].filter(value=>String(value||'').trim()).map(value=>String(value).trim());
       if(new Set(numbers).size>1)issues.push('請款、應收與發票號碼不一致');
       let invoiceExpected=amounts;
@@ -6779,13 +6784,52 @@
     // No line/source rewrites, AR/payment changes, or recalculation; only this documentary field.
     persist('補登歷史請款明細 '+billing.number,{billingId:billing.id,kind:'DOCUMENT_ONLY',revision:billing.historicalDetailSupplement.revision});return billing;
   }
+  // Only creation or explicit bill edits record the custom input. Never backfill it on load or issue.
+  function billingRetentionKind(billing) {
+    const retained=num(billing.retentionAmount??billing.retention),rate=num(billing.retentionRate);
+    if(billing.retentionMode!=='custom'){
+      if(['5','10'].includes(billing.retentionMode))return billing.retentionMode;
+      return retained>0?'custom_review':'none';
+    }
+    if(billing.retentionCustom!=null)return num(billing.retentionCustom)>0?'custom_amount':'custom_rate';
+    if(!rate)return 'custom_amount';
+    const base=billing.retentionBase==='preTax'?num(billing.preTaxAmount??billing.amount):num(billing.taxIncludedAmount??billing.grossTotal);
+    // Older forms accepted both fields. Equal results cannot identify the user's choice.
+    if(retained===Math.round(base*rate/100))return retained>0?'custom_review':'custom_rate';
+    return retained>0?'custom_amount':'custom_review';
+  }
+  function billingInvoicePreview(id,choice) {
+    const ctx=billingDocumentContext(id,{allowReopenPending:choice==='invoice_required'});
+    return invoiceChoiceAmounts(ctx,choice);
+  }
+  function invoiceChoiceAmounts({billing,amounts,ar,issues},choice) {
+    if(!['invoice_required','no_invoice'].includes(choice))throw new Error('請選擇開票條件');
+    const {untaxed,tax,grossTotal,retention,receivable}=amounts;
+    if(amounts.issues.length)throw new Error(amounts.issues.join('；'));
+    if((choice==='no_invoice')===(billingInvoiceStatus(billing)==='no_invoice'))return {untaxed,tax,grossTotal,retention,receivable};
+    if(billingNeedsRecordedTotals(billing))throw new Error('此請款已鎖定，不能切換開票條件');
+    if(issues.length||!ar)throw new Error(issues.join('；')||'找不到唯一對應應收帳款');
+    const kind=billingRetentionKind(billing);
+    const fixed=kind==='custom_amount'?num(billing.retentionCustom??retention):0;
+    const totals=calculateBilling({lines:billing.lines,taxMode:billing.taxMode,
+      invoiceStatus:choice==='no_invoice'?'no_invoice':'invoice_pending',
+      retentionMode:billing.retentionMode,retentionRate:billing.retentionRate,retentionBase:billing.retentionBase,retentionCustom:fixed});
+    if(kind==='custom_review'&&(billing.retentionMode!=='custom'||totals.retention!==retention))
+      throw new Error('此舊單的保留款方式不明，請先在編輯請款單確認自訂金額或自訂比例，再切換開票條件。');
+    if(fixed>totals.grossTotal)throw new Error('固定保留款超過切換後的請款總額，請先核對。');
+    return totals;
+  }
   function updateProtectedBillingInvoice(id,values) {
-    const ctx=billingDocumentContext(id),{billing,ar,invoice}=ctx;
+    const ctx=billingDocumentContext(id),{billing,ar}=ctx;
     const current=billingInvoiceStatus(billing),choice=values.invoiceChoice;
     if(!['no_invoice','invoice_required'].includes(choice)||(choice==='no_invoice')!==(current==='no_invoice'))throw new Error((ar&&pendingChequeAmount(ar)>0?'已有待兌現支票；':'')+'此請款金額已鎖定，不可透過發票設定切換稅務；只可更正票號與日期');
     if(!values.expectedSnapshot||values.expectedSnapshot!==ctx.snapshot)throw new Error('請款或關聯帳務已更新，請重新開啟核對後儲存發票資料');
     if(ctx.issues.length)throw new Error(ctx.issues.join('；'));
     if(current==='no_invoice')return billing;
+    return writeInvoiceMetadata(ctx,values);
+  }
+  function writeInvoiceMetadata({billing,ar,invoice},values) {
+    const current=billingInvoiceStatus(billing);
     if(!invoice)throw new Error('找不到唯一發票紀錄，請先核對來源');
     const number=String(values.invoiceNo??'').trim();if(number.length>50||/[\s\u0000-\u001f]/.test(number))throw new Error('請填有效發票號碼');
     if(current==='invoiced'&&!number)throw new Error('已開發票不可清空票號；請另行核對發票更正流程');
@@ -6804,15 +6848,24 @@
     requireStoreTransactionDraft(); const billing=state.billings.find((row)=>row.id===id);if(!billing)throw new Error('找不到請款單');
     if(billingAllowanceHistoryLock(id)){issueBillingInvoiceAfterAllowance(billing,values);return billing}
     if(billingNeedsRecordedTotals(billing))return updateProtectedBillingInvoice(id,values);
-    if(values.expectedSnapshot!==undefined&&values.expectedSnapshot!==billingDocumentContext(id).snapshot)throw new Error('請款資料已變更，請重新開啟核對');
-    const now=new Date().toISOString(),choice=values.invoiceChoice==='invoice_required'?'invoice_required':'no_invoice',number=choice==='no_invoice'?'':String(values.invoiceNo||'').trim(),date=choice==='no_invoice'?'':values.invoiceDate||billing.date||businessDate(new Date(now));
+    const ctx=billingDocumentContext(id,{allowReopenPending:values.invoiceChoice==='invoice_required'}),{ar}=ctx;
+    if(values.expectedSnapshot!==undefined&&values.expectedSnapshot!==ctx.snapshot)throw new Error('請款資料已變更，請重新開啟核對');
+    const choice=values.invoiceChoice;
+    if(!['invoice_required','no_invoice'].includes(choice))throw new Error('請選擇開票條件');
+    if((choice==='no_invoice')===(billingInvoiceStatus(billing)==='no_invoice')){
+      if(choice==='no_invoice')return billing;
+      if(ctx.issues.length)throw new Error(ctx.issues.join('；'));
+      return writeInvoiceMetadata(ctx,{...values,invoiceDate:values.invoiceDate||billing.invoiceDate||billing.date});
+    }
+    const now=new Date().toISOString(),number=choice==='no_invoice'?'':String(values.invoiceNo||'').trim(),date=choice==='no_invoice'?'':values.invoiceDate||billing.date||businessDate(new Date(now));
     const nextInvoiceStatus=choice==='no_invoice'?'no_invoice':number?'invoiced':'invoice_pending';
-    const totals=calculateBilling({lines:billing.lines||[],taxMode:billing.taxMode,invoiceStatus:nextInvoiceStatus,retentionMode:billing.retentionMode,retentionRate:billing.retentionRate,retentionBase:billing.retentionBase||'taxIncluded',retentionCustom:!billing.retentionBase&&billing.retentionMode==='custom'?billing.retention:undefined});
-    const ar=state.receivables.find((row)=>row.id===billing.receivableId||row.billingId===billing.id||String(row.sourceNo||'')===String(billing.number||''));
-    if(ar&&num(ar.received)>totals.receivable)throw new Error('切換後應收金額低於既有收款，請先確認收款紀錄');
+    const totals=invoiceChoiceAmounts(ctx,choice);
+    if(num(ar.received)>totals.receivable)throw new Error('切換後應收金額低於既有收款，請先確認收款紀錄');
     if(ar&&num(ar.received)+pendingChequeAmount(ar)>totals.receivable)throw new Error('切換後應收金額不足以保留待兌現支票，請先核對支票與請款條件');
     Object.assign(billing,{invoiceStatus:nextInvoiceStatus,hasInvoice:nextInvoiceStatus!=='no_invoice',invoiceNo:number,invoiceDate:date,amount:totals.untaxed,tax:totals.tax,grossTotal:totals.grossTotal,preTaxAmount:totals.untaxed,taxAmount:totals.tax,taxIncludedAmount:totals.grossTotal,retention:totals.retention,retentionAmount:totals.retention,retentionBase:totals.retentionBase,retentionStatus:retentionState(totals.retention,billing.retentionReceived,billing.retentionStatus),remainingRetention:Math.max(0,totals.retention-num(billing.retentionReceived)),total:totals.receivable,updatedAt:now});
     if(ar){Object.assign(ar,{invoiceNo:number,invoiceStatus:nextInvoiceStatus,taxMode:billing.taxMode==='含稅'?'含稅':'未稅',untaxedAmount:totals.untaxed,tax:totals.tax,grossTotal:totals.grossTotal,preTaxAmount:totals.untaxed,taxAmount:totals.tax,taxIncludedAmount:totals.grossTotal,retention:totals.retention,retentionAmount:totals.retention,retentionBase:totals.retentionBase,retentionStatus:retentionState(totals.retention,ar.retentionReceived,ar.retentionStatus),remainingRetention:Math.max(0,totals.retention-num(ar.retentionReceived)),amount:totals.receivable,status:num(ar.received)>=totals.receivable&&totals.receivable>0?'已收':num(ar.received)>0?'部分收款':'未收',updatedAt:now})}
+    ar.invoiceDate=date;
+    billing.retentionEnabled=ar.retentionEnabled=totals.retention>0;
     syncBillingInvoiceRecord(billing,now);
     persist(`更新請款單發票 ${billing.number}`);return billing;
   }
@@ -9320,6 +9373,7 @@
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;
+  Object.assign(rawStore,{billingInvoicePreview,billingRetentionKind});
   rawStore.materialUsageInventoryPreview=materialUsageInventoryPreview;
   rawStore.materialLineAmount=materialLineAmount;
   Object.assign(rawStore,{materialMonthlySettlementPreview,closeMaterialMonthlySettlement});
