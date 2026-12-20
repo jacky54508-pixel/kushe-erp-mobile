@@ -37,6 +37,13 @@
 #cloudSyncModal .cloud-sync-fingerprint { margin: 9px 0 0; color: #5c7080; font-size: 11px; }
 #cloudSyncModal footer { flex-wrap: wrap; }
 #cloudSyncModal footer button[hidden] { display: none !important; }
+body[data-route="settings"] #settingsApp #settingsBackup:disabled {
+  border-color: #d8e2e9;
+  background: #f1f4f7;
+  color: #647385;
+  cursor: not-allowed;
+  box-shadow: none;
+}
 @media (max-width: 540px) {
   #cloudSyncModal .cloud-sync-body { padding: 12px; gap: 10px; }
   #cloudSyncSummary { padding: 11px 12px; }

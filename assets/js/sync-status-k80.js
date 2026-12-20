@@ -21,7 +21,7 @@
 
   const labels = {
     trusted: ['公司信任裝置', '可保留本機快取。自動同步前會檢查雲端版本。', '請至系統設定手動下載 JSON'],
-    temporary: ['臨時裝置 · 雲端即時模式', '本次資料只留在記憶體，儲存須連線並通過版本檢查。先前的本機快取會保留。', '臨時裝置不提供 JSON 下載'],
+    temporary: ['臨時裝置 · 雲端即時模式', '本機不新增帳務快取，既有快取會保留。儲存須連線並通過雲端版本檢查。', '臨時裝置不提供 JSON 下載'],
     unknown: ['裝置模式待確認', '請確認登入帳號與裝置設定。', 'JSON 下載權限待確認']
   };
   const attention = {
@@ -98,11 +98,15 @@
     if (clear || !s.hasLocal) {
       text('cloudSyncLocalScore', dash);
       text('cloudSyncLocalTime', dash);
+    } else {
+      text('cloudSyncLocalTime', taipei(s.localUpdatedAt).slice(0, 16));
     }
     if (clear || !s.hasRemote) {
       const empty = !clear && s.code === 'REMOTE_EMPTY' && s.hasLocal;
       text('cloudSyncRemoteScore', empty ? '0' : dash);
       text('cloudSyncRemoteTime', empty ? '尚無資料' : dash);
+    } else {
+      text('cloudSyncRemoteTime', taipei(s.remoteUpdatedAt).slice(0, 16));
     }
     if (clear || !s.hasLocal && !s.hasRemote) {
       text('cloudSyncEmail', dash);

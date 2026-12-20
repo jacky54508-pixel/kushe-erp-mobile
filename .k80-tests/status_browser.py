@@ -154,6 +154,10 @@ def exercise(page, mode, width):
     check(text('cloudSyncLocalScore')==text('cloudSyncRemoteScore')=='1' and
           text('cloudSyncLocalLabel')==('此裝置' if trusted else '記憶體') and
           text('cloudSyncEmail')=='sync-review@example.invalid','Matched source details lost')
+    # Browser time zone is UTC. Both update times must agree with the
+    # Taiwan timestamp in settings and differ from the manual check time.
+    check(text('cloudSyncLocalTime')==text('cloudSyncRemoteTime')=='2026/12/01 08:00' and
+          '2026/12/01 08:00' in text('settingsApp'), 'Inconsistent update time zone')
     check(('公司信任裝置' if trusted else '臨時裝置') in text('cloudSyncMode') and
           'JSON' in text('cloudSyncBackupState') and
           text('cloudSyncAutoState')==text('settingsSyncAutoState') and
@@ -162,6 +166,11 @@ def exercise(page, mode, width):
                  '#cloudSyncMode, #cloudSyncState, #cloudSyncCheckedAt, #cloudSyncAutoState, '
                  '#cloudSyncMessage, #cloudSyncBackupState, .cloud-sync-modal footer button:visible')
     page.screenshot(path=str(OUT / f'{name}-sync.png'))
+    page.locator('#cloudSyncFingerprint').scroll_into_view_if_needed()
+    check(page.locator('#cloudSyncFingerprint').evaluate('''el=>{
+      const box=el.getBoundingClientRect(), body=el.closest('.cloud-sync-body').getBoundingClientRect();
+      return box.top>=body.top-1&&box.bottom<=body.bottom+1;
+    }'''), 'End of details not reachable')
     page.evaluate("()=>{k80Probe.online=false;window.dispatchEvent(new Event('offline'))}")
     check(text('cloudSyncCheckedAt')=='—' and '已離線' in text('cloudSyncState'),
           'Offline signal retained matched status')

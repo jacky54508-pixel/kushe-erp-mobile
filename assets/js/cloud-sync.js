@@ -2017,6 +2017,8 @@
         message: changed ? STATUS_TEXT.AUTH_CHANGED : status?.message,
         backupReady: !changed && Boolean(status?.backupReady),
         hasLocal: !changed && Boolean(status?.local), hasRemote: !changed && Boolean(status?.remote),
+        localUpdatedAt: !changed && status?.local?.time?.value,
+        remoteUpdatedAt: !changed && (status?.remote?.time?.value ?? Date.parse(status?.remoteUpdatedAt || '')),
         checkedAt: inspectionTimes.get(status)
       });
     } catch (_) { unavailableDisplay(); }

@@ -16,13 +16,25 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the K79 parent and eight candidate files
+      - name: Verify the K79 base, both K80 commits and eight candidate files
         shell: bash
         run: |
           set -euo pipefail
           export LC_ALL=C
           base=c92e723b23b2c36193b8e16848443927aa37190d
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base"
+          first=503dc8a86b14076598b86ee7585104212f5b6746
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $base"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          git diff --check "$first" HEAD
+          git diff --no-renames --name-only "$first" HEAD | sort > "$RUNNER_TEMP/k80-times"
+          sort <<'DISPLAY' | diff -u - "$RUNNER_TEMP/k80-times"
+          .github/workflows/k80-sync-status.yml
+          .k80-tests/status_browser.py
+          assets/css/sync-status-k80.css
+          assets/js/cloud-sync.js
+          assets/js/sync-status-k80.js
+          index.html
+          DISPLAY
           git diff --check "$base" HEAD
           git diff --no-renames --name-only "$base" HEAD | sort > "$RUNNER_TEMP/k80-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k80-paths"
