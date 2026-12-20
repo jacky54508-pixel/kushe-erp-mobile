@@ -29,21 +29,25 @@
     });
     return cents.every(v=>v!==null&&v===cents[0]);
   }
+  // Give each missing-date item ONE reason at the point the existing label
+  // is chosen. Do not parse localized display text, or substitute invoice dates.
   function missingReason(b,a,p,c,row){
-    if(!blank(a.dueDate)||!blank(b.dueDate))return '到期日需核對，請查原單及應收';
-    if(!id(row.billingDate))return '未填到期日，請款日期需核對';
+    if(!blank(a.dueDate)||!blank(b.dueDate))
+      return ['date','到期日需核對，請查原單及應收'];
+    if(!id(row.billingDate))return ['date','未填到期日，請款日期需核對'];
     const mode=Object.hasOwn(p,'paymentCalendarMode')?p.paymentCalendarMode:'inherit';
-    if(mode==='disabled')return '未填到期日，案場已停用放款週期';
-    if(mode==='unset')return '未填到期日，案場未選擇放款週期';
-    if(mode!=='inherit'&&mode!=='override')return unclear;
+    if(mode==='disabled')return ['disabled','未填到期日，案場已停用放款週期'];
+    if(mode==='unset')return ['unset','未填到期日，案場未選擇放款週期'];
+    if(mode!=='inherit'&&mode!=='override')return ['other',unclear];
     const rule=(mode==='override'?p:c).paymentCalendar;
     const scope=mode==='override'?'案場':'客戶';
-    // K57 already tried the applicable rule. Never pick another calendar
-    // or use a nearby invoice date as a substitute.
-    return '未填到期日，'+scope+(!rule||[false,'false',''].includes(rule.enabled)?
-      '未設定放款週期':'放款週期需核對');
+    if(!rule||[false,'false',''].includes(rule.enabled))
+      return ['unset','未填到期日，'+scope+'未設定放款週期'];
+    return ['cycle','未填到期日，'+scope+'放款週期需核對'];
   }
-  function createLookup(data){
+  function createLookup(data,{includeReasonCode=false}={}){
+    const evidence=(invoice,[reasonCode,reason])=>
+      includeReasonCode?{invoice,reason,reasonCode}:{invoice,reason};
     const ar=unique(data?.receivables,['id']),bill=unique(data?.billings,['id']);
     const customer=unique(data?.customers,['id']),project=unique(data?.projects,['id']);
     const invoices=data?.invoices;
@@ -92,8 +96,8 @@
         !agrees(a.billingId,b.id)||!agrees(b.receivableId,a.id)||!agrees(p.customer,c.id)||
         !agrees(a.sourceNo,row.sourceNo)||!agrees(b.number,row.sourceNo)||
         ![a,b].every(x=>agrees(x.customer,c.id)&&agrees(x.project,p.id)))
-        return {invoice:review,reason:unclear};
-      return {invoice:status(b,a,row),reason:missingReason(b,a,p,c,row)};
+        return evidence(review,['other',unclear]);
+      return evidence(status(b,a,row),missingReason(b,a,p,c,row));
     };
   }
   return Object.freeze({createLookup});

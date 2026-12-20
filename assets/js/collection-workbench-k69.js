@@ -90,7 +90,71 @@
       }
       section.append(...group.rows);
       copy.append(section);
+      group.section=section;
     }
+    return groups;
+  }
+  // Filter only the copies. The original K62 items keep their order and
+  // their K77 actions. Never match by display names or parse displayed money.
+  function reasonFilters(doc,copy,items,groups,model,prior){
+    if(!groups?.size||model?.codes.length!==items.length)return;
+    const note=copy.querySelector('.k62-clarification');
+    if(!note)return;
+    const [all,...reasons]=model.options;
+    if(all?.code!=='all'||all.count!==items.length||!reasons.length)return;
+    for(const [key,group] of groups){
+      const part=all.forCustomer(key);
+      group.count=group.section.querySelector('.k70-group-count');
+      group.amount=group.section.querySelector('.k74-subtotal');
+      if(part?.count!==group.rows.length||part.amount!==group.amount?.textContent)return;
+    }
+    const labels={
+      all:['全部','只篩選下方明細，首頁總額維持不變。'],
+      date:['原單日期待核對','請核對請款日期，以及原單與應收的到期日。'],
+      unset:['未設定週期','請確認客戶或案場是否約定請款日與放款日。'],
+      disabled:['案場已停用週期','此案場不套用放款週期，請以個別合約和原單為準。'],
+      cycle:['週期需核對','請核對請款日、結算日與約定放款日。'],
+      other:['其他待核對','請逐張查看原單，確認客戶、案場與付款條件。']
+    };
+    const bar=element(doc,'div','k78-reasons');
+    const result=element(doc,'div','k78-result');
+    result.setAttribute('role','status');
+    const buttons=new Map();
+    function choose(option){
+      const code=option.code;
+      for(const [name,button] of buttons)button.setAttribute('aria-pressed',String(name===code));
+      items.forEach((item,i)=>{item.hidden=code!=='all'&&model.codes[i]!==code;});
+      for(const [key,group] of groups){
+        const part=option.forCustomer(key);
+        group.section.hidden=!part;
+        if(!part)continue;
+        group.count.textContent=part.count+' 張';
+        group.amount.textContent=part.amount;
+      }
+      const [label,hint]=labels[code];
+      result.replaceChildren(
+        element(doc,'strong','',label+' · 共 '+option.count+' 張　'+option.amount),
+        element(doc,'span','',hint)
+      );
+    }
+    if(reasons.length>1){
+      const filters=element(doc,'div','k78-filters');
+      filters.setAttribute('role','group');
+      filters.setAttribute('aria-label','按待補日期原因篩選');
+      for(const option of model.options){
+        const button=element(doc,'button','',labels[option.code][0]);
+        button.type='button';
+        button.dataset.k78Filter=option.code;
+        button.append(element(doc,'span','',option.count+' 張'));
+        button.addEventListener('click',()=>choose(option));
+        buttons.set(option.code,button);
+        filters.append(button);
+      }
+      bar.append(filters);
+    }
+    bar.append(result);
+    choose(reasons.length===1?reasons[0]:reasons.find(o=>o.code===prior)||all);
+    note.replaceWith(bar);
   }
   // Disclosure state belongs to these elements only. Never persist customer
   // identifiers, reuse the prior panel's money, or infer a release date.
@@ -335,6 +399,8 @@
     const attach=api?.actionsFor?.(review);
     const subtotals=new Map((byCustomer?.groups||[]).map(g=>[g.key,g.missing]));
     let historyOpen=previous?.querySelector('#k69-inline-review details[data-k70-group="settled"]')?.open;
+    let priorReason=previous?.querySelector('#k69-inline-missing [data-k78-filter][aria-pressed="true"]')?.dataset.k78Filter;
+    const restoreFilterFocus=previous?.contains(doc.activeElement)&&doc.activeElement?.hasAttribute('data-k78-filter');
     let retention;
     function sync(){
       const selected=value(review.dataset.k62Selected);
@@ -379,7 +445,8 @@
           if(item.open&&gap)mirror();
           item.addEventListener('toggle',mirror);
         });
-        groupItems(doc,key,copy,projected,subtotals,historyOpen);
+        const groups=groupItems(doc,key,copy,projected,subtotals,historyOpen);
+        if(key==='missing')reasonFilters(doc,copy,projected,groups,api?.reasonsFor?.(review),priorReason);
         slot.appendChild(copy);
       });
     }
@@ -507,6 +574,8 @@
     host.dataset.k69ActiveTool=toolBefore;
     showSource();
     sync();
+    priorReason=undefined;
+    if(restoreFilterFocus)box.querySelector('[data-k78-filter][aria-pressed="true"]')?.focus({preventScroll:true});
     return true;
   }
   return Object.freeze({mount});

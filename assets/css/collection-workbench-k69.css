@@ -628,3 +628,36 @@ dialog.k77-dialog .k77-receipt-retention strong{color:#135c61}
   dialog.k77-dialog :is(.k77-totals,.k77-held) .k77-pair strong{text-align:right;font-size:.94rem}
   #dashboard.k69-enterprise .k77-action{min-height:44px}
 }
+
+/* K78 — the reason selection applies only to the open missing-date list. */
+#dashboard.k69-enterprise #k69-inline-missing :is(.k70-group,.k62-item)[hidden]{display:none!important}
+#dashboard.k69-enterprise .k78-reasons{
+  display:grid;gap:10px;min-width:0;padding:0 0 12px;border-bottom:1px solid var(--k69-line);
+}
+#dashboard.k69-enterprise .k78-filters{
+  display:flex;gap:7px;flex-wrap:wrap;min-width:0;
+}
+#dashboard.k69-enterprise .k78-filters button{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;
+  box-sizing:border-box;max-width:100%;min-width:0;min-height:38px;padding:7px 12px;
+  border:1px solid #cadbe6;border-radius:9px;background:#fff;color:#274c65;
+  font:inherit;font-size:.8rem;font-weight:650;line-height:1.45;white-space:normal;cursor:pointer;
+}
+#dashboard.k69-enterprise .k78-filters button span{
+  font-size:.75rem;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+#dashboard.k69-enterprise .k78-filters button:hover{border-color:#3375a1}
+#dashboard.k69-enterprise .k78-filters button[aria-pressed="true"]{
+  background:#194f71;border-color:#194f71;color:#fff;box-shadow:0 1px 2px #133f5c20;
+}
+#dashboard.k69-enterprise .k78-filters button:focus-visible{outline:2px solid #327ca8;outline-offset:2px}
+#dashboard.k69-enterprise .k78-result{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 16px;
+  min-width:0;color:#526e82;font-size:.78rem;line-height:1.55;
+}
+#dashboard.k69-enterprise .k78-result strong{color:#183f5a;font-size:.86rem;font-variant-numeric:tabular-nums}
+@media(max-width:600px){
+  #dashboard.k69-enterprise .k78-filters{gap:6px}
+  #dashboard.k69-enterprise .k78-filters button{min-height:42px;gap:4px;padding:7px 9px}
+  #dashboard.k69-enterprise .k78-result{flex-direction:column}
+}
