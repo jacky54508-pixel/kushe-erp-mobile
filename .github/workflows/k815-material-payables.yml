@@ -1,0 +1,109 @@
+name: K81.5A payment ownership, material statements and installments
+on:
+  push:
+    branches: [codex/k81-5a-payable-ownership-20261221]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  materials:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          base=2871f67d234d4073c6a92d8d54323f0e6d68307e
+          parent=e149d98dd8d4fdaca1ef611456e04978bb784fcd
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          test "$(git rev-list --parents -n 1 "$parent")" = "$parent $base"
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k815a-delta"
+          sort <<'DELTA' | diff -u - "$RUNNER_TEMP/k815a-delta"
+          .github/workflows/k815-material-payables.yml
+          .k815-tests/browser.py
+          .k815-tests/ownership.cjs
+          assets/js/payables.js
+          index.html
+          DELTA
+          git diff --check "$base" HEAD
+          git diff --no-renames --name-only "$base" HEAD | sort > "$RUNNER_TEMP/k815-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k815-paths"
+          .github/workflows/k815-material-payables.yml
+          .k815-tests/browser.py
+          .k815-tests/installments.cjs
+          .k815-tests/monthly.cjs
+          .k815-tests/ownership.cjs
+          .k815-tests/summary.cjs
+          .k815-tests/vendor.cjs
+          assets/js/dashboard.js
+          assets/js/erp-store.js
+          assets/js/materials.js
+          assets/js/payables.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          98ba09cde973180f70c4fdbb9f31bc080c06e02c06254282d6e8011581c465d5  .k815-tests/browser.py
+          d8236db4551b1059043091a88548dc28f0ff44873fcf6f95ef1618477284eeb7  .k815-tests/installments.cjs
+          476019ab5a6375ca42776694d240a429d8a30fcaf0f782ce129fd043580ad623  .k815-tests/monthly.cjs
+          aa5a380b38728592e5851dc491f44d5b9141051fa99e31926fc839d025e1438f  .k815-tests/ownership.cjs
+          5965ab3029181ba6232174d9f7e7ed120702fb275f8b09869b3cb9e78cc7bd74  .k815-tests/summary.cjs
+          78d20414915804cbeb0f223f9d3f7646212ac52b6a5e08aa50cce1ce8146041b  .k815-tests/vendor.cjs
+          1881ba630663eb966017559c6c5887ab18b5ad2fbfb964dcdc13f38fc1c38178  assets/js/dashboard.js
+          276f6f60c0419c92e74a686386b8e79f71793f9a7bb387da4176365d20d9eb15  assets/js/erp-store.js
+          e1632beb0106e383a6eaa4318a5ded833f584105933b34fb0868819537603198  assets/js/materials.js
+          27e938ba55707c5636b7602da22774eac3c17e5b281d50bf5a641eb82fcb09d1  assets/js/payables.js
+          d96e66a346190d2100202ce07967b14def0a2390cd6cd5753b02b6d12255b13e  index.html
+          HASHES
+          for f in assets/js/{dashboard,erp-store,materials,payables}.js .k815-tests/*.cjs; do node --check "$f"; done
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce the defects on K81.4 with synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          old=$(mktemp -d)
+          git archive HEAD^^ assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
+          cd "$old"
+          for suite in monthly installments vendor; do node "$root/.k815-tests/$suite.cjs" --baseline; done
+      - name: Reproduce order-dependent ownership on the PR 195 parent
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          old=$(mktemp -d)
+          git archive HEAD^ assets/js/payables.js | tar -x -C "$old"
+          cd "$old"
+          node "$root/.k815-tests/ownership.cjs" --pr195
+      - name: Check source links, tax, installments, reversal, bank totals and dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k815-tests/*.cjs .k46-tests/monthly_material_store.cjs .k47-tests/{material_rounding,input_invoice,release_upgrade}.cjs .k813-tests/{payables,views,cheques,payroll,cloud}.cjs .k814-tests/periods.cjs; do
+            node "$suite"
+          done
+      - name: Check desktop and mobile monthly subtotals, installment filters and vendor expansion
+        run: python .k815-tests/browser.py
+      - name: Exercise complete receipt, invoice and settlement forms on loopback only
+        run: |
+          set -euo pipefail
+          python .k46-tests/monthly_material_ui.py --output "$RUNNER_TEMP/k815/monthly"
+          python .k47-tests/invoice_material_ui.py --output "$RUNNER_TEMP/k815/invoices"
