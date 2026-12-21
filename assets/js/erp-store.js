@@ -1416,16 +1416,28 @@
       if(amountMismatch||netAmountMismatch)addIssue('payment',payment.id,'PAYMENT_BANK_AMOUNT_MISMATCH','BLOCKING',repair.SEMANTIC,'Payment 與銀行流水金額不一致。');
       return {id:payment.id,payableId:payment.payableId||'',amount:num(payment.amount),legacy:Boolean(payment.legacy),payableMatchCount:payableMatches.length,bankTransactionIds:bankMatches.map((row)=>row.id),orphanPayment,ambiguousPayment,missingBank,duplicateBank,duplicatePayment,amountMismatch,netAmountMismatch,repairClassification:orphanPayment||ambiguousPayment||duplicateBank||duplicatePayment?repair.MANUAL:missingBank||amountMismatch||netAmountMismatch?repair.SEMANTIC:null};
     });
+    const verifiedMonthlyReceipts=new Set();
     const payableAudit=payables.map((payable)=>{
       const payablePayments=payments.filter((payment)=>financialAuditText(payment.payableId)===financialAuditText(payable.id)),inputInvoices=invoices.filter((invoice)=>(invoice.invoiceType==='input'||/進項/u.test(financialAuditText(invoice.type)))&&(financialAuditText(invoice.payableId||invoice.sourceId)===financialAuditText(payable.id)||legacyInvoicePayable(invoice)===payable)),usageIds=new Set((payable.usageIds||[]).map(financialAuditText).filter(Boolean)),linkedMaterials=materialUsages.filter((usage)=>financialAuditText(usage.payableId)===financialAuditText(payable.id)||usageIds.has(financialAuditText(usage.id))||financialAuditText(payable.sourceId)&&financialAuditText(usage.id)===financialAuditText(payable.sourceId)),sourceType=financialAuditText(payable.sourceType),expectsMaterial=/material|inventory|usage/i.test(sourceType)||/材料/u.test(financialAuditText(payable.category)),linkedInventory=inventoryReceipts.filter((receipt)=>financialAuditText(receipt.payableId)===financialAuditText(payable.id)),inventorySource=sourceType==='inventory-receipt',inventoryLinkMatch=linkedInventory.length===1&&financialAuditText(linkedInventory[0].id)===financialAuditText(payable.sourceId)&&financialAuditMoneyEqual(linkedInventory[0].amount,payable.amount)&&inventoryReceiptAmountMatches(linkedInventory[0],financialAuditMoneyEqual);
       let materialLinkMismatch=inventorySource?!inventoryLinkMatch:expectsMaterial&&!linkedMaterials.length||usageIds.size>linkedMaterials.filter((usage)=>usageIds.has(financialAuditText(usage.id))).length;
+      if(sourceType==='manual-payable'&&!usageIds.size&&!linkedMaterials.length&&!linkedInventory.length)materialLinkMismatch=false;
       if(sourceType==='material-monthly'){
-        try{materialMonthlySettlementPreview(payable.id);materialLinkMismatch=false}
+        try{
+          const verified=materialMonthlySettlementPreview(payable.id);
+          for(const row of verified.receipts)verifiedMonthlyReceipts.add(row.id);
+          materialLinkMismatch=false;
+        }
         catch(_){materialLinkMismatch=true}
       }
       const invoiceAmountChecks=inputInvoices.map((invoice)=>{
         const payableNet=sourceType==='material-monthly'?payable.settlementNetAmount:num(financialAuditFirst(payable,['preTaxAmount','amount'],0)),invoiceNet=num(financialAuditFirst(invoice,['netAmount','amount'],0)),invoiceGross=num(financialAuditFirst(invoice,['grossAmount','total'],invoiceNet+num(financialAuditFirst(invoice,['taxAmount','tax'],0)))),explicitPayableGrossValues=(sourceType==='material-monthly'?['settlementGrossAmount']:['grossTotal','taxIncludedAmount']).filter((key)=>financialAuditHas(payable,key)).map((key)=>num(payable[key])),netMatch=financialAuditMoneyEqual(payableNet,invoiceNet),explicitGrossMatch=explicitPayableGrossValues.every((value)=>financialAuditMoneyEqual(value,invoiceGross));
-        return {invoiceId:financialAuditText(invoice.id||invoice.invoiceId),payableNet,invoiceNet,invoiceGross,explicitPayableGrossValues,netMatch,explicitGrossMatch,mismatch:!netMatch||!explicitGrossMatch};
+        // A single purchase may be entered at the tax-inclusive invoice total.
+        // Do not apply that exception to inferred links or monthly statements.
+        const grossBasis=inventorySource&&inventoryLinkMatch&&invoice.taxMode==='含稅'
+          &&invoiceGross===payable.amount&&coherentPurchaseInvoice(invoice,payable);
+        const mismatch=(!netMatch&&!grossBasis)||!explicitGrossMatch
+          ||(sourceType==='material-monthly'&&!coherentPurchaseInvoice(invoice,payable));
+        return {invoiceId:financialAuditText(invoice.id||invoice.invoiceId),payableNet,invoiceNet,invoiceGross,explicitPayableGrossValues,netMatch,explicitGrossMatch,grossBasis,mismatch};
       }),invoiceMismatch=invoiceAmountChecks.some((row)=>row.mismatch),orphanPayable=!payablePayments.length&&!inputInvoices.length&&!linkedMaterials.length&&!linkedInventory.length&&Boolean(sourceType)&&!/^manual/u.test(sourceType);
       if(orphanPayable)addIssue('payable',payable.id,'ORPHAN_PAYABLE','WARNING',repair.MANUAL,'Payable 找不到付款、發票或來源資料。');
       if(invoiceMismatch)addIssue('payable',payable.id,'PAYABLE_INVOICE_MISMATCH','BLOCKING',repair.SEMANTIC,'Payable 與進項發票金額不一致。');
@@ -1476,7 +1488,10 @@
       if(matches.length!==1)addIssue('inventory',receipt.id,'INVENTORY_RECEIPT_MATERIAL_MISSING','BLOCKING',repair.MANUAL,'材料入庫紀錄找不到唯一材料主檔。');
       if(quantity<=0)addIssue('inventory',receipt.id,'INVENTORY_RECEIPT_NONPOSITIVE','BLOCKING',repair.SEMANTIC,'材料入庫數量必須大於 0。');
       if(!amountChainMatch)addIssue('inventory',receipt.id,'INVENTORY_RECEIPT_CHAIN_MISMATCH','BLOCKING',repair.SEMANTIC,'材料入庫 beforeStock + quantity 不等於 afterStock。');
-      if(receipt.accountingMode==='purchase-receipt'&&!payables.some((payable)=>payable.id===receipt.payableId&&payable.sourceType==='inventory-receipt'&&payable.sourceId===receipt.id))addIssue('inventory',receipt.id,'INVENTORY_RECEIPT_PAYABLE_MISSING','BLOCKING',repair.MANUAL,'採購入庫找不到對應應付來源。');
+      const monthly=receipt.settlementMode==='monthly-tax';
+      const linked=monthly?verifiedMonthlyReceipts.has(receipt.id)
+        :payables.some(p=>p.id===receipt.payableId&&p.sourceType==='inventory-receipt'&&p.sourceId===receipt.id);
+      if((monthly||receipt.accountingMode==='purchase-receipt')&&!linked)addIssue('inventory',receipt.id,'INVENTORY_RECEIPT_PAYABLE_MISSING','BLOCKING',repair.MANUAL,'採購入庫無法核對唯一的應付來源，請檢查原單及月結明細。');
       return {id:financialAuditText(receipt.id),materialId,materialMatchCount:matches.length,quantity,beforeStock:before,afterStock:after,amountChainMatch};
     });
     const inventoryUsageAudit=materialUsages.filter((usage)=>usage.inventoryDeductedAt).map((usage)=>{
@@ -3669,6 +3684,15 @@
       &&vendorIds.length>0&&vendorIds.every((value)=>value===String(payable.vendor||''))
       &&Boolean(sourceNo)&&sourceNos.includes(sourceNo);
   }
+  function coherentPurchaseInvoice(row,payable) {
+    const {netAmount:net,taxAmount:tax,grossAmount:gross}=row;
+    return row.invoiceType==='input'&&row.sourceType==='payable'&&row.sourceId===payable.id&&row.payableId===payable.id
+      &&row.vendorId===payable.vendor&&(!row.vendor||row.vendor===payable.vendor)
+      &&Boolean(payable.payableNo)&&row.sourceNo===payable.payableNo
+      &&[net,tax,gross].every(value=>Number.isSafeInteger(value)&&value>=0)&&net>0&&net+tax===gross
+      &&[ ['amount',net], ['tax',tax], ['total',gross] ].every(([field,value])=>!hasOwn(row,field)||row[field]===value)
+      &&inputInvoiceMatchesPayableAmount(row,payable);
+  }
   function legacyInvoicePayable(row) {
     const directId=String(row.sourceId||row.payableId||'').trim();
     if(directId){
@@ -3769,8 +3793,8 @@
       : '此應付無法新增進項發票。已有發票請從原列編輯，廠商月結請先完成結帳。');
     const row=existing||{id:uid(),invoiceId:'',createdAt:now};
     let amounts;
+    requireClosedMonthlyMaterialPayable(payable);
     if(payable.sourceType==='material-monthly'){
-      requireClosedMonthlyMaterialPayable(payable);
       const linked=state.invoices.filter(item=>item.payableId===payable.id||item.sourceType==='payable'&&item.sourceId===payable.id);
       if(id?linked.length!==1||linked[0]!==existing||existing.id!==id:linked.length!==0)throw new Error('月結已有發票或來源已變動，請重新開啟這筆發票核對');
       const taxMode=values.taxMode;
@@ -5350,7 +5374,10 @@
       (state[key]||[]).some(row=>row!==payment&&String(row.bankTransactionId||'')===tid)))
       throw new Error('此銀行流水同時對應其他收付款，請先核對');
     const ids=[tx.sourceId,tx[alias]].filter(Boolean);
-    if(!ids.length||ids.some(value=>String(value)!==pid)||bankEntrySide(tx)!=='expense'||
+    const direct=ledger===payableLedger&&payment.legacy===true&&tx.sourceType==='payable';
+    const linked=direct?tx.sourceId===payment.payableId&&(!tx[alias]||tx[alias]===payment.id)
+      :ids.length>0&&ids.every(value=>String(value)===pid);
+    if(!linked||bankEntrySide(tx)!=='expense'||
       String(tx.date||'')!==String(payment.date||'')||
       hasAccountingValue(tx,ledger.target)&&String(tx[ledger.target])!==String(payment[ledger.target])||
       hasAccountingValue(tx,'feePayer')&&tx.feePayer!==payment.feePayer)
@@ -5373,6 +5400,26 @@
     const paid=safeReceiptMoneySum(rows.map(p=>strictReceiptMoney(p.amount,'應付付款金額',{minimum:1})),'付款合計');
     if(paid!==strictReceiptMoney(payable.paid??0,'已付金額')||paid>strictReceiptMoney(payable.amount,'應付金額'))
       throw new Error('應付帳款的已付金額與付款明細不一致，請先核對原單');
+    if(payable.sourceType==='material-monthly'){
+      const invoices=state.invoices.filter(i=>i.payableId===payable.id||i.sourceType==='payable'&&i.sourceId===payable.id);
+      if(invoices.length>1||invoices.some(i=>!coherentPurchaseInvoice(i,payable)))
+        throw new Error('月結進項發票的來源或金額與應付不一致，請核對原單');
+    }
+    // Check all earlier installments in both directions before changing even one debit.
+    const verified=new Set(),keys=new Set();
+    for(const row of rows){
+      const key=String(row.idempotencyKey||'').trim();
+      if(key&&keys.has(key))throw new Error('同一筆應付有重複的付款識別碼，請先核對');
+      if(key)keys.add(key);
+      const legacy=row.legacy===true&&row.id==='legacy-'+payable.id&&row.bankTransactionId
+        &&state.bankTransactions.find(tx=>tx.id===row.bankTransactionId&&tx.sourceType==='payable');
+      const plan=legacy?verifyDebit(row,legacy,payableLedger,'paymentId',['payable']):payablePaymentMutationPlan(row);
+      if(verified.has(plan.transaction))throw new Error('多筆付款對應同一筆銀行流水，請先核對');
+      verified.add(plan.transaction);
+    }
+    if(state.bankTransactions.some(tx=>!verified.has(tx)&&(String(tx.payableId||'')===String(payable.id)
+      ||tx.sourceType==='payable'&&String(tx.sourceId)===String(payable.id))))
+      throw new Error('這筆應付仍有銀行流水找不到對應付款明細，請先核對');
   }
   async function addPayablePayment(values) {
     requireStoreTransactionDraft();
@@ -7927,15 +7974,28 @@
     const {vendor,settlementMonth:month,settlementStatus:status}=payable;
     const groups=state.payables.filter(row=>row.sourceType==='material-monthly'&&row.vendor===vendor&&row.settlementMonth===month);
     if(groups.length!==1||!vendor||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!['open','closed'].includes(status))throw new Error('廠商、月份或月結狀態不一致，請核對');
+    collectionDate(payable.date,'材料月結應付日期');
+    if(!payable.id||payable.sourceId!==payable.id||payable.date.slice(0,7)!==month||state.vendors.filter(v=>v.id===vendor).length!==1)
+      throw new Error('月結應付的來源、日期或廠商不一致，請核對');
+    // Count across statements. A receipt must not be claimed by two months or by a separate payable.
+    const counts=(rows,field)=>{
+      const result=new Map();
+      for(const row of rows)if(row[field])result.set(row[field],(result.get(row[field])||0)+1);
+      return result;
+    };
+    const materialIds=counts(state.materials,'id'),ids=counts(state.inventoryReceipts,'id');
+    const keys=counts(state.inventoryReceipts,'idempotencyKey');
+    const singleSources=new Set(state.payables.filter(row=>row.sourceType==='inventory-receipt').map(row=>row.sourceId));
     const receipts=[];
-    const ids=new Set();
     for(const source of state.inventoryReceipts){
       const belongs=source.settlementMode==='monthly-tax'&&source.vendor===vendor&&String(source.date||'').slice(0,7)===month;
       if(!belongs&&source.payableId!==payableId)continue;
-      if(!belongs||source.payableId!==payableId||!source.id||ids.has(source.id)||!source.material||source.quantity<=0||!Number.isFinite(source.quantity)
-        ||!inventoryReceiptAmountMatches(source))throw new Error('材料月結入庫來源或金額不一致，請核對');
+      if(!belongs||source.payableId!==payableId||source.accountingMode!=='purchase-receipt'||ids.get(source.id)!==1
+        ||singleSources.has(source.id)||(source.idempotencyKey&&keys.get(source.idempotencyKey)!==1)
+        ||materialIds.get(source.material)!==1||(source.materialId&&source.materialId!==source.material)
+        ||source.quantity<=0||!Number.isFinite(source.quantity)||!inventoryReceiptAmountMatches(source))
+        throw new Error('材料月結入庫來源或金額不一致，請核對');
       collectionDate(source.date,'材料入庫日期');
-      ids.add(source.id);
       const {id,date,material,materialName,quantity,unit,unitPrice,amount}=source;
       receipts.push({id,date,material,materialName,quantity,unit,unitPrice,amount});
     }
@@ -7985,8 +8045,21 @@
     return {...preview,status:'closed'};
   }
   function requireClosedMonthlyMaterialPayable(payable) {
-    if(payable.sourceType!=='material-monthly')return;
-    if(materialMonthlySettlementPreview(payable.id).status!=='closed')throw new Error('請先核對並確認廠商材料月結');
+    if(payable.sourceType==='material-monthly'){
+      if(materialMonthlySettlementPreview(payable.id).status!=='closed')throw new Error('請先核對並確認廠商材料月結');
+      return;
+    }
+    if(payable.settlementMonth||hasOwn(payable,'settlementNetAmount')
+      ||state.inventoryReceipts.some(row=>row.payableId===payable.id&&row.settlementMode==='monthly-tax'))
+      throw new Error('材料月結應付來源不明，請核對原單');
+    if(payable.sourceType==='inventory-receipt'){
+      const rows=state.inventoryReceipts.filter(row=>row.payableId===payable.id||row.id===payable.sourceId),source=rows[0];
+      if(rows.length!==1||!source.id||source.id!==payable.sourceId||source.payableId!==payable.id||source.settlementMode
+        ||source.vendor!==payable.vendor||!financialAuditMoneyEqual(source.amount,payable.amount)
+        ||!inventoryReceiptAmountMatches(source,financialAuditMoneyEqual)
+        ||state.payables.some(other=>other!==payable&&other.sourceType==='inventory-receipt'&&other.sourceId===source.id))
+        throw new Error('單筆入庫與應付資料不一致，請核對原單');
+    }
   }
   async function recordInventoryReceiptPayable(receiptId, values={}) {
     requireStoreTransactionDraft();
@@ -8018,6 +8091,7 @@
       }else if(payable.sourceType!=='inventory-receipt'||payable.sourceId!==receipt.id||num(payable.amount)!==num(receipt.amount))throw new Error('入庫重送內容或應付關聯不同，請重新核對');
       return receipt;
     }
+    collectionDate(date,'材料入庫日期');
     const price=inventoryPurchasePrice(quantity,values.unitPrice);
     const beforeStock=Math.max(0,num(material.stock)),afterStock=inventoryQuantityTotal([beforeStock,quantity]);
     if(!Number.isFinite(afterStock)||afterStock>Number.MAX_SAFE_INTEGER)throw new Error('入庫後庫存超出有效範圍');

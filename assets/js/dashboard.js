@@ -203,7 +203,7 @@
     const store=window.KuSheERPStore;
     return typeof store?.monthlyPayrollGroups==='function'&&store.getState?.()===data?store.monthlyPayrollGroups():null;
   }
-  function paidPayrollFallback(data, month) {
+  function paidPayrollFallback(data, month, countedSalary) {
     const grouped=dashboardPayrollGroups(data),payments=data.salaryPayments||[],transactions=data.bankTransactions||[],seen=new Set();
     if(!grouped)return sum((data.payroll||[]).filter(row=>row.month===month&&isPayrollPaid(row)),row=>row.total);
     let total=0;
@@ -217,6 +217,7 @@
       if(!date||date.slice(0,7)!==month)return;
       const debit=transaction?number(transaction.actualDebit??transaction.amount):payment.actualDebit!==undefined&&payment.actualDebit!==null&&payment.actualDebit!==''?number(payment.actualDebit):number(payment.amount)+(payment.feePayer==='company'?Math.max(0,number(payment.fee)):0);
       total+=Math.max(0,debit);
+      if(debit>0&&paymentId&&payment.payrollId)countedSalary.push(payment);
     };
     grouped.forEach(group=>{
       const records=group.records||[],ids=new Set((group.recordIds||records.map(row=>row.id)).map(text)),recordBankIds=new Set(records.map(row=>text(row.paymentTransactionId)).filter(Boolean));
@@ -245,8 +246,21 @@
         : /收入|收款|入帳|收回|income/i.test(label) ? 1 : /支出|付款|薪資|expense/i.test(label) ? -1 : 0;
       return flow * number(row.amount ?? row.actualCredit ?? row.actualDebit);
     });
-    const paidPayables = sum(data.payables.filter((row) => inMonth(row, month, ['payDate', 'date']) && paidAP(row) > 0), paidAP);
-    const paidPayroll = paidPayrollFallback(data, month);
+    const countedSalary = [];
+    const paidPayroll = paidPayrollFallback(data, month, countedSalary);
+    // Some old payroll records also created an AP summary. Deduplicate only a
+    // unique, reciprocal link to a salary payment already counted this month.
+    const mirrorsSalary = ap => {
+      if(!/payroll|salary/i.test(ap.sourceType||'')||!ap.id||!ap.sourceId||!ap.payDate)return false;
+      const wages=(data.payroll||[]).filter(row=>row.id===ap.sourceId);
+      const paid=countedSalary.filter(row=>row.payrollId===ap.sourceId);
+      return wages.length===1&&wages[0].payableId===ap.id&&paid.length===1
+        &&data.payables.filter(row=>row.id===ap.id).length===1
+        &&paid[0].date===ap.payDate&&number(paid[0].amount)===paidAP(ap)
+        &&!(data.payments||[]).some(row=>row.payableId===ap.id&&row.legacy!==true);
+    };
+    const paidPayables = sum(data.payables.filter((row) => inMonth(row, month, ['payDate', 'date'])
+      && paidAP(row) > 0 && !mirrorsSalary(row)), paidAP);
     return monthCollections(data, month) - paidPayables - paidPayroll;
   }
   function bankTotal(data) { return sum(data.banks, (row) => text(row.balance) ? number(row.balance) : number(row.openingBalance) + number(row.income) - number(row.expense)); }
@@ -283,7 +297,7 @@
     const revenueBasis = data.billings.some(row => inMonth(row, month)
       && row.amount == null && row.untaxedAmount == null) ? '稅額待核對' : '未稅';
     const openAR = financialReceivables.filter((row) => row.financial?.valid===false||arAmount(row) > paidAR(row));
-    const openAP = data.payables.filter((row) => apAmount(row) > paidAP(row));
+    const openAP = data.payables.filter((row) => !/payroll|salary/i.test(row.sourceType || '') && apAmount(row) > paidAP(row));
     const outstandingAR = sum(openAR, (row) => Math.max(0, arAmount(row) - paidAR(row)));
     const outstandingAP = sum(openAP, (row) => Math.max(0, apAmount(row) - paidAP(row)));
     const monthAR = financialReceivables.filter((row) => inMonth(row, month));
