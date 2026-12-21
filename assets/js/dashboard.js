@@ -371,9 +371,13 @@
     };
   }
 
+  function revenueLabel(vm) {
+    return vm.revenueBasis === '未稅' ? `${vm.month} 未稅營業額` : `${vm.month} 營業額（稅額待核對）`;
+  }
+
   function renderKpis(vm) {
     const cards = [
-      ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], [`${vm.month} 營業額（${vm.revenueBasis}）`, vm.revenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
+      ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], [revenueLabel(vm), vm.revenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
       [`${vm.month} 已收本金`, vm.collected, 'collected', 'receivables', 'blue', 'arrow-down-to-line'], ['目前未收帳款', vm.outstandingAR, 'ar', 'receivables', 'orange', 'circle-dollar-sign'],
       ['目前應付帳款', vm.outstandingAP, 'ap', 'payables', 'red', 'arrow-up-from-line'], [`${vm.month} 淨現金流`, vm.cash, 'cash', 'banks', 'teal', 'wallet']
     ];
@@ -474,7 +478,7 @@
     // Scope captions describe the existing calculations; no date filter or value changes here.
     $('#todayLabel').textContent=`首頁月份 ${vm.month}`;
     const trendLabel=$('#trendCurrent').parentElement.firstChild;
-    if(trendLabel?.nodeType===Node.TEXT_NODE)trendLabel.nodeValue=`${vm.month} 營業額（${vm.revenueBasis}） `;
+    if(trendLabel?.nodeType===Node.TEXT_NODE)trendLabel.nodeValue=`${revenueLabel(vm)} `;
     $('#dashboard .structure-panel .panel-header h2').textContent=`${vm.month} 應收單結算`;
     $('#dashboard .payroll-panel .panel-header h2').textContent=`${vm.month} 人事成本概況`;
     $('#trendCurrent').textContent = money(vm.revenue); const d = vm.deltas.revenue; $('#trendDelta').textContent = d.text; $('#trendDelta').className = d.className;

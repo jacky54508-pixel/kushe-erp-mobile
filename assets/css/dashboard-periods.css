@@ -73,5 +73,7 @@
   #principalSources dl > div:last-of-type { padding-bottom: 0; }
   #principalSources dt { flex: none; }
   #principalSources dd { margin: 0; font-size: 1rem; text-align: right; }
-  #dashboard .ar-scope { padding: 12px 14px 0; }
+  #dashboard .ar-scope { padding: 12px 14px 0; text-wrap: balance; }
+  #dashboard .kpi-label { font-size: clamp(.75rem, 3.55vw, .875rem); }
+  #dashboard .kpi-value { font-size: clamp(1.125rem, 5.5vw, 1.375rem); }
 }

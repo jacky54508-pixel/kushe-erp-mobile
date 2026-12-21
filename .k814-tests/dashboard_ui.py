@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = Path('/tmp/k814-ui')
 OUT.mkdir(exist_ok=True)
 html = (ROOT / 'index.html').read_text(encoding='utf-8')
-version = 'k81-4-periods-20261221-1'
+version = 'k81-4-periods-20261221-2'
 for path in ['assets/js/dashboard.js', 'assets/css/dashboard-periods.css']:
     assert html.count(path + '?v=' + version) == 1
 html = re.sub(r'<script\b.*?</script>', '', html, flags=re.S | re.I)
@@ -92,6 +92,11 @@ def run(browser, width):
     check('unsettled', text('#structureOpen'), '$900,000')
     check('scope', text('.structure-panel h2'), '2026-12 應收單結算')
     check('width', fit(), [])
+    check('short revenue label', text('#kpiGrid .tone-green .kpi-label'), '2026-12 未稅營業額')
+    if width in (390, 1440):
+        check('first row alignment', page.locator('#kpiGrid .kpi-value').evaluate_all(
+            "nodes => Math.abs(nodes[0].getBoundingClientRect().top - nodes[1].getBoundingClientRect().top) < 1"
+        ), True)
     if width in (1440, 390):
         for name, selector in [('overview', '#kpiGrid'), ('sources', '#principalSources'),
                                ('settlement', '.structure-panel')]:

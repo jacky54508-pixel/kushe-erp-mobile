@@ -22,7 +22,9 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           base=6a4472436fd2a3e5a58f000d981c267dfd373fc1
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base"
+          parent=fb230ba37dd0f0ebde3b2788c4cc314734ca712b
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          test "$(git rev-list --parents -n 1 HEAD^)" = "$parent $base"
           git diff --check "$base" HEAD
           git diff --no-renames --name-only "$base" HEAD | sort > "$RUNNER_TEMP/k814-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k814-paths"
@@ -34,11 +36,11 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
-          df1ec092ba0135625cd6378ee755ce7024241ef27f45169aafd9952f3a7c6462  .k814-tests/dashboard_ui.py
+          d209dcab48bca9b0ced1b56e63d144b05ea119506ae4e9841f1e272113c45538  .k814-tests/dashboard_ui.py
           a59a7085c94883f318a388c835ed61f63d043f7d55a851c9d2fe257c76db0751  .k814-tests/periods.cjs
-          e8ff132d0eb393045dbb0db5e77304add2520c4fda3d61c25ee22ec7b44be308  assets/css/dashboard-periods.css
-          f85a4e06e4936e9c5755157c5caaf8ee660e2de67652eadfb7bad4fc64238cbe  assets/js/dashboard.js
-          354396d8b06193c4b4babed6124996bdab3e5d31eba8b729d548f9edd8511ead  index.html
+          a74dac81d14e86c9db5160950cbd9e24eba6c8d891e454dd47ccae5d67a004be  assets/css/dashboard-periods.css
+          e7fa984eb911ec9b115d63d0b3d8d214d50b516a135967a83ef6772407c5c05b  assets/js/dashboard.js
+          146ab4afdf71f81b8556d7ba18895aaf4ec0c8984bb90599e031dac73eb56e37  index.html
           HASHES
           node --check assets/js/dashboard.js
           node .k814-tests/periods.cjs
