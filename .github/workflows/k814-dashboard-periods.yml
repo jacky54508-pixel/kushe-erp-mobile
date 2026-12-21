@@ -1,0 +1,69 @@
+name: K81.4 dashboard balances and receipt periods
+on:
+  push:
+    branches: [codex/k81-4-dashboard-periods-20261221]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  dashboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          base=6a4472436fd2a3e5a58f000d981c267dfd373fc1
+          parent=fb230ba37dd0f0ebde3b2788c4cc314734ca712b
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          test "$(git rev-list --parents -n 1 HEAD^)" = "$parent $base"
+          git diff --check "$base" HEAD
+          git diff --no-renames --name-only "$base" HEAD | sort > "$RUNNER_TEMP/k814-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k814-paths"
+          .github/workflows/k814-dashboard-periods.yml
+          .k814-tests/dashboard_ui.py
+          .k814-tests/periods.cjs
+          assets/css/dashboard-periods.css
+          assets/js/dashboard.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          d209dcab48bca9b0ced1b56e63d144b05ea119506ae4e9841f1e272113c45538  .k814-tests/dashboard_ui.py
+          a59a7085c94883f318a388c835ed61f63d043f7d55a851c9d2fe257c76db0751  .k814-tests/periods.cjs
+          a74dac81d14e86c9db5160950cbd9e24eba6c8d891e454dd47ccae5d67a004be  assets/css/dashboard-periods.css
+          e7fa984eb911ec9b115d63d0b3d8d214d50b516a135967a83ef6772407c5c05b  assets/js/dashboard.js
+          146ab4afdf71f81b8556d7ba18895aaf4ec0c8984bb90599e031dac73eb56e37  index.html
+          HASHES
+          node --check assets/js/dashboard.js
+          node .k814-tests/periods.cjs
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Compare bank, dashboard and report totals on synthetic records
+        run: node .k813-tests/views.cjs
+      - name: Verify the actual dashboard with a memory-only Store at four widths
+        run: python .k814-tests/dashboard_ui.py
+      - name: Save synthetic dashboard screenshots and results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k814-synthetic-dashboard
+          path: /tmp/k814-ui/
+          if-no-files-found: error
+          retention-days: 7
