@@ -160,7 +160,10 @@
   }
   function monthCollections(data, month) {
     const receipts = data.receipts.filter((row) => inMonth(row, month));
-    if (receipts.length) return sum(receipts, (row) => row.amount);
+    // In a month without bank rows, never infer a deposit from an employee's
+    // custody date. The actual handover belongs to its own transaction month.
+    if (receipts.length) return sum(receipts.filter(row => row.collectionType !== 'employee_cash'
+      && actualCollectionMonth(data, row) === month), row => row.netAmount ?? row.amount);
     const transactions = data.bankTransactions.filter((row) => inMonth(row, month) && incomeTx(row) && collectionTx(row));
     if (transactions.length) return sum(transactions, (row) => row.amount);
     return sum(data.receivables.filter((row) => inMonth(row, month, ['receiptDate'])), paidAR);
@@ -202,12 +205,20 @@
   }
   function monthCash(data, month) {
     const rows = data.bankTransactions.filter((row) => inMonth(row, month));
-    if (rows.length) return sum(rows.filter(incomeTx), (row) => row.amount) - sum(rows.filter(expenseTx), (row) => row.amount);
+    if (rows.length) return sum(rows, row => {
+      const direction = text(row.direction).toLowerCase();
+      const label = text(row.type) + ' ' + text(row.category);
+      const type = text(row.type).toLowerCase();
+      const flow = ['in','income'].includes(direction) ? 1 : ['out','expense'].includes(direction) ? -1
+        : ['in','income','收入'].includes(type) ? 1 : ['out','expense','支出'].includes(type) ? -1
+        : /收入|收款|入帳|收回|income/i.test(label) ? 1 : /支出|付款|薪資|expense/i.test(label) ? -1 : 0;
+      return flow * number(row.amount ?? row.actualCredit ?? row.actualDebit);
+    });
     const paidPayables = sum(data.payables.filter((row) => inMonth(row, month, ['payDate', 'date']) && paidAP(row) > 0), paidAP);
     const paidPayroll = paidPayrollFallback(data, month);
     return monthCollections(data, month) - paidPayables - paidPayroll;
   }
-  function bankTotal(data) { return sum(data.banks, (row) => number(row.balance) || (number(row.openingBalance) + number(row.income) - number(row.expense))); }
+  function bankTotal(data) { return sum(data.banks, (row) => text(row.balance) ? number(row.balance) : number(row.openingBalance) + number(row.income) - number(row.expense)); }
   function delta(current, previous) {
     if(!Number.isFinite(current)||!Number.isFinite(previous))return {text:'待核對',className:'neutral'};
     if (!previous) return { text: '—', className: 'neutral' };

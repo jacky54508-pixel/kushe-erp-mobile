@@ -26,6 +26,7 @@
     normal: { label: '正常', group: 'normal' },
     'missing-bank': { label: '缺少銀行交易', group: 'abnormal' },
     'missing-source': { label: '來源資料不存在', group: 'abnormal' },
+    conflict: { label: '銀行資料不一致', group: 'abnormal' },
     mismatch: { label: '金額不一致', group: 'abnormal' },
     duplicate: { label: '疑似重複入帳', group: 'abnormal' },
     'history-normal': { label: '歷史資料－金額正常', group: 'normal' },
@@ -62,11 +63,15 @@
   }
 
   function transactionDirection(row) {
-    if (row?.direction === 'in') return 'in';
-    if (row?.direction === 'out') return 'out';
+    const direction = cleanId(row?.direction).toLowerCase();
+    if (['in','income'].includes(direction)) return 'in';
+    if (['out','expense'].includes(direction)) return 'out';
+    const explicit = cleanId(row?.type).toLowerCase();
+    if (['in','income','收入'].includes(explicit)) return 'in';
+    if (['out','expense','支出'].includes(explicit)) return 'out';
     const text = `${row?.type || ''} ${row?.category || ''}`;
-    if (/收入|收款|入帳|收回/.test(text)) return 'in';
-    if (/支出|付款|薪資/.test(text)) return 'out';
+    if (/收入|收款|入帳|收回|income/i.test(text)) return 'in';
+    if (/支出|付款|薪資|expense/i.test(text)) return 'out';
     return '';
   }
 
@@ -109,7 +114,7 @@
   function customerCounterparty(transaction, fallback = '', state = store.getState(), sourceRow = null, kind = '') {
     if (typeof store.customerDisplayName !== 'function') return fallback;
     const row = transaction || {}, sourceType = cleanId(row.sourceType);
-    if (['payable', 'salary'].includes(kind) || ['payable', 'payable-payment', 'payable_payment', 'payroll', 'salary_payment'].includes(sourceType)
+    if (['payable', 'salary', 'commission'].includes(kind) || ['payable', 'payable-payment', 'payable_payment', 'payroll', 'salary_payment'].includes(sourceType)
       || transactionDirection(row) === 'out' || [row.vendor, row.vendorId, row.employee, row.employeeId, row.payableId, row.payrollId].some(cleanId)) return fallback;
 
     // Display names follow only unique, consistent receipt identities; accounting links stay untouched.
@@ -150,7 +155,7 @@
   }
 
   function sourceBankAmount(row, kind) {
-    if (row?.actualDebit !== undefined && ['payable', 'salary'].includes(kind)) return store.num(row.actualDebit);
+    if (row?.actualDebit !== undefined && ['payable', 'salary', 'commission'].includes(kind)) return store.num(row.actualDebit);
     if (row?.netAmount !== undefined && ['receipt', 'retention'].includes(kind)) return store.num(row.netAmount);
     const amount = store.num(row?.amount);
     const fee = Math.max(0, store.num(row?.fee));
@@ -168,6 +173,7 @@
     if (kind === 'retention') return '保留款收款';
     if (kind === 'payable') return '廠商付款';
     if (kind === 'salary') return '薪資付款';
+    if (kind === 'commission') return '案場抽成';
     return '歷史銀行交易';
   }
 
@@ -179,24 +185,23 @@
       receipt: new Set(['receipt', 'receivable_receipt']),
       retention: new Set(['retention_receipt']),
       payable: new Set(['payable-payment', 'payable_payment']),
+      commission: new Set(['project_commission_settlement']),
       salary: new Set(['salary_payment'])
     }[kind] || new Set();
     return (cleanId(transaction?.sourceId) === id && aliases.has(sourceType))
       || (kind === 'receipt' && cleanId(transaction?.receiptId) === id)
       || (kind === 'retention' && cleanId(transaction?.retentionReceiptId) === id)
+      || (kind === 'commission' && cleanId(transaction?.commissionSettlementId) === id)
       || (kind === 'salary' && cleanId(transaction?.salaryPaymentId) === id);
   }
 
   function sourceTransactions(state, row, kind) {
-    const id = cleanId(row?.id);
     const transactionId = cleanId(row?.bankTransactionId);
-    const matches = collection(state, 'bankTransactions').filter((transaction) => {
+    // Filtering once counts each physical row, including repeated transaction IDs.
+    return collection(state, 'bankTransactions').filter((transaction) => {
       return (transactionId && cleanId(transaction.id) === transactionId)
         || transactionReferencesSource(transaction, row, kind);
     });
-    const unique = new Map();
-    matches.forEach((transaction) => unique.set(cleanId(transaction.id) || transaction, transaction));
-    return [...unique.values()];
   }
 
   function sourceContext(state, row, kind, transaction) {
@@ -219,6 +224,9 @@
       party ||= source?.vendorName || vendor?.name || '';
       project ||= source?.projectName || '';
       sourceNo ||= source?.payableNo || source?.sourceNo || '';
+    } else if (kind === 'commission') {
+      party ||= row.employeeName || '';
+      project ||= row.projectName || '';
     } else if (kind === 'salary') {
       source = collection(state, 'payroll').find((item) => cleanId(item.id) === cleanId(row.payrollId));
       const employee = collection(state, 'employees').find((item) => cleanId(item.id) === cleanId(source?.employee));
@@ -262,20 +270,57 @@
     return { ...item, statusLabel: statusMeta.label, statusGroup: statusMeta.group, searchText };
   }
 
+  function verifiedDeductionOnly(row) {
+    if (row.collectionType === 'employee_cash' || row.bankId || row.bankAccountId || row.bankTransactionId
+      || ![row.cashAmount, row.amount, row.netAmount, row.fee].every(value => value === 0)
+      || !Array.isArray(row.deductions) || !row.deductions.length
+      || !row.deductions.every(d => Number.isSafeInteger(d?.amount) && d.amount > 0)) return false;
+    const total = row.deductions.reduce((sum, d) => sum + d.amount, 0);
+    return Number.isSafeInteger(total) && total === row.deductionAmount && total === row.settlementAmount;
+  }
+
+  function bankConflict(state, row, kind, transaction) {
+    const direction = transactionDirection(transaction);
+    const type = cleanId(transaction.type).toLowerCase();
+    const typed = ['收入','in','income'].includes(type) ? 'in' : ['支出','out','expense'].includes(type) ? 'out' : '';
+    if (direction !== sourceDirection(kind) || (typed && typed !== direction))
+      return '銀行交易收支方向與原單不符，請核對。';
+    const sourceKey = {receipt:'receiptId',retention:'retentionReceiptId',payable:'paymentId',
+      salary:'salaryPaymentId',commission:'commissionSettlementId'}[kind];
+    if (!row.legacy && [transaction.sourceId,transaction[sourceKey]].some(v => cleanId(v) && cleanId(v) !== cleanId(row.id)))
+      return '銀行流水的來源編號與原單不符，請核對。';
+    const date = row.handedOverAt || row.date;
+    if (date && transaction.date && date !== transaction.date) return '銀行入帳日期與原單不符，請核對。';
+    if (row.fee != null && transaction.fee != null && store.num(row.fee) !== store.num(transaction.fee)
+      || row.feePayer && transaction.feePayer && row.feePayer !== transaction.feePayer)
+      return '銀行手續費或負擔方式與原單不符，請核對。';
+    const ids = [row.bankId,row.bankAccountId,row.handoverBankId,transaction.bankId,transaction.bankAccountId].map(cleanId).filter(Boolean);
+    if (new Set(ids).size !== 1 || !transactionBankId(transaction) || collection(state,'banks').filter(b => cleanId(b.id) === ids[0]).length !== 1)
+      return '銀行帳戶與原單不符或無法唯一辨識，請核對。';
+    if (cleanId(row.bankTransactionId) && cleanId(row.bankTransactionId) !== cleanId(transaction.id))
+      return '原單指定的交易與銀行流水編號不符，請核對。';
+    return '';
+  }
+
   function sourceReconciliationItem(state, row, kind) {
     const legacy = row?.legacy === true;
-    if(kind==='receipt'&&row?.collectionType==='employee_cash'&&row?.handoverStatus==='pending'){
+    const matches = sourceTransactions(state, row, kind);
+    const pending = kind === 'receipt' && row.collectionType === 'employee_cash' && row.handoverStatus === 'pending';
+    if (pending && !matches.length) {
       const context=sourceContext(state,row,kind,null),employee=collection(state,'employees').find((item)=>cleanId(item.id)===cleanId(row.collectorEmployeeId)),collector=employee?.name||row.collectorEmployeeName||'未指定員工';
       return finishReconciliationItem({id:`source:${kind}:${cleanId(row.id)}`,date:row.date||'',status:'employee-cash-pending',direction:'in',sourceKind:kind,sourceLabel:'員工現金代收',party:context.party,project:context.project,sourceNo:context.sourceNo,accountingAmount:store.receiptCashAmount?store.receiptCashAmount(row):store.num(row.cashAmount??row.amount),bankAmount:null,difference:null,description:`${collector} 代收現金，目前仍待繳回公司；這筆尚未產生銀行交易，屬正常待辦狀態。`,transactionIds:[],sourceId:cleanId(row.id),rawSourceType:'employee_cash_pending'});
     }
     const employeeCashCompleted=kind==='receipt'&&row?.collectionType==='employee_cash'&&row?.handoverStatus==='completed',employee=employeeCashCompleted?collection(state,'employees').find((item)=>cleanId(item.id)===cleanId(row.collectorEmployeeId)):null,collector=employee?.name||row?.collectorEmployeeName||'未指定員工';
-    const matches = sourceTransactions(state, row, kind);
+    const deduction = kind === 'receipt' && verifiedDeductionOnly(row);
     const expected = sourceBankAmount(row, kind);
     const bankTotal = matches.reduce((sum, transaction) => sum + transactionAmount(transaction), 0);
     const linkMismatch = matches.length === 1 && !transactionReferencesSource(matches[0], row, kind);
     let status = 'normal';
-    if (!matches.length) status = legacy ? 'history-pending' : 'missing-bank';
+    const conflict = matches.length !== 1 ? '' : (pending || deduction)
+      ? '這筆帳務不應有銀行流水，請先核對。' : bankConflict(state, row, kind, matches[0]);
+    if (!matches.length) status = deduction ? 'normal' : legacy ? 'history-pending' : 'missing-bank';
     else if (matches.length > 1) status = 'duplicate';
+    else if (conflict) status = 'conflict';
     else if (linkMismatch) status = 'history-pending';
     else if (Math.round(bankTotal) !== Math.round(expected)) status = 'mismatch';
     else if (legacy || isHistoricalTransaction(matches[0], row)) status = 'history-normal';
@@ -287,14 +332,15 @@
       status,
       direction: sourceDirection(kind),
       sourceKind: legacy ? 'history' : kind,
-      sourceLabel: employeeCashCompleted ? '員工代收繳回' : reconciliationSourceLabel(kind, legacy),
+      sourceLabel: deduction ? '客戶扣款' : employeeCashCompleted ? '員工代收繳回' : reconciliationSourceLabel(kind, legacy),
       party: context.party,
       project: context.project,
       sourceNo: context.sourceNo,
       accountingAmount: expected,
       bankAmount: matches.length ? bankTotal : null,
       difference: matches.length ? bankTotal - expected : null,
-      description: linkMismatch ? '銀行有這筆交易，但目前無法確認它對應哪筆帳務，請人工確認。' : employeeCashCompleted&&status==='normal' ? `${collector} 代收款已於 ${row.handedOverAt||transaction?.date||'—'} 繳回公司並完成入帳。` : reconciliationDescription(status, row, kind, matches.length, matches.length ? bankTotal - expected : null),
+      description: status === 'duplicate' ? reconciliationDescription(status, row, kind, matches.length)
+        : conflict ? conflict : deduction ? '全額以客戶扣款沖銷，無銀行入帳。' : linkMismatch ? '銀行有這筆交易，但目前無法確認它對應哪筆帳務，請人工確認。' : employeeCashCompleted&&status==='normal' ? `${collector} 代收款已於 ${row.handedOverAt||transaction?.date||'—'} 繳回公司並完成入帳。` : reconciliationDescription(status, row, kind, matches.length, matches.length ? bankTotal - expected : null),
       transactionIds: matches.map((transactionRow) => cleanId(transactionRow.id)),
       sourceId: cleanId(row.id),
       rawSourceType: transaction?.sourceType || (legacy ? 'legacy-payment-summary' : kind)
@@ -403,6 +449,10 @@
         status = 'missing-source';
         description = reconciliationDescription(status, row, kind, 1);
       }
+    } else if (sourceType === 'project_commission_settlement') {
+      kind = 'commission';
+      status = 'missing-source';
+      description = reconciliationDescription(status, row, kind, 1);
     } else if (['payroll', 'salary_payment'].includes(sourceType)) {
       kind = 'salary';
       const legacyPayroll = verifiedLegacyPayrollReconciliation(state, row);
@@ -455,6 +505,7 @@
       ...collection(state, 'receipts').map((row) => ({ row, kind: 'receipt' })),
       ...collection(state, 'retentionReceipts').map((row) => ({ row, kind: 'retention' })),
       ...collection(state, 'payments').map((row) => ({ row, kind: 'payable' })),
+      ...collection(state, 'commissionSettlements').map((row) => ({ row, kind: 'commission' })),
       ...collection(state, 'salaryPayments').map((row) => ({ row, kind: 'salary' }))
     ];
     const items = sourceRows.map(({ row, kind }) => sourceReconciliationItem(state, row, kind));
@@ -469,7 +520,7 @@
       counts,
       normalCount: counts.normal + counts['history-normal'],
       attentionCount: counts['history-pending'],
-      abnormalCount: counts['missing-bank'] + counts['missing-source'] + counts.mismatch + counts.duplicate,
+      abnormalCount: counts.conflict + counts['missing-bank'] + counts['missing-source'] + counts.mismatch + counts.duplicate,
       sourceChecks: {
         receiptCount: collection(state, 'receipts').length,
         retentionReceiptCount: collection(state, 'retentionReceipts').length,
@@ -498,15 +549,15 @@
       bankRows.forEach((row) => {
         if (String(row.date || '').slice(0, 7) >= month) return;
         const direction = transactionDirection(row);
-        if (direction === 'in') opening += store.num(row.amount);
-        if (direction === 'out') opening -= store.num(row.amount);
+        if (direction === 'in') opening += transactionAmount(row);
+        if (direction === 'out') opening -= transactionAmount(row);
       });
 
       monthOpening += opening;
       let running = opening;
       bankRows.filter((row) => String(row.date || '').slice(0, 7) === month).forEach((row) => {
         const direction = transactionDirection(row);
-        const amount = store.num(row.amount);
+        const amount = transactionAmount(row);
         if (direction === 'in') {
           monthIncome += amount;
           running += amount;
@@ -516,7 +567,7 @@
         } else {
           unknownCount += 1;
         }
-        runningBalances.set(String(row.id || ''), direction ? running : null);
+        runningBalances.set(row, direction ? running : null);
         monthRows.push({ row, bank, direction });
       });
     });
@@ -547,7 +598,7 @@
   function renderRows(view) {
     if (!view.rows.length) return '<tr><td colspan="9" class="billing-empty">此月份尚無銀行交易。</td></tr>';
     return view.rows.map(({ row, bank, direction }) => {
-      const running = view.runningBalances.get(String(row.id || ''));
+      const running = view.runningBalances.get(row);
       const directionText = direction === 'in' ? '收入' : direction === 'out' ? '支出' : '無法辨識';
       const directionClass = direction === 'in' ? 'is-income' : direction === 'out' ? 'is-expense' : 'is-unknown';
       return `<tr>
@@ -556,8 +607,8 @@
         <td><span class="bank-source">${esc(sourceLabel(row))}</span></td>
         <td class="bank-counterparty">${counterpartyLabel(row)}</td>
         <td class="bank-description">${esc(descriptionLabel(row))}</td>
-        <td class="num bank-income-amount">${direction === 'in' ? money(row.amount) : '—'}</td>
-        <td class="num bank-expense-amount">${direction === 'out' ? money(row.amount) : '—'}</td>
+        <td class="num bank-income-amount">${direction === 'in' ? money(transactionAmount(row)) : '—'}</td>
+        <td class="num bank-expense-amount">${direction === 'out' ? money(transactionAmount(row)) : '—'}</td>
         <td class="num bank-running-balance">${running === null || running === undefined ? '—' : money(running)}</td>
         <td>${esc(bankName(bank))}</td>
       </tr>`;
@@ -574,7 +625,7 @@
   function renderLedgerMobileCards(view) {
     if (!view.rows.length) return '<p class="bank-ledger-mobile-empty">此月份尚無銀行交易。</p>';
     return view.rows.map(({ row, bank, direction }) => {
-      const running = view.runningBalances.get(String(row.id || ''));
+      const running = view.runningBalances.get(row);
       const directionText = direction === 'in' ? '收入' : direction === 'out' ? '支出' : '無法辨識';
       const directionClass = direction === 'in' ? 'is-income' : direction === 'out' ? 'is-expense' : 'is-unknown';
       return `<article class="bank-ledger-mobile-card" data-bank-transaction-id="${esc(row.id)}">
@@ -582,8 +633,8 @@
         <div class="bank-ledger-mobile-primary"><div><span>來源</span><strong>${esc(sourceLabel(row))}</strong></div><div class="bank-counterparty"><span>對象／案場</span>${counterpartyLabel(row)}</div></div>
         <div class="bank-ledger-mobile-description"><span>說明</span><p>${esc(descriptionLabel(row))}</p></div>
         <div class="bank-ledger-mobile-amounts">
-          <div><span>收入</span><strong class="bank-income-amount">${direction === 'in' ? money(row.amount) : '—'}</strong></div>
-          <div><span>支出</span><strong class="bank-expense-amount">${direction === 'out' ? money(row.amount) : '—'}</strong></div>
+          <div><span>收入</span><strong class="bank-income-amount">${direction === 'in' ? money(transactionAmount(row)) : '—'}</strong></div>
+          <div><span>支出</span><strong class="bank-expense-amount">${direction === 'out' ? money(transactionAmount(row)) : '—'}</strong></div>
           <div class="is-balance"><span>交易後餘額</span><strong class="bank-running-balance">${running === null || running === undefined ? '—' : money(running)}</strong></div>
         </div>
         <footer><span>帳戶</span><strong>${esc(bankName(bank))}</strong></footer>
@@ -762,7 +813,7 @@
         <label><span>月份</span><select data-bank-reconciliation-filter="month">${option('', '全部月份', reconciliationFilters.month)}${months.map((month) => option(month, monthLabel(month), reconciliationFilters.month)).join('')}</select></label>
         <label><span>對帳狀態</span><select data-bank-reconciliation-filter="status">${statusOptions}</select></label>
         <label><span>收／支</span><select data-bank-reconciliation-filter="direction">${option('all', '全部收支', reconciliationFilters.direction)}${option('in', '收入', reconciliationFilters.direction)}${option('out', '支出', reconciliationFilters.direction)}</select></label>
-        <label><span>來源</span><select data-bank-reconciliation-filter="source">${option('all', '全部來源', reconciliationFilters.source)}${option('receipt', '客戶收款', reconciliationFilters.source)}${option('retention', '保留款收款', reconciliationFilters.source)}${option('payable', '廠商付款', reconciliationFilters.source)}${option('salary', '薪資付款', reconciliationFilters.source)}${option('history', '歷史資料', reconciliationFilters.source)}</select></label>
+        <label><span>來源</span><select data-bank-reconciliation-filter="source">${option('all', '全部來源', reconciliationFilters.source)}${option('receipt', '客戶收款', reconciliationFilters.source)}${option('retention', '保留款收款', reconciliationFilters.source)}${option('payable', '廠商付款', reconciliationFilters.source)}${option('salary', '薪資付款', reconciliationFilters.source)}${option('commission', '案場抽成', reconciliationFilters.source)}${option('history', '歷史資料', reconciliationFilters.source)}</select></label>
         <label class="bank-reconciliation-search"><span>關鍵字</span><input type="search" data-bank-reconciliation-filter="keyword" value="${esc(reconciliationFilters.keyword)}" placeholder="客戶、廠商、員工、案場、單號、說明"></label>
       </div>
     </section>`;
@@ -808,6 +859,9 @@
   }
 
   function reconciliationResultText(item) {
+    if (item.status === 'employee-cash-pending') return '待繳回公司';
+    if (item.status === 'conflict') return '! 銀行資料不一致，請確認';
+    if (item.status === 'normal' && item.sourceLabel === '客戶扣款') return '✓ 純扣款，無銀行入帳';
     if (item.status === 'normal') return '✓ 金額已對上';
     if (item.status === 'history-normal') {
       if (item.sourceKind === 'salary') return '✓ 薪資與銀行金額已對上';
@@ -941,8 +995,11 @@
   function renderReconciliation(state, actualBalance) {
     const view = bankReconciliationView(state);
     const visibleItems = reconciliationVisibleItems(view);
-    const issueStatuses = new Set(['missing-bank', 'missing-source', 'mismatch', 'duplicate']);
-    const issueItems = visibleItems.filter((item) => issueStatuses.has(item.status));
+    const issueItems = visibleItems.filter(item => item.statusGroup === 'abnormal');
+    const pending = visibleItems.filter(item => item.status === 'employee-cash-pending');
+    const pendingSection = pending.length ? renderReconciliationTable(pending, {
+      title: '員工代收待繳回', note: '繳回公司後才列入銀行流水。', countLabel: `共 ${pending.length} 筆`, className: 'is-history'
+    }) : '';
     const historyItems = visibleItems.filter((item) => item.status === 'history-pending');
     const normalItems = visibleItems.filter((item) => item.status === 'normal' || item.status === 'history-normal');
     const historyDisplay = reconciliationDisplayModel(historyItems);
@@ -970,6 +1027,7 @@
     ${renderReconciliationFilters(view)}
     <div class="bank-reconciliation-sections" data-receipt-check-count="${checks.receiptCount}" data-payable-check-count="${checks.payablePaymentCount}" data-salary-check-count="${checks.salaryPaymentCount}" data-legacy-summary-count="${checks.legacySummaryCount}" data-visible-raw-count="${visibleItems.length}" data-history-record-count="${historyDisplay.historyRecordCount}" data-history-group-count="${historyDisplay.historyGroupCount}">
       ${issueSection}
+      ${pendingSection}
       ${historySection}
       ${normalSection}
     </div>`;
@@ -1132,7 +1190,7 @@
     const data=store.getState(),month=selectedMonth,view=bankMonthView(data,month);
     if(['opening','closing'].includes(action))return {title:month+' 各銀行餘額明細',scope:'沿用月初＋本月收入－本月支出；不是修改銀行餘額。',columns:['銀行','月初餘額','本月收入','本月支出','期末餘額'],rows:data.banks.map(bank=>{const v=bankMonthView({...data,banks:[bank]},month);return {id:bank.id,cells:[bankName(bank),money(v.monthOpening),money(v.monthIncome),money(v.monthExpense),money(v.monthClosing)]}})};
     if(!['income','expense'].includes(action))return null;
-    return {title:month+' '+(action==='income'?'銀行收入':'銀行支出')+'流水',scope:'與銀行摘要同一月份及正式銀行帳戶；只查看，不新增入帳。',columns:['日期','銀行','來源','對象','案場','說明','金額'],rows:view.rows.filter(r=>r.direction===(action==='income'?'in':'out')).map(({row,bank})=>({id:row.id,cells:[row.date,bankName(bank),sourceLabel(row),customerCounterparty(row,row.customerName||row.vendorName||row.employeeName||'',data),row.projectName,descriptionLabel(row),money(row.amount)]}))};
+    return {title:month+' '+(action==='income'?'銀行收入':'銀行支出')+'流水',scope:'與銀行摘要同一月份及正式銀行帳戶；只查看，不新增入帳。',columns:['日期','銀行','來源','對象','案場','說明','金額'],rows:view.rows.filter(r=>r.direction===(action==='income'?'in':'out')).map(({row,bank})=>({id:row.id,cells:[row.date,bankName(bank),sourceLabel(row),customerCounterparty(row,row.customerName||row.vendorName||row.employeeName||'',data),row.projectName,descriptionLabel(row),money(transactionAmount(row))]}))};
   }});
   window.KusheKpi.register('reconciliation',{anchor:'.bank-reconciliation-summary,.bank-reconciliation-breakdown',active:()=>active,read(action){
     const v=bankReconciliationView(store.getState()),tests={issues:r=>r.statusGroup==='abnormal',history:r=>r.status==='history-pending','normal-group':r=>r.status==='normal'||r.status==='history-normal'};

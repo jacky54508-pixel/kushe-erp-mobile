@@ -502,7 +502,8 @@
     if(!employeeId||!projectId||!selectionKeys.length)return window.KushePhase1?.toast('請選擇員工、案場與至少一個待發戶別');
     settlementSubmitInFlight=true;const submit=form.querySelector('[type="submit"]');if(submit)submit.disabled=true;
     try{
-      await store.addProjectCommissionSettlement({employeeId,projectId,selectionKeys,bankAccountId:String(data.get('bankAccountId')||''),date:String(data.get('date')||today()),fee:number(data.get('fee')),feePayer:String(data.get('feePayer')||'company'),paymentMethod:'銀行轉帳',note:String(data.get('note')||'')});
+      const idempotencyKey=form.dataset.paymentKey??=('commission-'+crypto.randomUUID());
+      await store.addProjectCommissionSettlement({employeeId,projectId,idempotencyKey,selectionKeys,bankAccountId:String(data.get('bankAccountId')||''),date:String(data.get('date')||today()),fee:number(data.get('fee')),feePayer:String(data.get('feePayer')||'company'),paymentMethod:'銀行轉帳',note:String(data.get('note')||'')});
       closeProjectCommissionSettlementDrawer();refreshWorkforceResults();window.KushePhase1?.toast('案場抽成付款已完成，銀行與薪資摘要已同步');
     }catch(error){window.KushePhase1?.toast(error.message||'案場抽成結算失敗');if(submit)submit.disabled=false}
     finally{settlementSubmitInFlight=false}
