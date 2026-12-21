@@ -307,6 +307,9 @@
     const allAR = sum(financialReceivables, arAmount);
     const allReceived = sum(financialReceivables, paidAR);
 
+    const store = window.KuSheERPStore;
+    const reviews = store?.getState?.() === data ? store.commissionSourceReviews?.() || [] : [];
+    const reviewProjects = new Set(reviews.map(row => text(row.projectId)).filter(Boolean));
     const projectRows = data.projects.map((project) => {
       const id = text(project.id);
       const bills = data.billings.filter((row) => projectId(row) === id);
@@ -326,13 +329,13 @@
       const received = sum(ars, paidAR);
       const outstanding = sum(ars, (row) => Math.max(0, arAmount(row) - paidAR(row)));
       const material = sum(materials, (row) => row.amount);
-      const labor = laborBase + extraLabor + commissionBase + extraCommission;
+      const labor = reviewProjects.has(id) ? NaN : laborBase + extraLabor + commissionBase + extraCommission;
       const other = sum(otherCosts, (row) => row.amount);
       const customerDeduction = number(window.KuSheERPStore?.projectCustomerDeductionCost?.(id,data));
       const totalCost = material + labor + other + customerDeduction;
       const profit = billed - totalCost;
-      const margin = Number.isNaN(billed)?NaN:billed ? profit / billed * 100 : 0;
-      return { needsReview:!Number.isFinite(billed)||!Number.isFinite(outstanding),id, name: text(project.name) || '—', customer: window.KuSheERPStore?.customerDisplayName?.(project,project.customerName||'—',data)??entityName(maps.customers, text(project.customer), project.customerName), billed, received, outstanding, material, labor, other, customerDeduction, totalCost, profit, margin, status: text(project.status) || '進行中', activity: billed + received + outstanding + totalCost };
+      const margin = Number.isNaN(profit)?NaN:billed ? profit / billed * 100 : 0;
+      return { needsReview:!Number.isFinite(profit)||!Number.isFinite(outstanding),id, name: text(project.name) || '—', customer: window.KuSheERPStore?.customerDisplayName?.(project,project.customerName||'—',data)??entityName(maps.customers, text(project.customer), project.customerName), billed, received, outstanding, material, labor, other, customerDeduction, totalCost, profit, margin, status: text(project.status) || '進行中', activity: billed + received + outstanding + (Number.isFinite(totalCost) ? totalCost : 0) };
     }).filter((row) => row.needsReview||row.activity > 0).sort((a, b) => b.billed - a.billed || b.activity - a.activity);
     const projects = projectRows.slice(0, 6);
 
@@ -348,9 +351,12 @@
     // source-based view so those snapshots are never added together as new wages.
     const payrollGroups=dashboardPayrollGroups(data);
     const payrollRows = (payrollGroups||data.payroll).filter((row) => text(row.month) === month);
-    const payrollTotal = sum(payrollRows, (row) => row.total);
+    const payrollReview = payrollRows.filter(row => row.commissionReviews?.length);
+    const duePayroll = payrollRows.filter(row => !row.commissionReviews?.length &&
+      (payrollGroups ? number(row.outstanding)>0 : payrollPaidAmount(data,row)<number(row.total)));
+    const payrollTotal = payrollReview.length ? NaN : sum(payrollRows, (row) => row.total);
     const payrollPaid = sum(payrollRows, (row) => payrollGroups?row.paid:payrollPaidAmount(data,row));
-    const payrollOpen = payrollGroups?sum(payrollRows,(row)=>Math.max(0,number(row.outstanding))):Math.max(0,payrollTotal-payrollPaid);
+    const payrollOpen = payrollReview.length ? NaN : payrollGroups?sum(payrollRows,(row)=>Math.max(0,number(row.outstanding))):Math.max(0,payrollTotal-payrollPaid);
     const unbilledWork=unbilledWorkSummary(data);
     const retentionOutstanding=row=>{const f=effectiveBilling(row);return f?.valid===false?NaN:f?.settlement?.retentionOutstanding??Math.max(0,number(row.retention)-number(row.retentionReceived))};
     const retentionBillings=data.billings.filter(row=>retentionOutstanding(row)>0);
@@ -366,7 +372,8 @@
       { type: '待付款', count: openAP.length, amount: outstandingAP, module: 'payables', tone: 'orange', icon: 'arrow-up-from-line' },
       { type: '逾期應付', count: overduePayables.length, amount: sum(overduePayables, (row) => Math.max(0, apAmount(row) - paidAP(row))), module: 'payables', tone: 'red', icon: 'circle-alert' },
       { type: '待開發票', count: missingInvoices.length, amount: missingInvoiceAmount, module: 'invoices', tone: 'blue', icon: 'receipt' },
-      { type: '薪資待結算', count: payrollRows.filter((row) => payrollGroups?number(row.outstanding)>0:payrollPaidAmount(data,row)<number(row.total)).length, amount: payrollOpen, module: 'payroll', tone: 'violet', icon: 'wallet' }
+      ...(payrollReview.length ? [{ type:'薪資抽成待核對', count:payrollReview.length, countLabel:payrollReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
+      { type: '薪資待結算', count: duePayroll.length, amount: payrollReview.length ? sum(duePayroll,row=>row.outstanding) : payrollOpen, module: 'payroll', tone: 'violet', icon: 'wallet' }
     ].filter((row) => row.count || row.amount);
 
     return {

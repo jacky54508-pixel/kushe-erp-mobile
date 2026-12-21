@@ -95,7 +95,13 @@
       return window.KusheCommissionAgreements.open(options);
     } catch(error) { window.KushePhase1?.toast(error.message||String(error)); }
   }
+  const commissionReviewLabel='同來源抽成重複，待核對';
+  function commissionReviewIds() {
+    return new Set((store.commissionSourceReviews?.()||[]).map(review=>String(review.commissionId)));
+  }
   function rowsFor(state) {
+    // Resolve conflicts before filtering so the other entry can be outside the selected month.
+    const reviewIds=commissionReviewIds();
     const query = filters.query.trim().toLocaleLowerCase('zh-Hant');
     const rows = (state.commissions || []).filter((row) => {
       if (filters.month && !String(row.date || '').startsWith(filters.month)) return false;
@@ -104,7 +110,7 @@
       const employee = label(state, 'employees', row.employee, row.employeeName || '');
       const project = label(state, 'projects', row.project, row.projectName || '');
       return !query || `${employee} ${project} ${row.sourceNo || ''} ${row.note || ''}`.toLocaleLowerCase('zh-Hant').includes(query);
-    });
+    }).map(row=>reviewIds.has(String(row.id))?{...row,sourceConflict:true}:row);
     const direction = filters.direction === 'asc' ? 1 : -1;
     return rows.sort((a, b) => {
       if (filters.sort === 'employee') return direction * label(state, 'employees', a.employee, a.employeeName || '').localeCompare(label(state, 'employees', b.employee, b.employeeName || ''), 'zh-Hant');
@@ -393,17 +399,18 @@
     const settled=allocations.filter((item)=>item.settled).length;
     if(settled===allocations.length)return {label:'已發',className:'is-settled'};
     if(settled>0)return {label:'部分已發',className:'is-unsettled'};
+    if(row.sourceConflict)return {label:'暫停發放',className:'is-unsettled'};
     return {label:'待發',className:'is-unsettled'};
   }
   function buildCommissionPresentationRows(state, rows) {
     const settlementCache=new Map();
     return rows.map((row)=>{
-      const linkedPayroll=state.payroll.filter((item)=>item.month===String(row.date||'').slice(0,7)&&item.employee===row.employee),locked=store.payrollHistoryLock(row.employee,row.date).locked,source=store.commissionBillingLink(row),isDaily=source.kind==='daily-log',isProspective=prospectiveCommission(row),sourceView=isProspective?['新約定已核定','is-synced']:{linked:['請款來源','is-synced'],'orphan-billing':['來源已不存在','is-legacy'],manual:['手動登錄','is-manual'],'daily-log':['每日施工同步','is-synced'],ambiguous:['來源待確認','is-legacy']}[source.kind]||['來源待確認','is-legacy'],projectPayment=commissionSettlementStatusForRow(row,settlementCache);
+      const linkedPayroll=state.payroll.filter((item)=>item.month===String(row.date||'').slice(0,7)&&item.employee===row.employee),locked=store.payrollHistoryLock(row.employee,row.date).locked,source=store.commissionBillingLink(row),isDaily=source.kind==='daily-log',isProspective=prospectiveCommission(row),sourceView=row.sourceConflict?[commissionReviewLabel,'is-legacy']:isProspective?['新約定已核定','is-synced']:{linked:['請款來源','is-synced'],'orphan-billing':['來源已不存在','is-legacy'],manual:['手動登錄','is-manual'],'daily-log':['每日施工同步','is-synced'],ambiguous:['來源待確認','is-legacy']}[source.kind]||['來源待確認','is-legacy'],projectPayment=commissionSettlementStatusForRow(row,settlementCache);
       return {row,employeeName:label(state,'employees',row.employee,row.employeeName||'—'),projectName:label(state,'projects',row.project,row.projectName||'—'),source,sourceView,gross:isProspective?null:grossOf(state,row),locked,actions:isProspective?`<button type="button" data-view-commission-agreement="${esc(row.project||'')}">查看已核定約定</button><span class="commission-status is-settled">金額固定</span>`:locked?`<span class="commission-status is-settled" title="${source.kind==='orphan-billing'?'此抽成已納入真正已付款薪資，不能直接清除來源。':'此紀錄已納入已付款薪資，為保留歷史帳務不可修改。'}">已付款鎖定</span>`:isDaily?'<span class="commission-status" title="請由每日施工來源調整">來源同步</span>':`<div class="commission-row-actions"><button type="button" data-edit="${esc(row.id)}">編輯</button><button type="button" data-delete="${esc(row.id)}">刪除</button></div>`,payrollRecords:linkedPayroll.length,payrollCommission:linkedPayroll.filter((item)=>item.status!=='已付款').reduce((sum,item)=>sum+number(item.commission),0),payrollLabel:row.status==='已列入薪資'?'已列入薪資':'未列入薪資',payrollClass:row.status==='已列入薪資'?'is-settled':'is-unsettled',projectPayment};
     });
   }
   function commissionPresentationAttributes(view) {
-    return `data-row-id="${esc(view.row.id)}" data-source-integrity="${esc(view.source.kind)}" data-payroll-records="${view.payrollRecords}" data-payroll-commission="${view.payrollCommission}"`;
+    return `data-row-id="${esc(view.row.id)}"${view.row.sourceConflict?' data-source-conflict="true"':''} data-source-integrity="${esc(view.source.kind)}" data-payroll-records="${view.payrollRecords}" data-payroll-commission="${view.payrollCommission}"`;
   }
   function commissionMobileCards(views) {
     return `<div class="commission-mobile-list">${views.map((view)=>{const row=view.row;return `<article class="commission-mobile-card" ${commissionPresentationAttributes(view)}><header><span>${esc(row.date||'—')}</span><span class="commission-status ${view.projectPayment.className}">${view.projectPayment.label}</span></header><div class="commission-mobile-primary"><strong>${esc(view.employeeName)}</strong><span>${esc(view.projectName)}</span></div><div class="commission-mobile-source"><span class="workforce-source-badge ${view.sourceView[1]}">${view.sourceView[0]}</span>${row.sourceNo?`<small class="workforce-source-no">${esc(row.sourceNo)}</small>`:''}</div><dl><div><dt>含稅金額</dt><dd>${view.gross===null?'—':money(view.gross)}</dd></div><div><dt>${prospectiveCommission(row)?'抽成基數':'未稅金額'}</dt><dd>${money(row.untaxedAmount)}</dd></div><div><dt>抽成 %</dt><dd>${number(row.rate)}%</dd></div><div><dt>抽成金額</dt><dd>${money(row.commission)}</dd></div><div><dt>薪資狀態</dt><dd><span class="commission-status ${view.payrollClass}">${view.payrollLabel}</span></dd></div><div><dt>案場抽成付款</dt><dd><span class="commission-status ${view.projectPayment.className}">${view.projectPayment.label}</span></dd></div></dl><footer>${view.actions}</footer></article>`}).join('')||'<p class="commission-mobile-empty">此篩選條件下沒有業績／抽成紀錄。</p>'}</div>`;
@@ -430,6 +437,7 @@
   function settlementHouseGroups(preview) {
     const groups=new Map();
     (preview?.availableAllocations||[]).forEach((row)=>{
+      if(row.sourceConflict)return;
       const house=String(row.house||'未指定戶別'),key=house;
       if(!groups.has(key))groups.set(key,{house,dates:new Set(),selectionKeys:[],untaxedAmount:0,amount:0,settledAmount:0,settledCount:0,totalCount:0});
       const group=groups.get(key);group.totalCount+=1;group.dates.add(row.date||'—');
@@ -448,6 +456,7 @@
     const state=store.getState(),employee=String(employeeId||''),project=String(projectId||'');
     let preview=null;try{if(employee&&project)preview=store.projectCommissionSettlementPreview(employee,project,[])}catch(_error){preview=null}
     const groups=settlementHouseGroups(preview);
+    const conflicts=(preview?.availableAllocations||[]).filter(row=>row.sourceConflict);
     const availableKeys=new Set(groups.flatMap((group)=>group.selectionKeys));
     if(!settlementSelectionKeys.size)availableKeys.forEach((key)=>settlementSelectionKeys.add(key));
     [...settlementSelectionKeys].forEach((key)=>{if(!availableKeys.has(key))settlementSelectionKeys.delete(key)});
@@ -463,6 +472,7 @@
             <label><span>案場 *</span><select name="projectId" required>${options(state.projects,project,'請選案場')}</select></label>
           </div>
           ${employee&&project?`<section class="project-settlement-houses"><header><div><b>戶別抽成</b><small>勾選本次要付款的戶別；已發來源不可再次勾選。</small></div><button type="button" class="commission-secondary" data-settlement-select-all>全選待發</button></header>
+            ${conflicts.length?`<div class="project-settlement-blockers" data-settlement-conflicts role="status"><b>${commissionReviewLabel}</b><p>以下原始紀錄不列入本次付款。</p>${conflicts.map(row=>`<p>${esc(row.date||'—')} · ${esc(row.billingNumbers?.[0]||row.sourceNo||'未提供單號')} · ${esc(row.house||'未指定戶別')} · ${money(row.amount)} · ${row.settled?'已發':'暫停發放'}</p>`).join('')}</div>`:''}
             <div class="project-settlement-house-list">${groups.map((group)=>{const status=settlementGroupStatus(group),enabled=group.selectionKeys.length>0,checked=enabled&&group.selectionKeys.every((key)=>settlementSelectionKeys.has(key));return `<label class="project-settlement-house ${enabled?'':'is-disabled'}"><input type="checkbox" data-settlement-house="${esc(group.house)}" ${checked?'checked':''} ${enabled?'':'disabled'}><span class="project-settlement-house-main"><strong>${esc(group.house)}</strong><small>${esc([...group.dates].sort().join('、'))}</small></span><span class="project-settlement-house-money"><b>${money(group.amount)}</b><small>未稅業績 ${money(group.untaxedAmount)}</small></span><span class="commission-status ${status.className}">${status.label}</span></label>`}).join('')||'<p class="commission-mobile-empty">此員工／案場目前沒有可結算戶別。</p>'}</div>
           </section>`:'<p class="project-settlement-empty">請先選擇員工與案場。</p>'}
           <section class="project-settlement-payment">
@@ -511,13 +521,14 @@
   function payrollState(state, employeeId, month) {
     const group=store.monthlyPayrollGroups().find((row)=>row.employeeId===employeeId&&String(row.month||'').slice(0,7)===month);
     if(!group)return {label:'尚未建立',className:'is-neutral'};
+    if(group.commissionReviews?.length)return {label:group.paid>0?'有付款紀錄，待核對':'抽成待核對',className:'is-unsettled'};
     if(group.paid>0&&group.outstanding>0)return {label:'部分已付款',className:'is-unsettled'};
     return group.outstanding<=0&&group.total>0?{label:'已付款',className:'is-settled'}:{label:'未付款',className:'is-unsettled'};
   }
   function buildSummaryRows(state, attendanceRows, commissionRows) {
     const grouped=new Map(),ensure=(employeeId,fallback='—')=>{if(!employeeId)return null;if(!grouped.has(employeeId))grouped.set(employeeId,{employeeId,name:label(state,'employees',employeeId,fallback),days:0,hours:0,work:0,untaxed:0,commission:0});return grouped.get(employeeId)};
     attendanceRows.forEach((row)=>{const target=ensure(employeeIdOf(row),row.employeeName||'—');if(!target)return;target.days+=number(row.days);target.hours+=number(row.hours);target.work+=number(row.amount)});
-    commissionRows.forEach((row)=>{const target=ensure(employeeIdOf(row),row.employeeName||'—');if(!target)return;if(!prospectiveCommission(row))target.untaxed+=number(row.untaxedAmount);target.commission+=number(row.commission)});
+    commissionRows.forEach((row)=>{const target=ensure(employeeIdOf(row),row.employeeName||'—');if(!target)return;if(row.sourceConflict){target.sourceConflict=true;return}if(!prospectiveCommission(row))target.untaxed+=number(row.untaxedAmount);target.commission+=number(row.commission)});
     // Each new agreement participant uses the full approved basis for their
     // individual rate. Employee performance remains the saved daily share.
     const query=filters.query.trim().toLocaleLowerCase('zh-Hant');
@@ -532,7 +543,7 @@
   }
   function summarySection(state, attendanceRows, commissionRows) {
     const rows=buildSummaryRows(state,attendanceRows,commissionRows);
-    return `<section class="commission-panel commission-table-panel workforce-summary-panel"><header><div><h2>月度彙總</h2><p>點工與業績各取唯一正式來源，避免每日作業衍生資料重複加總。</p></div></header><div class="commission-table-wrap summary-desktop-table"><table class="commission-table workforce-summary-table"><thead><tr><th>員工</th><th class="num">出勤天數</th><th class="num">工時</th><th class="num">點工薪資</th><th class="num">未稅業績</th><th class="num">抽成</th><th>薪資狀態</th><th>操作</th></tr></thead><tbody>${rows.map((row)=>{const status=row.payrollStatus;return `<tr><td><b>${esc(row.name)}</b></td><td class="num">${row.days||'—'}</td><td class="num">${row.hours||'—'}</td><td class="num"><b>${money(row.work)}</b></td><td class="num">${row.untaxed?money(row.untaxed):'—'}</td><td class="num">${row.commission?money(row.commission):'—'}</td><td><span class="commission-status ${status.className}">${esc(status.label)}</span></td><td><button class="commission-link" type="button" data-view-payroll="${esc(row.employeeId)}">查看薪資</button></td></tr>`}).join('')||'<tr><td class="commission-empty" colspan="8">此月份沒有可彙總的出勤或抽成來源。</td></tr>'}</tbody></table></div><div class="summary-mobile-list">${rows.map((row)=>`<article class="summary-mobile-card"><header><h3>${esc(row.name)}</h3><span class="commission-status ${row.payrollStatus.className}">${esc(row.payrollStatus.label)}</span></header><dl><div><dt>出勤天數</dt><dd>${row.days||'—'}</dd></div><div><dt>工時</dt><dd>${row.hours||'—'}</dd></div><div><dt>點工薪資</dt><dd>${money(row.work)}</dd></div><div><dt>未稅業績</dt><dd>${row.untaxed?money(row.untaxed):'—'}</dd></div><div><dt>抽成</dt><dd>${row.commission?money(row.commission):'—'}</dd></div></dl><footer><button class="commission-link" type="button" data-view-payroll="${esc(row.employeeId)}">查看薪資</button></footer></article>`).join('')||'<p class="summary-mobile-empty">此月份沒有可彙總的出勤或抽成來源。</p>'}</div></section>`;
+    return `<section class="commission-panel commission-table-panel workforce-summary-panel"><header><div><h2>月度彙總</h2><p>點工與業績各取唯一正式來源，避免每日作業衍生資料重複加總。</p></div></header><div class="commission-table-wrap summary-desktop-table"><table class="commission-table workforce-summary-table"><thead><tr><th>員工</th><th class="num">出勤天數</th><th class="num">工時</th><th class="num">點工薪資</th><th class="num">未稅業績</th><th class="num">抽成</th><th>薪資狀態</th><th>操作</th></tr></thead><tbody>${rows.map((row)=>{const status=row.payrollStatus;return `<tr><td><b>${esc(row.name)}</b></td><td class="num">${row.days||'—'}</td><td class="num">${row.hours||'—'}</td><td class="num"><b>${money(row.work)}</b></td><td class="num">${row.sourceConflict?'待核對':row.untaxed?money(row.untaxed):'—'}</td><td class="num">${row.sourceConflict?'待核對':row.commission?money(row.commission):'—'}</td><td><span class="commission-status ${status.className}">${esc(status.label)}</span></td><td><button class="commission-link" type="button" data-view-payroll="${esc(row.employeeId)}">查看薪資</button></td></tr>`}).join('')||'<tr><td class="commission-empty" colspan="8">此月份沒有可彙總的出勤或抽成來源。</td></tr>'}</tbody></table></div><div class="summary-mobile-list">${rows.map((row)=>`<article class="summary-mobile-card"><header><h3>${esc(row.name)}</h3><span class="commission-status ${row.payrollStatus.className}">${esc(row.payrollStatus.label)}</span></header><dl><div><dt>出勤天數</dt><dd>${row.days||'—'}</dd></div><div><dt>工時</dt><dd>${row.hours||'—'}</dd></div><div><dt>點工薪資</dt><dd>${money(row.work)}</dd></div><div><dt>未稅業績</dt><dd>${row.sourceConflict?'待核對':row.untaxed?money(row.untaxed):'—'}</dd></div><div><dt>抽成</dt><dd>${row.sourceConflict?'待核對':row.commission?money(row.commission):'—'}</dd></div></dl><footer><button class="commission-link" type="button" data-view-payroll="${esc(row.employeeId)}">查看薪資</button></footer></article>`).join('')||'<p class="summary-mobile-empty">此月份沒有可彙總的出勤或抽成來源。</p>'}</div></section>`;
   }
   function tabContent(state, batches, attendanceRows, commissionRows) {
     if(activeTab==='attendance')return attendanceSection(state,attendanceRows);
@@ -592,22 +603,22 @@
     const batches = dailyBatches(state);
     const attendanceRows = attendanceRowsFor(state);
     const totalWork = attendanceRows.reduce((sum,row)=>sum+number(row.amount),0);
-    const totalCommission = rows.reduce((sum,row)=>sum+number(row.commission),0);
+    const totalCommission = rows.some(row=>row.sourceConflict)?null:rows.reduce((sum,row)=>sum+number(row.commission),0);
     const payrollGroups=typeof store.monthlyPayrollGroups==='function'?store.monthlyPayrollGroups():null;
     const payrollRows=(payrollGroups||state.payroll||[]).filter((row)=>String(row.month||'').slice(0,7)===filters.month&&(!filters.employee||employeeIdOf(row)===filters.employee));
     const unpaidPayrollRows=payrollRows.filter((row)=>payrollGroups?number(row.outstanding)>0:row.status!=='已付款').map(row=>({...row,unpaidAmount:payrollGroups?Math.max(0,number(row.outstanding)):number(row.total)}));
     const unpaidPayrollEmployees=new Set(unpaidPayrollRows.map(employeeIdOf).filter(Boolean));
     const todayEmployees = new Set([...(state.dailyLogs||[]),...(state.attendance||[])].filter((row)=>String(row.date||'')===today()&&(!filters.employee||employeeIdOf(row)===filters.employee)&&(!filters.project||projectIdOf(row)===filters.project)).map(employeeIdOf).filter(Boolean));
     const monthProjects = new Set([...batches.flatMap((batch)=>batch.logs),...attendanceRows].map(projectIdOf).filter(Boolean));
-    return {state, rows, batches, attendanceRows, totalWork, totalCommission, unpaidPayrollRows, unpaidPayrollEmployees, payrollGrouped:Boolean(payrollGroups), todayEmployees, monthProjects};
+    return {state, rows, batches, attendanceRows, totalWork, totalCommission, payrollReview:payrollRows.some(row=>row.commissionReviews?.length), unpaidPayrollRows, unpaidPayrollEmployees, payrollGrouped:Boolean(payrollGroups), todayEmployees, monthProjects};
   }
   function workforceKpis(view) {
     const {totalWork, totalCommission, unpaidPayrollRows, unpaidPayrollEmployees, todayEmployees, monthProjects} = view;
     return `<section class="commission-kpis workforce-kpis" aria-label="出勤與業績統計摘要">
         <article data-kpi="workforce.today" role="button" tabindex="0" aria-label="查看今日作業人數對應明細" aria-expanded="false"><span>今日作業人數</span><strong>${todayEmployees.size} 人</strong><small>依實際作業與出勤員工去重</small></article>
         <article data-kpi="workforce.attendance" role="button" tabindex="0" aria-label="查看本月點工薪資對應明細" aria-expanded="false"><span>本月點工薪資</span><strong>${money(totalWork)}</strong><small>依正式點工薪資來源</small></article>
-        <article data-kpi="workforce.commission" role="button" tabindex="0" aria-label="查看本月抽成對應明細" aria-expanded="false"><span>本月抽成</span><strong>${money(totalCommission)}</strong><small>依正式抽成來源</small></article>
-        <article class="is-warning" data-kpi="workforce.unpaid" role="button" tabindex="0" aria-label="查看未付款薪資對應明細" aria-expanded="false"><span>未付款薪資</span><strong>${unpaidPayrollEmployees.size} 人</strong><small>尚有 ${unpaidPayrollRows.length} 筆薪資待付款</small></article>
+        <article data-kpi="workforce.commission" role="button" tabindex="0" aria-label="查看本月抽成對應明細" aria-expanded="false"><span>本月抽成</span><strong>${totalCommission===null?'待核對':money(totalCommission)}</strong><small>${totalCommission===null?commissionReviewLabel:'依正式抽成來源'}</small></article>
+        <article class="is-warning" data-kpi="workforce.unpaid" role="button" tabindex="0" aria-label="查看未付款薪資對應明細" aria-expanded="false"><span>未付款薪資</span><strong>${view.payrollReview?'待核對':unpaidPayrollEmployees.size+' 人'}</strong><small>${view.payrollReview?commissionReviewLabel:`尚有 ${unpaidPayrollRows.length} 筆薪資待付款`}</small></article>
         <article class="is-success" data-kpi="workforce.projects" role="button" tabindex="0" aria-label="查看本月作業案場對應明細" aria-expanded="false"><span>本月作業案場</span><strong>${monthProjects.size} 處</strong><small>依實際作業來源去重</small></article>
       </section>`;
   }
@@ -1452,6 +1463,7 @@
     layer.innerHTML = `<button class="commission-drawer-backdrop" type="button" aria-label="關閉"></button><aside class="commission-drawer" role="dialog" aria-modal="true" aria-labelledby="commissionDrawerTitle">
       <header><div><small>${editingId ? '編輯既有紀錄' : '建立新紀錄'}</small><h2 id="commissionDrawerTitle">${editingId ? '編輯業績' : '新增業績'}</h2></div><button class="commission-drawer-close" type="button" aria-label="關閉">×</button></header>
       <form id="commissionForm"><div class="commission-drawer-body">
+        ${row&&commissionReviewIds().has(String(row.id))?`<div class="full project-settlement-blockers" role="status">${commissionReviewLabel}。請先核對原請款與薪資紀錄。</div>`:''}
         ${!row?'<section class="full commission-agreement-panel"><b>原約定／補登既有抽成</b><p>此表保留原計算流程。新議定且採議價折讓後未稅基數的工作，請建立獨立新約定。</p><button class="commission-secondary" type="button" data-manual-new-agreement>建立新約定抽成</button></section>':''}
         <label><span>日期 *</span><input name="date" type="date" value="${esc(row?row.date||'':today())}" required></label>
         <label><span>員工 *</span><select name="employee" required>${options(state.employees, row?.employee || '', '請選擇員工')}</select></label>
@@ -1651,9 +1663,9 @@
     const v=workforceSnapshot(),name=id=>v.state.employees.find(e=>String(e.id)===String(id))?.name||id,project=id=>v.state.projects.find(p=>String(p.id)===String(id))?.name||id;
     if(action==='today')return {title:'今日作業員工',scope:today()+'；與字卡相同，依員工／案場篩選並去重。',columns:['日期','員工'],rows:[...v.todayEmployees].map(id=>({id,cells:[today(),name(id)]}))};
     if(action==='projects')return {title:'本月作業案場',scope:'沿用目前月份與員工／案場篩選；每日作業與點工來源去重。',columns:['案場'],rows:[...v.monthProjects].map(id=>({id,cells:[project(id)]}))};
-    if(action==='unpaid')return {title:'未付款薪資來源',scope:v.payrollGrouped?'沿用字卡的月份／員工範圍；同一員工月份合併顯示未付餘額，不執行付款。':'沿用字卡的月份／員工範圍；一位員工可能有多筆薪資來源，不執行付款。',columns:['月份','員工',v.payrollGrouped?'未付餘額':'金額','狀態'],rows:v.unpaidPayrollRows.map(r=>({id:r.id,cells:[r.month,name(employeeIdOf(r)),money(r.unpaidAmount),r.status]}))};
+    if(action==='unpaid')return {title:'未付款薪資來源',scope:v.payrollReview?'同來源抽成重複，待核對。以下按現有薪資紀錄列示，請先核對受影響月份。':v.payrollGrouped?'沿用字卡的月份／員工範圍；同一員工月份合併顯示未付餘額，不執行付款。':'沿用字卡的月份／員工範圍；一位員工可能有多筆薪資來源，不執行付款。',columns:['月份','員工',v.payrollGrouped?'未付餘額':'金額','狀態'],rows:v.unpaidPayrollRows.map(r=>({id:r.id,cells:[r.month,name(employeeIdOf(r)),r.commissionReviews?.length?'待核對':money(r.unpaidAmount),r.commissionReviews?.length?commissionReviewLabel:r.status]}))};
     if(action==='attendance')return {title:'本月點工薪資明細',scope:'沿用目前篩選與正式點工來源，不重複加總每日施工衍生紀錄。',columns:['日期','員工','案場','金額'],rows:v.attendanceRows.map(r=>({id:r.id,cells:[r.date,name(employeeIdOf(r)),project(projectIdOf(r)),money(r.amount)]}))};
-    if(action==='commission')return {title:'本月抽成明細',scope:'沿用目前篩選與正式抽成來源；不變更抽成比例或付款狀態。',columns:['日期','員工','案場','業績','抽成'],rows:v.rows.map(r=>({id:r.id,cells:[r.date,name(employeeIdOf(r)),project(projectIdOf(r)),money(r.performance),money(r.commission)]}))};return null;
+    if(action==='commission')return {title:'本月抽成明細',scope:v.totalCommission===null?'同來源抽成重複，待核對。以下保留原始金額。':'沿用目前篩選與正式抽成來源；不變更抽成比例或付款狀態。',columns:['日期','員工','案場','業績','抽成'],rows:v.rows.map(r=>({id:r.id,cells:[r.date,name(employeeIdOf(r)),project(projectIdOf(r)),money(r.performance),r.sourceConflict?money(r.commission)+'（待核對）':money(r.commission)]}))};return null;
   }});
 
 }());
