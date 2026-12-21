@@ -46,6 +46,7 @@
     UNKNOWN_CONFLICT: '資料版本無法安全判定，已停止同步。',
     SECRET_BLOCKED: '偵測到未清除的憑證欄位，已停止同步。',
     RACE_BLOCKED: '雲端資料剛剛已更新，為避免覆蓋已停止同步。',
+    RECEIPT_REVERSAL_HISTORY: '應收款沖回紀錄不完整或有衝突，已停止同步。請先核對兩端帳務。',
     RETENTION_REVERSAL_HISTORY: '保留款沖回紀錄不完整或有衝突，已停止同步。請先核對兩端帳務。',
     TRUSTED_PRIORITY_AVAILABLE: '雲端最後更新來自臨時裝置，且與此公司信任裝置從同一版本分叉。已停止自動同步，等待公司信任裝置確認處置。',
     VERIFY_FAILED: '雲端驗證失敗，請停止操作。',
@@ -1121,6 +1122,11 @@
   }
 
   async function casWrite(auth, expectedSyncVersion, data, options = {}) {
+    if(options.previousData?.meta?.receiptReversals!==undefined||data?.meta?.receiptReversals!==undefined){
+      const check=window.KuSheERPStore?.assertReceiptReversalHistory;
+      if(!check)throw new CloudSyncError('RECEIPT_REVERSAL_HISTORY');
+      check(options.previousData,data);
+    }
     if(options.previousData?.meta?.retentionReceiptReversals!==undefined||data?.meta?.retentionReceiptReversals!==undefined){
       const check=window.KuSheERPStore?.assertRetentionReversalHistory;
       if(!check)throw new CloudSyncError('RETENTION_REVERSAL_HISTORY');
