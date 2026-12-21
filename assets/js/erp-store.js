@@ -4534,7 +4534,8 @@
     // Scope to this receivable and its real settlement evidence, not unrelated employees/projects.
     const allowances=billingAllowanceLedger().filter(row=>row.allocations.some(a=>a.receivableId===String(ar.id)));
     const retentionReceipts=state.retentionReceipts.filter(r=>r.receivableId===ar.id||r.billingId&&r.billingId===ar.billingId);
-    return storeStateFingerprint({ar,receipts:(state.receipts||[]).filter(r=>String(r.receivableId)===String(ar.id)),retentionReceipts,billings:receivableBillingCandidates(ar),...(allowances.length?{allowances}:{})});
+    const reversals=(state.meta.retentionReceiptReversals||[]).filter(row=>row.receivableId===String(ar.id));
+    return storeStateFingerprint({ar,receipts:(state.receipts||[]).filter(r=>String(r.receivableId)===String(ar.id)),retentionReceipts,billings:receivableBillingCandidates(ar),...(allowances.length?{allowances}:{}),...(reversals.length?{reversals}:{})});
   }
   function requireChequeSnapshot(ar,expected) {
     if(typeof expected!=='string'||expected!==receivableChequeSnapshot(ar.id))throw new Error('此筆應收或支票資料已變動；請保留輸入、取消後重新開啟核對');
@@ -4780,6 +4781,45 @@
       throw new Error('保留款支票入帳關聯或剩餘額度不一致，請核對');
     strictBankIncomeBaseline(row.bankId);
   }
+  // Retain only operation identity after a reversal. Dates and amounts cannot
+  // distinguish a retry from a legitimate second installment.
+  function invalidRetentionReversals() {
+    throw storeError('保留款沖回紀錄不完整或有衝突，已停止寫入。請先核對兩端帳務。','RETENTION_REVERSAL_HISTORY');
+  }
+  function retentionReversals(source) {
+    const rows=source?.meta?.retentionReceiptReversals;
+    if(rows===undefined)return [];
+    if(!Array.isArray(rows))invalidRetentionReversals();
+    const keys=new Set(),ids=new Set();
+    for(const row of rows){
+      if(!row||Object.keys(row).length!==4||
+        ![row.idempotencyKey,row.receiptId,row.receivableId,row.reversedAt].every(v=>typeof v==='string'&&v.trim()===v&&v)||
+        !Number.isFinite(Date.parse(row.reversedAt))||new Date(row.reversedAt).toISOString()!==row.reversedAt||
+        keys.has(row.idempotencyKey)||ids.has(row.receiptId))invalidRetentionReversals();
+      keys.add(row.idempotencyKey);
+      ids.add(row.receiptId);
+    }
+    for(const r of source.retentionReceipts||[]){
+      if(keys.has(String(r.idempotencyKey||'').trim())||ids.has(String(r.id||''))||ids.has(String(r.retentionReceiptId||'')))invalidRetentionReversals();
+    }
+    return rows;
+  }
+  function assertRetentionReversalHistory(before,after) {
+    const oldRows=retentionReversals(before),rows=retentionReversals(after);
+    if(rows.length<oldRows.length||oldRows.some((row,i)=>Object.keys(row).some(key=>row[key]!==rows[i][key])))invalidRetentionReversals();
+  }
+  function validateRetentionReversalTransition(before,after,operationType) {
+    if(before.meta.retentionReceiptReversals===undefined&&after.meta.retentionReceiptReversals===undefined&&
+      before.retentionReceipts?.length===after.retentionReceipts?.length)return;
+    assertRetentionReversalHistory(before,after);
+    const added=(after.meta.retentionReceiptReversals||[]).slice(before.meta.retentionReceiptReversals?.length||0);
+    if(added.length&&!['deleteRetentionReceipt','deleteReceivableAccounting'].includes(operationType))invalidRetentionReversals();
+    const remaining=new Set((after.retentionReceipts||[]).map(r=>r.id||r.retentionReceiptId));
+    const removed=(before.retentionReceipts||[]).filter(r=>String(r.idempotencyKey||'').trim()&&!remaining.has(r.id||r.retentionReceiptId));
+    if(removed.length!==added.length||removed.some(r=>!added.some(row=>
+      row.idempotencyKey===String(r.idempotencyKey).trim()&&row.receiptId===String(r.id||r.retentionReceiptId)&&row.receivableId===String(r.receivableId)
+    )))invalidRetentionReversals();
+  }
   function addRetentionReceipt(values) {
     if(chequeText(values.paymentMethod)==='支票'||values.chequeId)throw new Error('保留款支票請先登記待兌現，再從支票管理確認實際入帳');
     return recordRetentionReceipt(values,null);
@@ -4787,6 +4827,8 @@
   function recordRetentionReceipt(values,ticket) {
     requireStoreTransactionDraft();
     const idempotencyKey=String(values.idempotencyKey||'').trim();
+    if(idempotencyKey&&retentionReversals(state).some(row=>row.idempotencyKey===idempotencyKey))
+      throw storeError('這筆保留款已沖回，未再次入帳。若為新收款，請核對後重新開啟收保留款。','RETENTION_RECEIPT_REVERSED');
     const replay=paymentReplay('retention',state.retentionReceipts,values);
     if(replay.existing){
       if(ticket)throw new Error('此支票已有收回紀錄，禁止重複入帳');
@@ -4844,6 +4886,11 @@
     protectRetentionCheque(receipt);
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止刪除':'找不到對應應收帳款');const ar=arMatches[0],billing=state.billings.find((row)=>row.id===receipt.billingId||row.id===ar.billingId||String(row.number||'')===String(ar.sourceNo||'')),plan=retentionMutationPlan(receipt),snapshot=token===accountingDeleteToken?null:JSON.parse(JSON.stringify(state)),now=new Date().toISOString();
     try {
+      const idempotencyKey=String(receipt.idempotencyKey||'').trim();
+      if(idempotencyKey){
+        const rows=(state.meta.retentionReceiptReversals??=[]);
+        rows.push({idempotencyKey,receiptId:String(receipt.id||receipt.retentionReceiptId),receivableId:String(ar.id),reversedAt:now});
+      }
       adjustBankIncome(plan.bank,-plan.amount,now);state.bankTransactions=state.bankTransactions.filter((row)=>row!==plan.transaction);state.retentionReceipts=state.retentionReceipts.filter((row)=>row!==receipt);syncRetentionSummary(ar,billing,now);if(token!==accountingDeleteToken)persist(`刪除保留款收回紀錄 ${ar.sourceNo||''}`);return true;
     } catch(error) { if(snapshot)state=snapshot;throw error; }
   }
@@ -6428,18 +6475,21 @@
     return writeBillingAllowance(input,id.trim());
   }
   function billingAllowanceValidateSnapshot(source) {
+    retentionReversals(source);
     const rows=billingAllowanceLedger(source),ids=[...new Set(rows.flatMap(row=>row.sourceBillingIds))];
     for(const id of ids)allowanceFinancialState(source,allowanceOriginalContext(source,id),rows);
     commissionPolicyValidateSnapshot(source);
     return rows;
   }
   function billingAllowancePreserveHistory(before,after) {
+    assertRetentionReversalHistory(before,after);
     commissionPolicyPreserveHistory(before,after);
     const oldRows=billingAllowanceLedger(before),newRows=billingAllowanceValidateSnapshot(after);
     if(newRows.length<oldRows.length||oldRows.some((row,index)=>storeStateFingerprint(row)!==storeStateFingerprint(newRows[index])))throw allowanceError('ALLOWANCE_HISTORY_IMMUTABLE','不能以還原、匯入或同步刪除／改寫既有折讓歷程');
     return {oldRows,newRows};
   }
   function billingAllowanceValidateTransition(before,after,operationType) {
+    validateRetentionReversalTransition(before,after,operationType);
     // K33 RETENTION TRANSACTION GUARD BEGIN
     retentionClaimValidateTransition(before,after,operationType);
     // K33 RETENTION TRANSACTION GUARD END
@@ -9461,6 +9511,7 @@
   Object.assign(rawStore,{materialMonthlySettlementPreview,closeMaterialMonthlySettlement});
   const publicStore={
     getState:()=>publishedState,
+    assertRetentionReversalHistory,
     storeTransactionDiagnostic,
     refreshDailyDraftBase,readCommittedSnapshot,remoteApplyReadiness,repairEmergencyMirrorForRemoteApply,legacyBootstrapEvidence,applyRemoteSnapshot,replaceSnapshot,recoveryPreview,recoverStore,
     loadEphemeralSnapshot,clearEphemeralSession,isEphemeralMode,transitionDeviceMode,
