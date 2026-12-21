@@ -46,6 +46,7 @@
     UNKNOWN_CONFLICT: '資料版本無法安全判定，已停止同步。',
     SECRET_BLOCKED: '偵測到未清除的憑證欄位，已停止同步。',
     RACE_BLOCKED: '雲端資料剛剛已更新，為避免覆蓋已停止同步。',
+    RETENTION_REVERSAL_HISTORY: '保留款沖回紀錄不完整或有衝突，已停止同步。請先核對兩端帳務。',
     TRUSTED_PRIORITY_AVAILABLE: '雲端最後更新來自臨時裝置，且與此公司信任裝置從同一版本分叉。已停止自動同步，等待公司信任裝置確認處置。',
     VERIFY_FAILED: '雲端驗證失敗，請停止操作。',
     CAS_RESPONSE_INVALID: '雲端版本回應無法驗證，已停止同步。',
@@ -316,7 +317,7 @@
     if(!raceRow||!raceRemote||!sameSyncVersion(raceRow.sync_version,firstRow.sync_version)
       ||String(raceRow.updated_at||'')!==String(firstRow.updated_at||'')
       ||raceRemote.fingerprint!==firstRemote.fingerprint)throw new CloudSyncError('RACE_BLOCKED');
-    const applied=await casWrite(auth,serverSyncVersion(raceRow.sync_version),local.data);
+    const applied=await casWrite(auth,serverSyncVersion(raceRow.sync_version),local.data,{previousData:raceRow.data});
     if(applied.status==='CONFLICT')throw new CloudSyncError('CONFLICT');
     const verifiedRow=await readRemote(await revalidatePrincipal(auth)),verified=verifiedRow?await validateRemoteSnapshot(verifiedRow.data,verifiedRow.updated_at):null;
     if(!verifiedRow||!verified||!matchesAppliedVersion(verifiedRow,applied)||verified.fingerprint!==local.fingerprint)throw new CloudSyncError('VERIFY_FAILED');
@@ -1120,6 +1121,11 @@
   }
 
   async function casWrite(auth, expectedSyncVersion, data, options = {}) {
+    if(options.previousData?.meta?.retentionReceiptReversals!==undefined||data?.meta?.retentionReceiptReversals!==undefined){
+      const check=window.KuSheERPStore?.assertRetentionReversalHistory;
+      if(!check)throw new CloudSyncError('RETENTION_REVERSAL_HISTORY');
+      check(options.previousData,data);
+    }
     const expected = expectedSyncVersion === null ? null : serverSyncVersion(expectedSyncVersion);
     const writerMode = writerModeForCurrentDevice();
     const allowanceAware = hasBillingAllowanceLedger(data);
@@ -1908,7 +1914,7 @@
       if(currentLocal.storeBaseline!==preflight.local.storeBaseline
         ||currentLocal.fingerprint!==preflight.local.fingerprint)throw new CloudSyncError('RACE_BLOCKED');
 
-      const applied=await casWrite(raceAuth,serverSyncVersion(raceRow.sync_version),preflight.local.data);
+      const applied=await casWrite(raceAuth,serverSyncVersion(raceRow.sync_version),preflight.local.data,{previousData:raceRow.data});
       if(applied.status==='CONFLICT')throw new CloudSyncError('RACE_BLOCKED');
 
       const verifiedRow=await readRemote(await revalidatePrincipal(raceAuth)),verified=verifiedRow?await validateRemoteSnapshot(verifiedRow.data,verifiedRow.updated_at):null;
@@ -1963,7 +1969,7 @@
       const currentLocal=await readLocal();
       if(currentLocal.storeBaseline!==preflight.local.storeBaseline)throw new CloudSyncError('RACE_BLOCKED');
       const currentAuth=await revalidatePrincipal(preflight.auth);
-      const applied = await casWrite(currentAuth, expectedSyncVersion, preflight.local.data);
+      const applied = await casWrite(currentAuth, expectedSyncVersion, preflight.local.data, { previousData: raceRow?.data });
       if (applied.status === 'CONFLICT') {
         const priority=trustedPriorityFromCas(applied,expectedSyncVersion);
         pauseAutoForConflict({trustedPriority:priority});
@@ -2467,7 +2473,7 @@
       const currentLocal=await readLocal();
       if(currentLocal.storeBaseline!==local.storeBaseline)throw new CloudSyncError('RACE_BLOCKED');
       const expectedWriteVersion=remoteWriteState(raceRow).syncVersion;
-      const applied = await casWrite(auth, expectedWriteVersion, local.data, { signal: autoController.signal });
+      const applied = await casWrite(auth, expectedWriteVersion, local.data, { signal: autoController.signal, previousData: raceRow?.data });
       if (applied.status === 'CONFLICT') return pauseAutoForConflict({trustedPriority:trustedPriorityFromCas(applied,expectedWriteVersion)});
       autoPendingVerification = { userId: auth.user.id, localFingerprint: local.fingerprint, syncVersion: applied.syncVersion, updatedAt: applied.updatedAt };
       if (!activeAutoRun(generation)) return autoStatus();
