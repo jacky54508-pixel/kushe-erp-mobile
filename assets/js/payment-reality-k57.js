@@ -249,14 +249,21 @@
       // A cheque is not bank cash before an explicitly cleared ticket with a
       // matching receipt ID and transaction ID (legacy settled cheques have
       // no chequeId and remain governed by ordinary historical bank evidence).
-      const chequeId=current ? id(receipt.chequeId) : '';
+      const chequeId=id(receipt.chequeId);
       if (chequeId) {
         const ticket=cheques.filter(x=>id(x && x.id)===chequeId);
-        if (ticket.length!==1 || ticket[0].status!=='cleared' ||
-            id(ticket[0].receiptId)!==receiptId ||
-            !id(receipt.bankTransactionId) ||
-            id(ticket[0].bankTransactionId)!==id(receipt.bankTransactionId)) {
-          pendingCheque++;
+        const row=ticket[0];
+        const kindMatches=current ?
+          row?.purpose===undefined && row?.schema!=='kushe-retention-cheque-v1' :
+          row?.purpose==='retention' && row.schema==='kushe-retention-cheque-v1' &&
+          id(row.retentionReceiptId)===receiptId && id(receipt.retentionReceiptId)===receiptId &&
+          id(row.number) && id(row.number)===id(receipt.chequeNumber) &&
+          cents(row.amount)>0 && cents(row.amount)===cents(receipt.amount);
+        if (ticket.length!==1 || !kindMatches || row.status!=='cleared' ||
+            id(row.receiptId)!==receiptId || !id(receipt.bankTransactionId) ||
+            id(row.bankTransactionId)!==id(receipt.bankTransactionId)) {
+          if(current)pendingCheque++;
+          else unverified++;
           continue;
         }
       }
@@ -309,7 +316,8 @@
         otherKindId ||
         id(tx.receivableId) && id(tx.receivableId)!==id(receipt.receivableId) ||
         receiptBank && transactionBank && receiptBank!==transactionBank ||
-        chequeId && id(tx.chequeId) && id(tx.chequeId)!==chequeId;
+        (current ? chequeId && id(tx.chequeId) && id(tx.chequeId)!==chequeId :
+          id(tx.chequeId)!==chequeId || chequeId && id(tx.chequeNumber)!==id(receipt.chequeNumber));
       if (tx.direction!=='in' || !amounts.length || !hasNet || conflicting || pendingCash) {
         unverified++;
         continue;
@@ -337,7 +345,7 @@
     for(const ar of ars)if(id(ar.billingId))arByBill.set(id(ar.billingId),(arByBill.get(id(ar.billingId))||0)+1);
     const receiptIds=indexById(array(data,'receipts')),
       retentionIds=indexById(array(data,'retentionReceipts')),
-      arIds=indexById(ars);
+      arIds=indexById(ars),chequeIds=indexById(ars.flatMap(ar=>array(ar,'receivableCheques')));
     const transactions=array(data,'bankTransactions');
     const ambiguous=ambiguousTransactions(transactions,array(data,'receipts'),array(data,'retentionReceipts'));
     const financeService=options.financeForReceivable ||
@@ -400,11 +408,26 @@
       const warnings=[];
       if(values.retentionReceived!==null && !retentionMatches(ar,retentions,values.retentionReceived))
         warnings.push('保留款已收金額與歷史結轉及收款明細不一致');
+      const cheques=array(ar,'receivableCheques');
+      for(const row of cheques){
+        if(row?.purpose!=='retention')continue;
+        if(!one(chequeIds,row.id) || row.schema!=='kushe-retention-cheque-v1' ||
+           !['pending','cancelled','cleared'].includes(row.status)){
+          issueOnce(warnings,'保留款支票識別或狀態待核對');
+          continue;
+        }
+        // Also check the reverse link: a missing receipt or duplicated credit
+        // must not be mistaken for a historical cheque with no ticket.
+        const expected=row.status==='cleared'?1:0;
+        if(retentions.filter(r=>id(r.chequeId)===id(row.id)).length!==expected ||
+           transactions.filter(t=>id(t?.chequeId)===id(row.id)).length!==expected)
+          issueOnce(warnings,'保留款支票與收回紀錄或銀行流水不一致');
+      }
       let bank=arIdUnique && uniqueReceipts ?
-        receiptBankCheck(receipts,transactions,'current',Array.isArray(ar.receivableCheques)?ar.receivableCheques:[],ambiguous,warnings) :
+        receiptBankCheck(receipts,transactions,'current',cheques,ambiguous,warnings) :
         {...blocked,count:receipts.length};
       let retentionBank=arIdUnique && uniqueRetentions ?
-        receiptBankCheck(retentions,transactions,'retention',[],ambiguous,warnings) :
+        receiptBankCheck(retentions,transactions,'retention',cheques,ambiguous,warnings) :
         {...blocked,count:retentions.length};
       if(bank.unverified>0 || retentionBank.unverified>0)
         issueOnce(issues,'部分收款尚未與唯一銀行流水核對');

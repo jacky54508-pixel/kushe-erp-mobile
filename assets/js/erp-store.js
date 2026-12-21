@@ -4468,6 +4468,8 @@
   // P29-6: received cheques live on their existing receivable; readers never backfill.
   // A pending cheque is NOT a receipt, bank income, or commission-unlocking event.
   const CHEQUE_SCHEMA='kushe-receivable-cheque-v1';
+  // A distinct schema prevents an older cheque manager from clearing these as ordinary income.
+  const RETENTION_CHEQUE_SCHEMA='kushe-retention-cheque-v1';
   let activeChequeClear=null;
   const chequeText=(value)=>String(value??'').trim();
   function chequeDate(value,label) {
@@ -4486,8 +4488,10 @@
     return rows[0];
   }
   function strictCheque(row) {
-    if(!row||row.schema!==CHEQUE_SCHEMA||!chequeText(row.id)||!['pending','cleared','cancelled'].includes(row.status)||!Number.isSafeInteger(row.revision)||row.revision<1)throw new Error('支票紀錄或狀態待核對，已停止修改');
+    const retention=row?.purpose==='retention';
+    if(!row||(retention?row.schema!==RETENTION_CHEQUE_SCHEMA:row.schema!==CHEQUE_SCHEMA||row.purpose!==undefined)||!chequeText(row.id)||!['pending','cleared','cancelled'].includes(row.status)||!Number.isSafeInteger(row.revision)||row.revision<1)throw new Error('支票紀錄或狀態待核對，已停止修改');
     const spec=chequeSpec(row);
+    if(retention&&(spec.deductions.length||spec.amount!==row.amount))throw new Error('保留款支票票面金額或扣款待核對');
     if(spec.reservedAmount!==row.reservedAmount)throw new Error('支票票面與預留沖銷金額不一致');
     return row;
   }
@@ -4505,22 +4509,32 @@
   function chequeIntent(spec) {
     return JSON.stringify({...spec,deductions:spec.deductions.map(({category,amount,note})=>({category,amount,note}))});
   }
-  function pendingChequeAmount(ar,excludeId='') {
+  function pendingChequeAmount(ar,excludeId='',purpose='current') {
     const rows=chequeList(ar),ids=new Set();
     return safeReceiptMoneySum(rows.map(row=>{
       strictCheque(row);if(ids.has(row.id))throw new Error('支票識別重複，已停止修改');ids.add(row.id);
-      return row.status==='pending'&&row.id!==excludeId?row.reservedAmount:0;
+      return row.status==='pending'&&row.id!==excludeId&&(row.purpose||'current')===purpose?row.reservedAmount:0;
     }),'待兌現預留金額');
   }
-  function receivableChequeCapacity(receivableId) {
-    const ar=chequeAR(receivableId),baseline=assertReceivableSettlementBaseline(ar),reserved=pendingChequeAmount(ar);
-    return {outstanding:baseline.outstanding,reserved,available:Math.max(0,baseline.outstanding-reserved),inconsistent:reserved>baseline.outstanding};
+  function chequeCapacity(ar,purpose,excludeId='') {
+    const retention=purpose==='retention';
+    if(!retention&&purpose!=='current')throw new Error('請核對支票用途');
+    const baseline=retention?retentionClaimFinancial(retentionClaimRelation(ar.id)):assertReceivableSettlementBaseline(ar);
+    const {outstanding}=baseline;
+    if(retention&&baseline.retentionReceived!==num(ar.legacyRetentionReceived)+baseline.receipts.reduce((total,r)=>total+num(r.amount),0))
+      throw new Error('歷史保留款已收金額缺少可核對明細，請先核對原單');
+    const reserved=pendingChequeAmount(ar,excludeId,purpose);
+    return {...(retention?{purpose}:{}),outstanding,reserved,available:Math.max(0,outstanding-reserved),inconsistent:reserved>outstanding};
+  }
+  function receivableChequeCapacity(receivableId,purpose='current') {
+    return chequeCapacity(chequeAR(receivableId),purpose);
   }
   function receivableChequeSnapshot(receivableId) {
     const ar=chequeAR(receivableId);
     // Scope to this receivable and its real settlement evidence, not unrelated employees/projects.
     const allowances=billingAllowanceLedger().filter(row=>row.allocations.some(a=>a.receivableId===String(ar.id)));
-    return storeStateFingerprint({ar,receipts:(state.receipts||[]).filter(r=>String(r.receivableId)===String(ar.id)),billings:receivableBillingCandidates(ar),...(allowances.length?{allowances}:{})});
+    const retentionReceipts=state.retentionReceipts.filter(r=>r.receivableId===ar.id||r.billingId&&r.billingId===ar.billingId);
+    return storeStateFingerprint({ar,receipts:(state.receipts||[]).filter(r=>String(r.receivableId)===String(ar.id)),retentionReceipts,billings:receivableBillingCandidates(ar),...(allowances.length?{allowances}:{})});
   }
   function requireChequeSnapshot(ar,expected) {
     if(typeof expected!=='string'||expected!==receivableChequeSnapshot(ar.id))throw new Error('此筆應收或支票資料已變動；請保留輸入、取消後重新開啟核對');
@@ -4539,7 +4553,13 @@
   }
   function saveReceivableCheque(receivableId,values={},chequeId='') {
     requireStoreTransactionDraft();
-    const ar=chequeAR(receivableId),rows=chequeList(ar),spec=chequeSpec(values),intent=chequeIntent(spec),request=chequeText(values.idempotencyKey);
+    const ar=chequeAR(receivableId),rows=chequeList(ar),spec=chequeSpec(values),request=chequeText(values.idempotencyKey);
+    const row=chequeId?uniqueCheque(ar,chequeId):null;
+    const purpose=values.purpose===undefined?(row?.purpose||'current'):values.purpose;
+    if(!['current','retention'].includes(purpose)||row&&purpose!==(row.purpose||'current'))throw new Error('支票用途無法變更，請核對原收款');
+    const retention=purpose==='retention';
+    if(retention&&spec.deductions.length)throw new Error('保留款支票不可包含一般應收的客戶扣款');
+    const intent=chequeIntent(retention?{purpose,...spec}:spec);
     if(!chequeId){
       if(!request||request.length>160)throw new Error('支票操作識別不存在，請重新開啟');
       const replay=rows.filter(row=>row.idempotencyKey===request);
@@ -4547,17 +4567,16 @@
       if(replay.length===1){strictCheque(replay[0]);if(replay[0].registrationFingerprint!==intent)throw new Error('相同操作識別的支票內容不同，已停止重送');return replay[0]}
     }
     requireChequeSnapshot(ar,values.expectedSnapshot);
-    const row=chequeId?uniqueCheque(ar,chequeId):null;
     if(row&&row.status!=='pending')throw new Error('只有待兌現支票可編輯；已入帳及取消紀錄保留原狀');
     strictReceivableBillingRelation(ar);
     checkChequeDuplicate(spec,row?.id||'');
-    const available=assertReceivableSettlementBaseline(ar).outstanding-pendingChequeAmount(ar,row?.id||'');
-    if(spec.reservedAmount>available)throw new Error('票面金額加本次扣款不可超過未被其他支票預留的應收餘額');
-    const now=new Date().toISOString(),target=row||{id:uid(),schema:CHEQUE_SCHEMA,status:'pending',revision:0,idempotencyKey:request,registrationFingerprint:intent,createdAt:now};
+    const {available}=chequeCapacity(ar,purpose,row?.id);
+    if(spec.reservedAmount>available)throw new Error(retention?'支票金額不可超過可收保留款餘額':'票面金額加本次扣款不可超過未被其他支票預留的應收餘額');
+    const now=new Date().toISOString(),target=row||{id:uid(),...(retention?{purpose,schema:RETENTION_CHEQUE_SCHEMA}:{schema:CHEQUE_SCHEMA}),status:'pending',revision:0,idempotencyKey:request,registrationFingerprint:intent,createdAt:now};
     if(row){if(!Array.isArray(row.changes))row.changes=[];row.changes.push({at:now,previous:{...chequeSpec(row)}})}
     Object.assign(target,spec,{revision:target.revision+1,updatedAt:now});
     if(!row){if(ar.receivableCheques===undefined)ar.receivableCheques=[];ar.receivableCheques.push(target)}
-    persist((row?'修改':'登記')+'待兌現支票 '+target.number,{receivableId:ar.id,chequeId:target.id,bankEntry:false});
+    persist((row?'修改':'登記')+(retention?'待兌現保留款支票 ':'待兌現支票 ')+target.number,{receivableId:ar.id,chequeId:target.id,bankEntry:false});
     return target;
   }
   function cancelReceivableCheque(receivableId,chequeId,values={}) {
@@ -4574,9 +4593,12 @@
     const ar=chequeAR(receivableId),row=uniqueCheque(ar,chequeId),date=chequeDate(values.date,'實際入帳日期'),bankId=chequeText(values.bankId),fee=strictReceiptMoney(values.fee??0,'兌現手續費'),feePayer=chequeText(values.feePayer||'company'),note=chequeText(values.note),request=chequeText(values.idempotencyKey);
     if(!request||values.confirmed!==true)throw new Error('請先確認已核對銀行實際入帳');
     if(!['company','counterparty'].includes(feePayer))throw new Error('手續費負擔方式不正確');
+    const retention=row.purpose==='retention';
+    if(retention&&fee!==Number(values.fee??0))throw new Error('兌現手續費請填整數');
     const clearIntent=JSON.stringify({date,bankId,fee,feePayer,note});
     if(row.status==='cleared'){
       if(row.clearRequestKey!==request||row.clearFingerprint!==clearIntent)throw new Error('這張支票已兌現入帳，禁止重複確認');
+      if(retention){assertRetentionClearance(ar,row);return row}
       const receipt=state.receipts.find(r=>r.id===row.receiptId);if(!receipt||receipt.chequeId!==row.id)throw new Error('已兌現支票關聯待核對');
       assertReceiptPostCondition(receipt,ar);return row;
     }
@@ -4585,6 +4607,20 @@
     if(date<row.receivedDate||date<row.dueDate)throw new Error('實際入帳日期不可早於收票日期或票面日期');
     if(date>businessDate())throw new Error('實際入帳日期不可晚於今天；到期不代表已兌現');
     strictBankIncomeBaseline(bankId);
+    if(retention){
+      checkChequeDuplicate(row,row.id);
+      if(chequeCapacity(ar,'retention').inconsistent)throw new Error('待兌現金額超過保留款餘額，請先核對');
+      if(row.receiptId||row.retentionReceiptId||row.bankTransactionId||state.retentionReceipts.some(r=>r.chequeId===row.id)||state.bankTransactions.some(t=>t.chequeId===row.id))throw new Error('保留款支票已有入帳關聯，請先核對');
+      // All three records are part of this one Store transaction. No public receipt
+      // parameter can authorize the cheque path or release another ticket's reservation.
+      const receipt=recordRetentionReceipt({receivableId:ar.id,date,amount:row.amount,bankId,paymentMethod:'支票',
+        fee,feePayer,note:note||row.note,idempotencyKey:'retention-cheque-clear-'+row.id},row);
+      Object.assign(row,{status:'cleared',clearedDate:date,bankId,fee,feePayer,clearNote:note,receiptId:receipt.id,
+        retentionReceiptId:receipt.id,bankTransactionId:receipt.bankTransactionId,clearRequestKey:request,
+        clearFingerprint:clearIntent,updatedAt:new Date().toISOString(),revision:row.revision+1});
+      assertRetentionClearance(ar,row);
+      return row;
+    }
     const input={receivableId:ar.id,date,cashAmount:row.amount,amount:row.amount,collectionType:'bank',bankId,paymentMethod:'支票',fee,feePayer,note:note||row.note,deductions:row.deductions,idempotencyKey:'cheque-clear-'+row.id};
     let receipt;
     try{activeChequeClear={receivableId:ar.id,chequeId:row.id};receipt=addReceiptUnlocked(input)}finally{activeChequeClear=null}
@@ -4726,27 +4762,66 @@
       receiptMutationPlan(row);
     });
   }
+  function assertRetentionClearance(ar,row) {
+    const matches=state.retentionReceipts.filter(r=>r.id===row.receiptId||r.chequeId===row.id);
+    const receipt=matches[0],key='retention-cheque-clear-'+row.id;
+    if(matches.length!==1||receipt.id!==row.receiptId||receipt.retentionReceiptId!==row.retentionReceiptId||
+       receipt.chequeId!==row.id||receipt.chequeNumber!==row.number||receipt.receivableId!==ar.id||
+       receipt.billingId!==strictReceivableBillingRelation(ar,receipt).id||receipt.paymentMethod!=='支票'||
+       receipt.amount!==row.amount||receipt.date!==row.clearedDate||receipt.bankId!==row.bankId||
+       receipt.fee!==row.fee||receipt.feePayer!==row.feePayer||receipt.idempotencyKey!==key||
+       receipt.netAmount!==incomeSettlement(row.amount,row.fee,row.feePayer).netAmount||
+       receipt.requestFingerprint!==paymentIntentFingerprint('retention',receipt))
+      throw new Error('保留款支票與收回紀錄不一致，請核對');
+    const {transaction}=retentionMutationPlan(receipt);
+    if(transaction.id!==row.bankTransactionId||transaction.chequeId!==row.id||transaction.chequeNumber!==row.number||
+       transaction.sourceType!=='retention_receipt'||transaction.sourceId!==receipt.id||transaction.receiptAmount!==row.amount||
+       state.bankTransactions.filter(t=>t.chequeId===row.id).length!==1||chequeCapacity(ar,'retention').inconsistent)
+      throw new Error('保留款支票入帳關聯或剩餘額度不一致，請核對');
+    strictBankIncomeBaseline(row.bankId);
+  }
   function addRetentionReceipt(values) {
+    if(chequeText(values.paymentMethod)==='支票'||values.chequeId)throw new Error('保留款支票請先登記待兌現，再從支票管理確認實際入帳');
+    return recordRetentionReceipt(values,null);
+  }
+  function recordRetentionReceipt(values,ticket) {
     requireStoreTransactionDraft();
     const idempotencyKey=String(values.idempotencyKey||'').trim();
-    const replay=paymentReplay('retention',state.retentionReceipts,values);if(replay.existing)return replay.existing;
+    const replay=paymentReplay('retention',state.retentionReceipts,values);
+    if(replay.existing){
+      if(ticket)throw new Error('此支票已有收回紀錄，禁止重複入帳');
+      return replay.existing;
+    }
     const ar=state.receivables.find((row)=>row.id===values.receivableId);if(!ar)throw new Error('找不到對應應收帳款');
     const billing=state.billings.find((row)=>row.id===ar.billingId||String(row.number||'')===String(ar.sourceNo||''));
     const retentionAmount=allowanceReceivableLimit(ar,'retention');
     const retentionReceived=num(ar.legacyRetentionReceived)+state.retentionReceipts.filter(row=>row.receivableId===ar.id||row.billingId&&row.billingId===ar.billingId).reduce((sum,row)=>sum+num(row.amount),0);
-    const remaining=Math.max(0,retentionAmount-retentionReceived),settlement=incomeSettlement(values.amount,values.fee,values.feePayer),{amount,fee,feePayer,netAmount}=settlement;
+    if(values.expectedSnapshot!==undefined)requireChequeSnapshot(ar,values.expectedSnapshot);
+    const reserved=pendingChequeAmount(ar,ticket?.id,'retention');
+    const remaining=Math.max(0,retentionAmount-retentionReceived-reserved),settlement=incomeSettlement(values.amount,values.fee,values.feePayer),{amount,fee,feePayer,netAmount}=settlement;
     if(amount<=0)throw new Error('本次收回保留款必須大於 0');
-    if(amount>remaining)throw new Error('本次收回金額不可超過剩餘保留款');
+    if(amount>remaining)throw new Error(reserved?'本次收回金額會占用待兌現保留款支票預留':'本次收回金額不可超過剩餘保留款');
     const now=new Date().toISOString(),id=uid(),bankAccountId=String(values.bankAccountId||values.bankId||'');
     if(!state.banks.some((row)=>row.id===bankAccountId))throw new Error('請選擇入帳銀行帳戶');
     const receipt={id,retentionReceiptId:id,idempotencyKey:idempotencyKey||uid(),requestFingerprint:replay.requestFingerprint,receivableId:ar.id,billingId:billing?.id||ar.billingId||'',projectId:ar.project||billing?.project||'',customerId:ar.customer||billing?.customer||'',date:values.date||businessDate(new Date(now)),amount,paymentMethod:values.paymentMethod||'銀行轉帳',bankAccountId,bankId:bankAccountId,fee,feePayer,netAmount,note:String(values.note||''),createdAt:now,updatedAt:now};
     state.retentionReceipts.unshift(receipt);
-    syncRetentionBankTransaction(receipt,ar,billing,now);syncRetentionSummary(ar,billing,now);
+    const transaction=syncRetentionBankTransaction(receipt,ar,billing,now);
+    if(ticket){
+      Object.assign(receipt,{chequeId:ticket.id,chequeNumber:ticket.number,chequeDueDate:ticket.dueDate,chequeReceivedDate:ticket.receivedDate});
+      Object.assign(transaction,{chequeId:ticket.id,chequeNumber:ticket.number,chequeDueDate:ticket.dueDate,paymentMethod:'支票'});
+    }
+    syncRetentionSummary(ar,billing,now);
     persist(`收回保留款 ${ar.sourceNo}`);return receipt;
+  }
+  function protectRetentionCheque(receipt) {
+    if(receipt.chequeId||state.receivables.some(ar=>ar.id===receipt.receivableId&&chequeList(ar).some(c=>c.purpose==='retention'&&c.receiptId===receipt.id)))
+      throw new Error('已兌現保留款支票須保留票據、收回與銀行關聯，禁止直接修改或刪除');
   }
   function updateRetentionReceipt(id, values = {}) {
     requireStoreTransactionDraft();
     const receiptMatches=state.retentionReceipts.filter((row)=>String(row.id||'')===String(id||'')||String(row.retentionReceiptId||'')===String(id||''));if(receiptMatches.length!==1)throw new Error(receiptMatches.length?'保留款收回紀錄編號不唯一，已停止修改':'找不到保留款收回紀錄');const receipt=receiptMatches[0];
+    protectRetentionCheque(receipt);
+    if(chequeText(values.paymentMethod)==='支票'&&receipt.paymentMethod!=='支票')throw new Error('請從收保留款登記新支票，不可將已入帳收款改成支票');
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止修改':'找不到對應應收帳款');const ar=arMatches[0];
     const billing=state.billings.find((row)=>row.id===receipt.billingId||row.id===ar.billingId||String(row.number||'')===String(ar.sourceNo||''));
     const retentionAmount=allowanceReceivableLimit(ar,'retention');
@@ -4754,6 +4829,8 @@
     if(amount<=0)throw new Error('本次收回保留款必須大於 0');
     const otherReceived=num(ar.legacyRetentionReceived)+state.retentionReceipts.filter((row)=>row!==receipt&&(row.receivableId===ar.id||row.billingId&&row.billingId===ar.billingId)).reduce((sum,row)=>sum+num(row.amount),0);
     if(otherReceived+amount>retentionAmount)throw new Error('本次收回金額不可超過剩餘保留款');
+    if(values.expectedSnapshot!==undefined)requireChequeSnapshot(ar,values.expectedSnapshot);
+    if(otherReceived+amount+pendingChequeAmount(ar,'','retention')>retentionAmount)throw new Error('修改後的收回金額會占用待兌現保留款支票預留');
     const now=new Date().toISOString(),bankAccountId=String(values.bankAccountId||values.bankId||'');
     strictBankReference({bankId:bankAccountId},'新的保留款入帳銀行帳戶');const plan=retentionMutationPlan(receipt),snapshot=JSON.parse(JSON.stringify(state));
     try {
@@ -4764,6 +4841,7 @@
   function deleteRetentionReceipt(id, token) {
     requireStoreTransactionDraft();
     const receiptMatches=state.retentionReceipts.filter((row)=>String(row.id||'')===String(id||'')||String(row.retentionReceiptId||'')===String(id||''));if(receiptMatches.length!==1)throw new Error(receiptMatches.length?'保留款收回紀錄編號不唯一，已停止刪除':'找不到保留款收回紀錄');const receipt=receiptMatches[0];
+    protectRetentionCheque(receipt);
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止刪除':'找不到對應應收帳款');const ar=arMatches[0],billing=state.billings.find((row)=>row.id===receipt.billingId||row.id===ar.billingId||String(row.number||'')===String(ar.sourceNo||'')),plan=retentionMutationPlan(receipt),snapshot=token===accountingDeleteToken?null:JSON.parse(JSON.stringify(state)),now=new Date().toISOString();
     try {
       adjustBankIncome(plan.bank,-plan.amount,now);state.bankTransactions=state.bankTransactions.filter((row)=>row!==plan.transaction);state.retentionReceipts=state.retentionReceipts.filter((row)=>row!==receipt);syncRetentionSummary(ar,billing,now);if(token!==accountingDeleteToken)persist(`刪除保留款收回紀錄 ${ar.sourceNo||''}`);return true;
@@ -5898,12 +5976,12 @@
     const legacyReceived=allowanceMoney(ar.legacyReceived??0,'歷史已收'),receiptReceived=safeReceiptMoneySum(receipts.map(row=>strictStoredReceiptPlan(row,source).settlementAmount),'原收款沖銷'),received=safeReceiptMoneySum([legacyReceived,receiptReceived],'原應收已沖銷'),legacyRetentionReceived=allowanceMoney(ar.legacyRetentionReceived??0,'歷史保留款已收'),retentionReceiptReceived=safeReceiptMoneySum(retentionReceipts.map(row=>allowanceMoney(row.amount,'保留款已收')),'保留款收款合計'),retentionReceived=safeReceiptMoneySum([legacyRetentionReceived,retentionReceiptReceived],'保留款已收合計');
     if(verifySummary&&allowanceMoney(ar.received??0,'原應收已收摘要')!==received)throw allowanceError('ALLOWANCE_SETTLEMENT_INVALID','原應收已收摘要與收款明細不一致');
     if(verifySummary&&allowanceMoney(ar.retentionReceived??0,'原保留款已收摘要')!==retentionReceived)throw allowanceError('ALLOWANCE_SETTLEMENT_INVALID','原保留款已收摘要與收款明細不一致');
-    const cheques=chequeList(ar),chequeIds=new Set();
-    const pendingChequeReserved=safeReceiptMoneySum(cheques.map(row=>{strictCheque(row);if(chequeIds.has(row.id))throw allowanceError('ALLOWANCE_SETTLEMENT_INVALID','支票識別重複');chequeIds.add(row.id);return row.status==='pending'?row.reservedAmount:0}),'待兌現支票預留');
+    const pendingChequeReserved=pendingChequeAmount(ar),pendingRetentionReserved=pendingChequeAmount(ar,'','retention');
     if(received+pendingChequeReserved>effective.receivable)throw allowanceError('ALLOWANCE_OVER_SETTLED','折讓後應收不足以保留既有收款與待兌現支票');
     if(retentionReceived>effective.retention)throw allowanceError('ALLOWANCE_RETENTION_OVER_SETTLED','折讓後保留款低於已收保留款');
+    if(pendingRetentionReserved>effective.retention-retentionReceived)throw allowanceError('ALLOWANCE_RETENTION_OVER_SETTLED','折讓後保留款不足以保留待兌現支票');
     const outstanding=effective.receivable-received,retentionOutstanding=effective.retention-retentionReceived,status=outstanding===0?'已收':received>0?'部分收款':'未收';
-    return {received,legacyReceived,receiptReceived,outstanding,pendingChequeReserved,available:outstanding-pendingChequeReserved,retentionReceived,legacyRetentionReceived,retentionReceiptReceived,retentionOutstanding,status};
+    return {received,legacyReceived,receiptReceived,outstanding,pendingChequeReserved,available:outstanding-pendingChequeReserved,retentionReceived,legacyRetentionReceived,retentionReceiptReceived,retentionOutstanding,pendingRetentionReserved,status};
   }
   function allowanceFinancialState(source,ctx,rows,options={}) {
     allowanceVerifyInvoice(ctx,rows);
@@ -6822,7 +6900,7 @@
   function updateProtectedBillingInvoice(id,values) {
     const ctx=billingDocumentContext(id),{billing,ar}=ctx;
     const current=billingInvoiceStatus(billing),choice=values.invoiceChoice;
-    if(!['no_invoice','invoice_required'].includes(choice)||(choice==='no_invoice')!==(current==='no_invoice'))throw new Error((ar&&pendingChequeAmount(ar)>0?'已有待兌現支票；':'')+'此請款金額已鎖定，不可透過發票設定切換稅務；只可更正票號與日期');
+    if(!['no_invoice','invoice_required'].includes(choice)||(choice==='no_invoice')!==(current==='no_invoice'))throw new Error((ar&&(pendingChequeAmount(ar)>0||pendingChequeAmount(ar,'','retention')>0)?'已有待兌現支票；':'')+'此請款金額已鎖定，不可透過發票設定切換稅務；只可更正票號與日期');
     if(!values.expectedSnapshot||values.expectedSnapshot!==ctx.snapshot)throw new Error('請款或關聯帳務已更新，請重新開啟核對後儲存發票資料');
     if(ctx.issues.length)throw new Error(ctx.issues.join('；'));
     if(current==='no_invoice')return billing;
@@ -9276,9 +9354,13 @@
         const relation=retentionClaimRelation(arId,source),{billing,project,customer}=relation,financial=retentionClaimFinancial(relation,source);
         if(plan&&['billingId','projectId','customerId'].some(key=>plan[key]!==String(key==='billingId'?billing.id:relation[key])))throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款規劃與現行應收來源歸屬不一致');
         if(plan&&plan.companyId!==commissionCorrectionOwner().companyId)throw retentionClaimError('RETENTION_CLAIM_IDENTITY_INVALID','保留款規劃公司與目前登入公司不一致');
+        const pendingRetentionReserved=pendingChequeAmount(ar,'','retention');
+        if(pendingRetentionReserved>financial.outstanding)throw retentionClaimError('RETENTION_CLAIM_FINANCIAL_INVALID','待兌現支票超過保留款餘額');
+        row.pendingRetentionReserved=pendingRetentionReserved;
+        row.availableToClaim=financial.outstanding-pendingRetentionReserved;
         Object.assign(row,{billingId:String(billing.id),sourceNo:String(ar.sourceNo||billing.number||''),customerName:customerDisplayName(ar,ar.customerName||billing.customerName||customer.name||'',source),projectName:String(ar.projectName||billing.projectName||project.name||''),
           retentionAmount:financial.retentionAmount,retentionReceived:financial.retentionReceived,outstanding:financial.outstanding,valid:true,snapshot:retentionClaimSnapshot(arId,source)});
-        row.reminderState=financial.outstanding===0?'settled':!row.claimDate?'unplanned':row.claimDate<=asOf?(row.conditionsConfirmed?'claimable':'conditions_pending'):
+        row.reminderState=financial.outstanding===0?'settled':row.availableToClaim===0?'pending_cheque':!row.claimDate?'unplanned':row.claimDate<=asOf?(row.conditionsConfirmed?'claimable':'conditions_pending'):
           (collectionDate(row.claimDate,'保留款可請領日期').getTime()-collectionDate(asOf,'保留款提醒基準日').getTime())/86400000<=7?'upcoming':'scheduled';
         const owner=commissionCorrectionOwner();row.canSave=owner.allowed&&financial.outstanding>0&&(!plan||plan.companyId===owner.companyId);
       }catch(error){row.issues=[error.message||'保留款資料待核對']}
