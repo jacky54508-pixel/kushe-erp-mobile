@@ -82,7 +82,7 @@
     }
     return keys;
   }
-  function verifiedLegacyReceivablePrincipalForMonth(data, month) {
+  function verifiedLegacyReceivablePrincipalForMonth(data, month, onVerified) {
     const receivables = Array.isArray(data.receivables) ? data.receivables : [];
     const receipts = Array.isArray(data.receipts) ? data.receipts : [];
     const retentionReceipts = Array.isArray(data.retentionReceipts) ? data.retentionReceipts : [];
@@ -142,21 +142,52 @@
       const transactionId = text(transaction.id);
       if (usedTransactionIds.has(transactionId) || monthOf(transaction) !== month) return total;
       usedTransactionIds.add(transactionId);
+      onVerified?.(receivable, principal);
       return total + principal;
     }, 0);
   }
-  function collectionPrincipalForMonth(data, month) {
+  // Attribute only principal already accepted by the existing month and identity checks.
+  // An unresolved link must not be counted as an earlier bill by subtraction.
+  function principalPeriod(data, month) {
+    const byId = new Map(), byBilling = new Map();
+    function index(map, key, row) {
+      if (key) map.set(key, map.has(key) ? null : row);
+    }
+    for (const row of data.receivables) {
+      index(byId, text(row.id), row);
+      index(byBilling, text(row.billingId), row);
+    }
+    return (id, billingId) => {
+      const row = id ? byId.get(id) : byBilling.get(billingId);
+      if (!row || (billingId && byBilling.get(billingId) !== row)) return 'review';
+      const date = businessDateValue(row.date);
+      const parsed = new Date(date);
+      if (!date || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return 'review';
+      const period = date.slice(0, 7);
+      return period === month ? 'current' : period < month ? 'prior' : 'review';
+    };
+  }
+  function collectionPrincipalForMonth(data, month, sources) {
+    const period = sources && principalPeriod(data, month);
     const usedKeys = new Set();
     const addPrincipal = (receipt, retention = false) => {
       if (actualCollectionMonth(data, receipt, retention) !== month) return 0;
       const keys = collectionIdentityKeys(data, receipt, retention);
       if ([...keys].some((key) => usedKeys.has(key))) return 0;
       keys.forEach((key) => usedKeys.add(key));
-      return number(receipt.amount);
+      const amount = number(receipt.amount);
+      if (sources) {
+        const bucket = retention ? 'retention' : period(text(receipt.receivableId), text(receipt.billingId));
+        sources[bucket] += amount;
+      }
+      return amount;
     };
     const receiptPrincipal = (Array.isArray(data.receipts) ? data.receipts : []).reduce((total, row) => total + addPrincipal(row), 0);
     const retentionPrincipal = (Array.isArray(data.retentionReceipts) ? data.retentionReceipts : []).reduce((total, row) => total + addPrincipal(row, true), 0);
-    return receiptPrincipal + retentionPrincipal + verifiedLegacyReceivablePrincipalForMonth(data, month);
+    const legacy = verifiedLegacyReceivablePrincipalForMonth(data, month, (row, amount) => {
+      if (sources) sources[period(text(row.id), text(row.billingId))] += amount;
+    });
+    return receiptPrincipal + retentionPrincipal + legacy;
   }
   function monthCollections(data, month) {
     const receipts = data.receipts.filter((row) => inMonth(row, month));
@@ -247,13 +278,14 @@
     const maps = relationMaps(data);
     const prev = previousMonth(month);
     const revenue = monthRevenue(data, month);
-    const collected = collectionPrincipalForMonth(data, month);
+    const principalSources = { current: 0, prior: 0, retention: 0, review: 0 };
+    const collected = collectionPrincipalForMonth(data, month, principalSources);
+    const revenueBasis = data.billings.some(row => inMonth(row, month)
+      && row.amount == null && row.untaxedAmount == null) ? '稅額待核對' : '未稅';
     const openAR = financialReceivables.filter((row) => row.financial?.valid===false||arAmount(row) > paidAR(row));
     const openAP = data.payables.filter((row) => apAmount(row) > paidAP(row));
     const outstandingAR = sum(openAR, (row) => Math.max(0, arAmount(row) - paidAR(row)));
     const outstandingAP = sum(openAP, (row) => Math.max(0, apAmount(row) - paidAP(row)));
-    const prevOpenAR = sum(financialReceivables.filter((row) => inMonth(row, prev)), (row) => Math.max(0, arAmount(row) - paidAR(row)));
-    const prevOpenAP = sum(data.payables.filter((row) => inMonth(row, prev)), (row) => Math.max(0, apAmount(row) - paidAP(row)));
     const monthAR = financialReceivables.filter((row) => inMonth(row, month));
     const structureTotal = sum(monthAR, arAmount);
     const structurePaid = Number.isNaN(structureTotal)?NaN:structureTotal ? Math.min(structureTotal, sum(monthAR, paidAR)) : 0;
@@ -324,11 +356,14 @@
     ].filter((row) => row.count || row.amount);
 
     return {
-      data, month, maps, bank: bankTotal(data), revenue, collected, outstandingAR, outstandingAP, cash: monthCash(data, month),
+      data, month, maps, bank: bankTotal(data), revenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP, cash: monthCash(data, month),
       deltas: {
         bank: { text: '即時', className: 'neutral' }, revenue: delta(revenue, monthRevenue(data, prev)),
-        collected: delta(collected, collectionPrincipalForMonth(data, prev)), ar: delta(outstandingAR, prevOpenAR),
-        ap: delta(outstandingAP, prevOpenAP), cash: delta(monthCash(data, month), monthCash(data, prev))
+        collected: delta(collected, collectionPrincipalForMonth(data, prev)),
+        // Current balances span all dates. There is no historical closing snapshot.
+        ar: { text: financialIssues.length ? '待核對' : `${nf.format(openAR.length)} 筆未結清`, className: 'neutral' },
+        ap: { text: `${nf.format(openAP.length)} 筆未結清`, className: 'neutral' },
+        cash: delta(monthCash(data, month), monthCash(data, prev))
       }, structureTotal, structurePaid, structureOpen,
       collectionRate: Number.isNaN(structureTotal)?NaN:structureTotal ? structurePaid / structureTotal * 100 : 0,
       recoveryRate: Number.isNaN(allAR)?NaN:allAR ? Math.min(100, allReceived / allAR * 100) : 0,
@@ -338,11 +373,21 @@
 
   function renderKpis(vm) {
     const cards = [
-      ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], [`${vm.month} 營業額`, vm.revenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
+      ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], [`${vm.month} 營業額（${vm.revenueBasis}）`, vm.revenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
       [`${vm.month} 已收本金`, vm.collected, 'collected', 'receivables', 'blue', 'arrow-down-to-line'], ['目前未收帳款', vm.outstandingAR, 'ar', 'receivables', 'orange', 'circle-dollar-sign'],
       ['目前應付帳款', vm.outstandingAP, 'ap', 'payables', 'red', 'arrow-up-from-line'], [`${vm.month} 淨現金流`, vm.cash, 'cash', 'banks', 'teal', 'wallet']
     ];
-    $('#kpiGrid').innerHTML = cards.map(([label, value, key, module, tone, icon]) => `<button class="kpi-card tone-${tone}" type="button" data-module="${module}"><div class="kpi-top"><span class="kpi-icon"><i data-icon="${icon}"></i></span><div><span class="kpi-label">${label}</span><strong class="kpi-value">${money(value)}</strong></div></div><div class="kpi-meta"><span>${key === 'bank' ? '資料狀態' : '較上月'}</span><em class="${vm.deltas[key].className}">${vm.deltas[key].text}</em></div></button>`).join('');
+    const scopes = { bank: '資料狀態', ar: '全部月份', ap: '全部月份' };
+    $('#kpiGrid').innerHTML = cards.map(([label, value, key, module, tone, icon]) => `<button class="kpi-card tone-${tone}" type="button" data-module="${module}"><div class="kpi-top"><span class="kpi-icon"><i data-icon="${icon}"></i></span><div><span class="kpi-label">${escapeHtml(label)}</span><strong class="kpi-value">${money(value)}</strong></div></div><div class="kpi-meta"><span>${scopes[key] || '較上月'}</span><em class="${vm.deltas[key].className}">${vm.deltas[key].text}</em></div></button>`).join('');
+    const sources = $('#principalSources');
+    if (sources) {
+      sources.querySelector('h2').textContent = `${vm.month} 已收本金來源`;
+      for (const [key, amount] of Object.entries(vm.principalSources)) {
+        const field = sources.querySelector(`[data-principal="${key}"]`);
+        field.textContent = money(amount);
+        field.parentElement.hidden = key === 'review' && !amount;
+      }
+    }
   }
 
   function trendPoints(data, month, range) {
@@ -429,8 +474,8 @@
     // Scope captions describe the existing calculations; no date filter or value changes here.
     $('#todayLabel').textContent=`首頁月份 ${vm.month}`;
     const trendLabel=$('#trendCurrent').parentElement.firstChild;
-    if(trendLabel?.nodeType===Node.TEXT_NODE)trendLabel.nodeValue=`${vm.month} 營業額 `;
-    $('#dashboard .structure-panel .panel-header h2').textContent=`${vm.month} 應收結算結構`;
+    if(trendLabel?.nodeType===Node.TEXT_NODE)trendLabel.nodeValue=`${vm.month} 營業額（${vm.revenueBasis}） `;
+    $('#dashboard .structure-panel .panel-header h2').textContent=`${vm.month} 應收單結算`;
     $('#dashboard .payroll-panel .panel-header h2').textContent=`${vm.month} 人事成本概況`;
     $('#trendCurrent').textContent = money(vm.revenue); const d = vm.deltas.revenue; $('#trendDelta').textContent = d.text; $('#trendDelta').className = d.className;
     // K50: read-only schedule display; never derives real receipt or bank status from expected dates.

@@ -1,0 +1,77 @@
+/* Keep selected-month collections separate from balances across all dates. */
+@media screen {
+  #dashboard #principalSources {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    padding: 15px 18px;
+    margin: 0 0 20px;
+    border: 1px solid var(--k35-line);
+    border-radius: var(--k35-radius);
+    background: #f9fcff;
+    box-shadow: var(--k35-shadow);
+    font-variant-numeric: tabular-nums;
+  }
+  #principalSources h2 {
+    margin: 0;
+    font-size: .95rem;
+    line-height: 1.5;
+    color: var(--k35-primary);
+  }
+  #principalSources p, #principalSources dt, #dashboard .ar-scope {
+    margin: 0;
+    color: #53697e;
+    font-size: .8125rem;
+    line-height: 1.6;
+  }
+  #principalSources dl {
+    display: grid;
+    flex: 1 1 500px;
+    grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+    gap: 12px 0;
+    margin: 0;
+    min-width: 0;
+  }
+  #principalSources dl > div {
+    min-width: 0;
+    border-left: 1px solid var(--k35-line);
+    padding-inline: clamp(10px, 1.2vw, 22px) 6px;
+  }
+  #principalSources dd {
+    margin: 2px 0 0;
+    color: var(--k35-ink);
+    font-size: 1.08rem;
+    font-weight: 700;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  #principalSources dd[data-principal="review"] { color: var(--k35-warning); }
+  #dashboard .ar-scope { padding: 14px 18px 0; }
+  #dashboard .structure-body { min-height: 248px; padding-block: 12px 18px; }
+  #dashboard .structure-panel .text-button { flex: none; }
+  #dashboard .structure-panel .legend-row { flex-wrap: wrap; gap: 3px 10px; }
+  #dashboard .legend-row b { margin-left: auto; }
+  #dashboard .kpi-label { overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 780px) {
+  #dashboard #principalSources { padding: 14px; margin-bottom: 14px; }
+  #principalSources dl { flex-basis: 100%; }
+  #principalSources dl > div:first-child { padding-left: 0; border: 0; }
+}
+@media screen and (max-width: 550px) {
+  #principalSources dl { display: block; }
+  #principalSources dl > div:not([hidden]) {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border: 0;
+    border-top: 1px solid var(--k35-line);
+  }
+  #principalSources dl > div:last-of-type { padding-bottom: 0; }
+  #principalSources dt { flex: none; }
+  #principalSources dd { margin: 0; font-size: 1rem; text-align: right; }
+  #dashboard .ar-scope { padding: 12px 14px 0; }
+}

@@ -99,6 +99,7 @@
   <link rel="stylesheet" href="assets/css/collection-workbench-k69.css?v=k79-layout-20261220-2">
   <link rel="stylesheet" href="assets/css/workforce-actions-k68.css?v=k68-03-cache-20261216">
   <link rel="stylesheet" href="assets/css/sync-status-k80.css?v=k80-sync-20261220-1">
+  <link rel="stylesheet" href="assets/css/dashboard-periods.css?v=k81-4-periods-20261221-1">
 </head>
 <body>
   <main class="auth-view" id="loginView" aria-labelledby="loginTitle">
@@ -231,23 +232,36 @@
 
       <main class="dashboard app-view is-active" id="dashboard" data-view="dashboard">
         <section class="kpi-grid" id="kpiGrid" aria-label="核心指標"></section>
+        <section id="principalSources" aria-labelledby="principalHeading">
+          <div>
+            <h2 id="principalHeading">已收本金來源</h2>
+            <p>依入帳日統計，無銀行流水時採收款日</p>
+          </div>
+          <dl>
+            <div><dt>當月應收單</dt><dd data-principal="current">—</dd></div>
+            <div><dt>前期應收單</dt><dd data-principal="prior">—</dd></div>
+            <div><dt>收回保留款</dt><dd data-principal="retention">—</dd></div>
+            <div hidden><dt>單據月份待核對</dt><dd data-principal="review">—</dd></div>
+          </dl>
+        </section>
 
         <section class="analysis-grid">
           <article class="panel trend-panel">
-            <header class="panel-header"><div><h2>營業額趨勢 <button class="info-button" type="button" title="依既有請款單未稅金額計算"><i data-icon="info"></i></button></h2></div><div class="segmented" id="trendRange"><button class="is-active" type="button" data-range="12">月</button><button type="button" data-range="4">季</button><button type="button" data-range="3">年</button></div></header>
+            <header class="panel-header"><div><h2>營業額趨勢 <button class="info-button" type="button" title="按請款單日期統計未稅金額，折讓依發生月份計入。舊單若僅有合計，稅額須另行核對。"><i data-icon="info"></i></button></h2></div><div class="segmented" id="trendRange"><button class="is-active" type="button" data-range="12">月</button><button type="button" data-range="4">季</button><button type="button" data-range="3">年</button></div></header>
             <div class="trend-summary"><b>本月營業額 <strong id="trendCurrent">$0</strong></b><span>較上月 <em id="trendDelta">—</em></span></div>
             <div class="chart-wrap"><canvas id="trendChart" aria-label="營業額趨勢圖"></canvas><div class="chart-tooltip" id="chartTooltip" hidden></div></div>
           </article>
           <article class="panel structure-panel">
-            <header class="panel-header"><h2>本月應收結算結構</h2><button class="text-button" type="button" data-module="reports">查看全部</button></header>
+            <header class="panel-header"><h2>本月應收單結算</h2><button class="text-button" type="button" data-module="reports">查看全部</button></header>
+            <p class="ar-scope">按應收單日期統計，金額含適用稅額，已扣除保留款及折讓。</p>
             <div class="structure-body">
               <div class="donut" id="collectionDonut"><div><span>本期應收</span><strong id="structureTotal">$0</strong></div></div>
               <div class="structure-details">
-                <div class="legend-row"><span><i class="dot green"></i>已沖銷應收（含客戶扣款）</span><b id="structurePaid">$0</b></div>
+                <div class="legend-row"><span><i class="dot green"></i>累計沖銷（含客戶扣款）</span><b id="structurePaid">$0</b></div>
                 <div class="legend-row"><span><i class="dot orange"></i>尚未沖銷</span><b id="structureOpen">$0</b></div>
                 <hr>
-                <div class="progress-row"><div><span>應收沖銷進度</span><b id="collectionRate">0%</b></div><div class="progress"><i id="collectionBar"></i></div></div>
-                <div class="progress-row"><div><span>應收沖銷率</span><b id="recoveryRate">0%</b></div><div class="progress"><i id="recoveryBar"></i></div></div>
+                <div class="progress-row"><div><span>當月應收單沖銷率</span><b id="collectionRate">0%</b></div><div class="progress"><i id="collectionBar"></i></div></div>
+                <div class="progress-row"><div><span>全部應收單沖銷率</span><b id="recoveryRate">0%</b></div><div class="progress"><i id="recoveryBar"></i></div></div>
               </div>
             </div>
           </article>
@@ -457,7 +471,7 @@
   <!-- K33 RETENTION SCRIPTS BEGIN -->
   <script src="assets/js/retention-claims.js?v=k81-2b-retention-cheques-20261221-1"></script>
   <!-- K33 RETENTION SCRIPTS END -->
-  <script src="assets/js/dashboard.js?v=k81-3-bank-integrity-20261221-1"></script>
+  <script src="assets/js/dashboard.js?v=k81-4-periods-20261221-1"></script>
   <script src="assets/js/commission-settlement-print.js?v=p23-display-order-2"></script>
   <script src="assets/js/payment-calendar-k50.js?v=k69-homepage-20261217-1"></script>
   <script src="assets/js/payment-reality-k57.js?v=k81-2b-retention-cheques-20261221-1"></script>
