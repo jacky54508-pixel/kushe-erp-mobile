@@ -1,0 +1,116 @@
+name: K81.2D installments, reversals and settlement
+on:
+  push:
+    branches: [codex/k81-2d-installment-guards-20261221]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify parent, file scope and reviewed runtime content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          base=9afccbe5725b16d79e70065f1de84e029afa0969
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base"
+          git diff --check "$base" HEAD
+          git diff --no-renames --name-only "$base" HEAD | sort > "$RUNNER_TEMP/k812d-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k812d-paths"
+          .github/workflows/k812d-installments.yml
+          .k812d-tests/claims.cjs
+          .k812d-tests/filters.cjs
+          .k812d-tests/guards.cjs
+          .k812d-tests/history.cjs
+          .k812d-tests/matrix.cjs
+          .k812d-tests/settlement_ui.py
+          assets/js/billing.js
+          assets/js/cloud-sync.js
+          assets/js/erp-store.js
+          index.html
+          PATHS
+          while IFS= read -r path; do
+            test -f "$path" && test ! -L "$path" || exit 1
+          done < "$RUNNER_TEMP/k812d-paths"
+          sha256sum -c - <<'HASHES'
+          aadd9898691567641bbca287a23c569ca3d8805947db91d58178e079fa539cf6  .k812d-tests/claims.cjs
+          9fe7f19efa03910b550971a7b0af20e15fa70608f90490a357f531c1bc893fdd  .k812d-tests/filters.cjs
+          bd6956be287447b688a6dcf9b53f033690ce93c9c408f1ae4c08d16237a567ca  .k812d-tests/guards.cjs
+          35865090b3e798437ece8d82f551792ff6d99fb13624ff4837828b25102fb4e0  .k812d-tests/history.cjs
+          74e80776f432de9add9ac8c23240545a2064afa28dd78de5257e5598c95f1020  .k812d-tests/matrix.cjs
+          d8755137df9b892f5577d95f27b46f990b57cd7d2264912b09e539c8d51abdf0  .k812d-tests/settlement_ui.py
+          257f93eb7096bc7ac29da9b91af4fac581dcb8d68af859e07cf4aafd20440ddb  assets/js/billing.js
+          175d8ec20bbc4a30a1ab0a349fbfd33efc93b1c49ad84fd5ae5946eff73b8fbb  assets/js/cloud-sync.js
+          f995cf770a1bf99e13e626bfd964826f36b5902c4159a41787a1ad230f25dfd6  assets/js/erp-store.js
+          2b9c2533d2b2d2d9a0fd753219d3b2bf50a16c04af07c06f3b97b865c4c23968  index.html
+          HASHES
+          for file in assets/js/*.js .k812d-tests/*.cjs; do node --check "$file"; done
+          python -m py_compile .k812d-tests/settlement_ui.py
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare the synthetic Store fixture
+        run: python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+      - name: Compare K81.2C to K81.2D using synthetic snapshots and the real Store
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          git archive HEAD^ assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$tmp"
+          mkdir "$tmp/.k812d-tests"
+          cp .k812d-tests/{matrix,claims,filters}.cjs "$tmp/.k812d-tests/"
+          for t in claims filters matrix; do node "$tmp/.k812d-tests/$t.cjs" --baseline; done
+          for t in claims guards history filters matrix; do node ".k812d-tests/$t.cjs"; done
+          node .k812c-tests/replay.cjs
+          node .k812c-tests/cloud.cjs
+          node .p41-k30-tests/cloud_allowance_contract.cjs
+          node .k812b-tests/cheques.cjs
+          node .k812b-tests/projections.cjs
+          node .k812a-tests/invoice.cjs
+          node .k811-tests/progress.cjs
+          node .k811-tests/history.cjs
+          for file in .k{57,58,59,592,593,594,61,62,63,70,72,74,77,78}-tests/*.cjs; do node "$file"; done
+  browser:
+    needs: contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install Chromium and Chinese fonts for isolated loopback fixtures
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Exercise settlement, filters and real receipt forms using loopback fixtures
+        run: |
+          set -euo pipefail
+          python .k812d-tests/settlement_ui.py
+          python .k812c-tests/replay_ui.py
+          python .k812b-tests/cheque_ui.py
+          python .k812a-tests/invoice_ui.py
+          python .k80-tests/status_browser.py
+      - name: Preserve isolated test results and synthetic screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k812d-synthetic-settlement-ui
+          path: /tmp/k812d-ui/
+          if-no-files-found: error
+          retention-days: 7
