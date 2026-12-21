@@ -396,51 +396,107 @@
       paymentCount: 1
     };
   }
-  function payablePaymentMonths(payable, state = store.getState()) {
-    const payableId = String(payable?.id || '');
-    const payables = Array.isArray(state?.payables) ? state.payables : [];
-    const payments = Array.isArray(state?.payments) ? state.payments : [];
-    const bankTransactions = Array.isArray(state?.bankTransactions) ? state.bankTransactions : [];
-    const months = new Set();
-    if (!payableId || !payables.some((row) => String(row.id || '') === payableId)) return months;
-
-    const paymentIdCounts = payments.reduce((map, row) => {
-      const id = String(row.id || '');
-      if (id) map.set(id, (map.get(id) || 0) + 1);
-      return map;
-    }, new Map());
-
-    let hasFormalPayment = false;
-    payments.forEach((payment) => {
-      const paymentId = String(payment.id || '');
-      if (String(payment.payableId || '') !== payableId
-        || !paymentId
-        || paymentIdCounts.get(paymentId) !== 1
-        || payment.legacy === true
-        || /^legacy-/i.test(paymentId)) return;
-      hasFormalPayment = true;
-
-      const bankTransactionId = String(payment.bankTransactionId || '');
-      const linkedTransactions = bankTransactions.filter((transaction) => {
-        const transactionId = String(transaction.id || '');
-        const sourceId = String(transaction.sourceId || '');
-        return (bankTransactionId && transactionId === bankTransactionId) || sourceId === paymentId;
-      });
-      if (linkedTransactions.some((transaction) => !String(transaction.id || ''))) return;
-      const uniqueTransactions = [...new Map(linkedTransactions.map((transaction) => [String(transaction.id), transaction])).values()];
-      if (uniqueTransactions.length > 1 || linkedTransactions.length !== uniqueTransactions.length) return;
-      if (bankTransactionId && uniqueTransactions.length !== 1) return;
-
-      const paymentMonth = monthOf(payment.date);
-      if (/^\d{4}-\d{2}$/.test(paymentMonth)) months.add(paymentMonth);
-    });
-
-    const historicalTruth = hasFormalPayment ? null : historicalTaxPaymentTruth(payable, state);
-    if (historicalTruth?.verified) {
-      const historicalMonth = monthOf(historicalTruth.bankDate);
-      if (/^\d{4}-\d{2}$/.test(historicalMonth)) months.add(historicalMonth);
+  // Resolve ownership on the full snapshot before applying any date or vendor filter.
+  // Display only. Keep the original payable, payment and bank records untouched.
+  function paymentAttribution(state) {
+    const key = value => String(value || '').trim();
+    const payables = state.payables || [], payments = state.payments || [], bank = state.bankTransactions || [];
+    function index(records, field) {
+      const groups = new Map();
+      for (const row of records) {
+        const id = key(row[field]);
+        if (!id) continue;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(row);
+      }
+      return groups;
     }
-    return months;
+    const byPayable = index(payables, 'id'), byPayment = index(payments, 'id');
+    const byDebit = index(bank, 'id'), bySource = index(bank, 'sourceId'), byAlias = index(bank, 'paymentId');
+    const claims = index(payments, 'bankTransactionId');
+    const otherClaims = index(['receipts','retentionReceipts','salaryPayments','commissionSettlements']
+      .flatMap(name => state[name] || []), 'bankTransactionId');
+    const formal = payments.filter(p => p.legacy !== true && !/^legacy-/i.test(key(p.id)));
+    const formalPayables = new Set(formal.map(p => key(p.payableId)));
+    const rows = [], review = [], months = new Map(), historical = new Map();
+    const pending = new Set(), pendingPayables = new Set();
+    function flag(payment, reason) {
+      const payableId = key(payment.payableId);
+      const list = byPayable.get(payableId);
+      const ap = list?.length === 1 ? list[0] : null;
+      pending.add(payment);
+      pendingPayables.add(payableId);
+      review.push({date:payment.date, payableId, vendor:ap?.vendorName, number:ap?.payableNo || ap?.sourceNo || '應付單待確認', reason});
+    }
+    function accept(row) {
+      rows.push(row);
+      if (!months.has(row.payableId)) months.set(row.payableId, new Set());
+      months.get(row.payableId).add(monthOf(row.date));
+    }
+    for (const payment of formal) {
+      const id = key(payment.id), payableId = key(payment.payableId), ref = key(payment.bankTransactionId);
+      const amount = Math.max(0, store.num(payment.amount));
+      if (byPayable.get(payableId)?.length !== 1 || byPayment.get(id)?.length !== 1) {
+        flag(payment, '付款或應付單編號缺漏、重複');
+        continue;
+      }
+      const ap = byPayable.get(payableId)[0];
+      if (/payroll|salary/i.test(ap.sourceType || '')) continue;
+      const linked = new Set([...(byDebit.get(ref) || []), ...(bySource.get(id) || []), ...(byAlias.get(id) || [])]);
+      // Preserve older standalone payments with no bank reference in either direction.
+      if (ref || linked.size) {
+        const [tx] = linked;
+        const tid = key(tx?.id);
+        if (linked.size !== 1 || byDebit.get(tid)?.length !== 1 || (ref && tid !== ref)) {
+          flag(payment, '銀行流水缺漏、重複或對應多筆');
+          continue;
+        }
+        const reverse = [key(tx.sourceId), key(tx.paymentId)].filter(Boolean);
+        const claimants = claims.get(tid) || [];
+        const shared = claimants.some(other => other !== payment);
+        const conflict = reverse.some(value => value !== id)
+          || (key(tx.payableId) && key(tx.payableId) !== payableId)
+          || [key(tx.vendorId),key(tx.vendor)].some(v => v && key(ap.vendor) && v !== key(ap.vendor))
+          || (tx.payableAmount != null && tx.payableAmount !== '' && store.num(tx.payableAmount) !== amount)
+          || (tx.sourceType && !['payable-payment','payable_payment','payment'].includes(tx.sourceType))
+          || otherClaims.has(tid) || claimants.some(other => other.legacy === true || /^legacy-/i.test(key(other.id)));
+        if (conflict || (shared && !reverse.length)) {
+          flag(payment, conflict ? '銀行流水與付款來源不符' : '共用銀行流水，無法確認付款歸屬');
+          continue;
+        }
+      }
+      if (amount > 0) accept({id:payment.id,date:payment.date,payableId,amount,kind:'正式付款'});
+    }
+    // Legacy tax payments use the historical bank date and net amount. Never pick
+    // the first statement when more than one matches the same historical debit.
+    const history = [];
+    for (const ap of payables) {
+      const payableId = key(ap.id);
+      if (!payableId || formalPayables.has(payableId)) continue;
+      const truth = historicalTaxPaymentTruth(ap, state);
+      if (truth?.verified) history.push({payableId, id:key(truth.bankTransaction.id), date:truth.bankDate, truth});
+    }
+    const histories = index(history, 'id');
+    for (const item of history) {
+      const {payableId, id, date, truth} = item;
+      if (byPayable.get(payableId)?.length !== 1 || byDebit.get(id)?.length !== 1 ||
+          histories.get(id)?.length !== 1 || otherClaims.has(id) || byPayment.has(key(truth.bankTransaction.paymentId))) {
+        flag(item, '歷史銀行流水無法唯一核對');
+        continue;
+      }
+      historical.set(payableId, truth);
+      accept({id,date,payableId,amount:truth.netAmount,kind:'已核對歷史付款'});
+    }
+    return {rows, review, months, historical, pending, pendingPayables};
+  }
+
+  function paymentReviewMarkup(entries) {
+    if (!entries.length) return '';
+    const lines = entries.map(row => [row.date || '日期待確認', row.vendor, row.number, row.reason].filter(Boolean).join(' · ')).sort();
+    return `<details class="payable-account-warning" data-payment-review style="overflow-wrap:anywhere">
+      <summary style="cursor:pointer"><strong>付款待核對 · ${lines.length} 筆</strong>（未計入付款本金）</summary>
+      <p>依付款月份列出所有廠商的異常紀錄。請核對原單與銀行流水，原單累計金額維持不變。</p>
+      <ul>${lines.map(line => `<li>${esc(line)}</li>`).join('')}</ul></details>`;
   }
   function monthlyPaidPrincipal(state, month, payments = kpiMonthlyPaymentRows(state, month)) {
     return payments.reduce((sum, payment) => sum + payment.amount, 0);
@@ -551,28 +607,30 @@
   function verifiedHistoricalPaymentMarkup(payable, truth) {
     return `<section class="payable-payment-section"><header><div><h3>付款紀錄</h3><p>${truth.paymentCount} 次付款（歷史資料已核對）</p></div></header><div class="payable-history-scroll"><table class="payable-detail-table payable-tax-payment-table"><thead><tr><th>付款日期</th><th class="num">未稅沖帳</th><th class="num">進項稅額</th><th class="num">銀行實際付款</th><th>銀行帳戶</th><th>付款狀態</th><th>備註</th></tr></thead><tbody><tr><td>${esc(truth.bankDate || '—')}</td><td class="num">${money(truth.netAmount)}</td><td class="num">${money(truth.taxAmount)}</td><td class="num"><b>${money(truth.bankAmount)}</b></td><td>${esc(truth.bankName)}</td><td><span class="commission-status settled">已完成</span></td><td>歷史付款資料，材料、發票與銀行金額已完整核對</td></tr></tbody></table></div></section>`;
   }
-  function buildPaymentPresentation(payable, state, taxPayment = null) {
+  function buildPaymentPresentation(payable, state, taxPayment, pending) {
     if (taxPayment?.verified) return {kind:'historical',count:taxPayment.paymentCount,rows:[{id:'',date:taxPayment.bankDate || '—',amount:taxPayment.netAmount,taxAmount:taxPayment.taxAmount,actualDebit:taxPayment.bankAmount,bankName:taxPayment.bankName,status:'已完成',note:'歷史付款資料，材料、發票與銀行金額已完整核對',editable:false,deletable:false}]};
     const rows=state.payments.filter((row) => row.payableId === payable.id).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((payment) => {
       const bank=state.banks.find((item) => item.id === payment.bankId);
-      return {id:payment.id,date:payment.date || '—',amount:payment.amount,bankName:bank?.name || bank?.bank || bank?.account || '—',method:payment.paymentMethod || '銀行轉帳',fee:payment.fee,actualDebit:payment.actualDebit ?? payment.amount,note:payment.note || '—',editable:!payment.legacy,deletable:!payment.legacy};
+      return {id:payment.id,needsReview:pending.has(payment),date:payment.date || '—',amount:payment.amount,bankName:bank?.name || bank?.bank || bank?.account || '—',method:payment.paymentMethod || '銀行轉帳',fee:payment.fee,actualDebit:payment.actualDebit ?? payment.amount,note:payment.note || '—',editable:!payment.legacy,deletable:!payment.legacy};
     });
     return {kind:'standard',count:rows.length,rows};
   }
   function paymentHistoryMarkup(payable, payments) {
     if (payments.kind==='historical') return verifiedHistoricalPaymentMarkup(payable, {...payments.rows[0],verified:true,paymentCount:payments.count,bankDate:payments.rows[0].date,netAmount:payments.rows[0].amount,bankAmount:payments.rows[0].actualDebit});
-    return `<section class="payable-payment-section"><header><div><h3>付款紀錄</h3><p>${payments.count ? `${payments.count} 次付款` : '尚未付款'}</p></div></header>${payments.count ? `<div class="payable-history-scroll"><table class="payable-detail-table"><thead><tr><th>付款日期</th><th class="num">本次付款</th><th>銀行帳戶</th><th>付款方式</th><th class="num">手續費</th><th class="num">實際扣款</th><th>備註</th><th>操作</th></tr></thead><tbody>${payments.rows.map((payment) => `<tr><td>${esc(payment.date)}</td><td class="num">${money(payment.amount)}</td><td>${esc(payment.bankName)}</td><td>${esc(payment.method)}</td><td class="num">${money(payment.fee)}</td><td class="num">${money(payment.actualDebit)}</td><td>${esc(payment.note)}</td><td>${payment.editable?`<button class="commission-link" type="button" data-edit-payment="${esc(payment.id)}">編輯</button><button class="commission-link" type="button" data-delete-payment="${esc(payment.id)}">刪除</button>`:'—'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="payable-empty-state"><span>尚無付款紀錄</span><button class="commission-secondary compact" type="button" data-empty-pay="${esc(payable.id)}">＋ 新增付款</button></div>`}</section>`;
+    return `<section class="payable-payment-section"><header><div><h3>付款紀錄</h3><p>${payments.count ? `${payments.count} 次付款` : '尚未付款'}</p></div></header>${payments.count ? `<div class="payable-history-scroll"><table class="payable-detail-table"><thead><tr><th>付款日期</th><th class="num">本次付款</th><th>銀行帳戶</th><th>付款方式</th><th class="num">手續費</th><th class="num">實際扣款</th><th>備註</th><th>操作</th></tr></thead><tbody>${payments.rows.map((payment) => `<tr><td>${esc(payment.date)}${payment.needsReview?' · 待核對':''}</td><td class="num">${money(payment.amount)}</td><td>${esc(payment.bankName)}</td><td>${esc(payment.method)}</td><td class="num">${money(payment.fee)}</td><td class="num">${money(payment.actualDebit)}</td><td>${esc(payment.note)}</td><td>${payment.editable?`<button class="commission-link" type="button" data-edit-payment="${esc(payment.id)}">編輯</button><button class="commission-link" type="button" data-delete-payment="${esc(payment.id)}">刪除</button>`:'—'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="payable-empty-state"><span>尚無付款紀錄</span><button class="commission-secondary compact" type="button" data-empty-pay="${esc(payable.id)}">＋ 新增付款</button></div>`}</section>`;
   }
   function taxPaymentDetailsMarkup(payable, truth) {
     if (!truth?.verified) return '';
     return `<section class="payable-tax-payment-section"><header><div><h3>實際付款資訊</h3><p>${esc(truth.sourceLabel)}；未稅應付與含稅銀行付款分開呈現</p></div></header><div class="payable-tax-payment-groups"><article><h4>應付資訊</h4><dl><div><dt>材料未稅</dt><dd>${money(truth.netAmount)}</dd></div><div><dt>稅額</dt><dd>${money(truth.taxAmount)}</dd></div><div><dt>含稅總額</dt><dd>${money(truth.grossAmount)}</dd></div><div><dt>付款狀態</dt><dd>已付清</dd></div></dl></article><article><h4>發票</h4><dl><div><dt>發票號碼</dt><dd>${esc(truth.invoiceNumber)}</dd></div><div><dt>未稅</dt><dd>${money(truth.netAmount)}</dd></div><div><dt>稅額</dt><dd>${money(truth.taxAmount)}</dd></div><div><dt>含稅</dt><dd>${money(truth.grossAmount)}</dd></div></dl></article><article><h4>銀行付款</h4><dl><div><dt>實際付款</dt><dd>${money(truth.bankAmount)}</dd></div><div><dt>銀行交易日期</dt><dd>${esc(truth.bankDate)}</dd></div><div><dt>付款銀行</dt><dd>${esc(truth.bankName)}</dd></div><div><dt>付款狀態</dt><dd>已完成</dd></div></dl></article></div><p class="payable-tax-history-note">此筆為歷史付款資料，原始舊應付關聯已不存在，但目前材料、發票與銀行付款可完整核對。</p></section>`;
   }
-  function buildPayablePresentation(payable, state) {
-    const raw=state.payables.find((row)=>row.id===payable.id)||payable;
-    const taxPayment=historicalTaxPaymentTruth(raw,state),source=buildSourcePresentation(payable,state),payments=buildPaymentPresentation(payable,state,taxPayment);
+  function buildPayablePresentation(payable, state, attribution = paymentAttribution(state)) {
+    const id = String(payable.id || '').trim();
+    const taxPayment = attribution.historical.get(id), source = buildSourcePresentation(payable,state);
+    const payments = buildPaymentPresentation(payable,state,taxPayment,attribution.pending);
+    const paymentMonths = [...(attribution.months.get(id) || [])].sort();
     const projectNames=source.kind==='material'?[...new Set(source.lines.map((line)=>line.projectName).filter((name)=>name&&name!=='未指定案場'))]:[];
     const project=projectNames.length>1?`${projectNames.length} 個案場`:projectNames[0]||payable.projectName||state.projects.find((row)=>row.id===payable.project)?.name||'—';
-    return {...payable,project,sourceLabel:payable.sourceNo||payable.item||payable.category,sourceTypeLabel:payableSourceLabel(payable.sourceType),paymentMonths:[...payablePaymentMonths(payable,state)],taxPayment,source,payments,canPay:payable.outstanding>0 && (payable.sourceType!=='material-monthly'||payable.settlementStatus==='closed')};
+    return {...payable,project,sourceLabel:payable.sourceNo||payable.item||payable.category,sourceTypeLabel:payableSourceLabel(payable.sourceType),paymentMonths,needsReview:attribution.pendingPayables.has(id),taxPayment,source,payments,canPay:payable.outstanding>0 && (payable.sourceType!=='material-monthly'||payable.settlementStatus==='closed')};
   }
   function detailMarkup(model) {
     return `<tr class="payable-history-row" data-payment-detail="${esc(model.id)}"><td colspan="9"><div class="payable-expanded-content">${taxPaymentDetailsMarkup(model,model.taxPayment)}${sourceDetailsMarkup(model.source,model)}${paymentHistoryMarkup(model,model.payments)}</div></td></tr>`;
@@ -795,7 +853,7 @@
   function mobilePaymentMarkup(model) {
     const payments=model.payments;
     if(!payments.count)return `<section class="mobile-detail-stack"><h4>付款紀錄</h4><div class="mobile-detail-item"><span>尚無付款紀錄</span></div></section>`;
-    return `<section class="mobile-detail-stack"><h4>付款紀錄</h4>${payments.rows.map((payment)=>`<article class="mobile-detail-item"><div class="mobile-detail-item__top"><span>${esc(payment.date)}</span><strong>${money(payment.amount)}</strong></div>${payment.bankName?`<div class="mobile-meta-row"><span>銀行帳戶</span><strong>${esc(payment.bankName)}</strong></div>`:''}${payment.method?`<div class="mobile-meta-row"><span>付款方式</span><strong>${esc(payment.method)}</strong></div>`:''}${payment.fee!==undefined?`<div class="mobile-meta-row"><span>手續費</span><strong>${money(payment.fee)}</strong></div>`:''}<div class="mobile-meta-row"><span>實際扣款</span><strong>${money(payment.actualDebit)}</strong></div>${payment.note&&payment.note!=='—'?`<p class="mobile-detail-note">${esc(payment.note)}</p>`:''}${payment.editable?`<div class="mobile-action-row"><button type="button" data-mobile-edit-payment="${esc(payment.id)}">編輯</button><button class="mobile-danger-action" type="button" data-mobile-delete-payment="${esc(payment.id)}" data-payable-id="${esc(model.id)}">刪除</button></div>`:''}</article>`).join('')}</section>`;
+    return `<section class="mobile-detail-stack"><h4>付款紀錄</h4>${payments.rows.map((payment)=>`<article class="mobile-detail-item"><div class="mobile-detail-item__top"><span>${esc(payment.date)}${payment.needsReview?' · 待核對':''}</span><strong>${money(payment.amount)}</strong></div>${payment.bankName?`<div class="mobile-meta-row"><span>銀行帳戶</span><strong>${esc(payment.bankName)}</strong></div>`:''}${payment.method?`<div class="mobile-meta-row"><span>付款方式</span><strong>${esc(payment.method)}</strong></div>`:''}${payment.fee!==undefined?`<div class="mobile-meta-row"><span>手續費</span><strong>${money(payment.fee)}</strong></div>`:''}<div class="mobile-meta-row"><span>實際扣款</span><strong>${money(payment.actualDebit)}</strong></div>${payment.note&&payment.note!=='—'?`<p class="mobile-detail-note">${esc(payment.note)}</p>`:''}${payment.editable?`<div class="mobile-action-row"><button type="button" data-mobile-edit-payment="${esc(payment.id)}">編輯</button><button class="mobile-danger-action" type="button" data-mobile-delete-payment="${esc(payment.id)}" data-payable-id="${esc(model.id)}">刪除</button></div>`:''}</article>`).join('')}</section>`;
   }
   function mobilePayableCardMarkup(model, regionSuffix) {
     const regionId = `payable-account-payments-${regionSuffix}`;
@@ -807,7 +865,7 @@
     const caption = [singleMaterial?.date || model.date, model.payableNo, singleMaterial?.projectName || model.project, singleMaterial?.model].filter((value) => value && value !== '—').join(' · ');
     const meta = [[openMonth?'暫計應付（未稅）':'應付金額',money(model.amount)],['已付金額',money(model.paid)],['未付金額',money(model.outstanding)],['月結未稅',monthly && !openMonth ? money(model.settlementNetAmount) : ''],['月結稅額（5%）',monthly && !openMonth ? money(model.settlementTaxAmount) : ''],['含稅實付',model.taxPayment?.verified ? money(model.taxPayment.bankAmount) : ''],['應付日期',model.date],['應付單號',model.payableNo],['到期日',model.dueDate],['付款月份',model.paymentMonths.join('、')],['來源類型',model.sourceTypeLabel]].filter(([,value]) => value && value !== '—');
     const sourceMismatch = source.kind === 'material' && source.lines.length && !source.matches;
-    return `<tbody class="payable-account-card" data-mobile-payable="${esc(model.id)}"><tr class="payable-account-summary"><td class="payable-account-item"><strong>${esc(title)}</strong><small>${esc(caption)}</small></td><td class="payable-account-quantity" data-column-label="數量">${singleMaterial ? `${esc(singleMaterial.quantity)} ${esc(singleMaterial.unit === '—' ? '' : singleMaterial.unit)}` : '—'}</td><td class="payable-account-unit-price" data-column-label="單價">${singleMaterial ? unitMoney(singleMaterial.unitPrice) : '—'}</td><td class="payable-account-total" data-column-label="應付"><strong>${money(model.amount)}</strong><span class="payable-account-state ${model.baseStatus === '已付清' ? 'is-settled' : model.overdue ? 'is-overdue' : model.baseStatus === '部分付款' ? 'is-partial' : ''}">${openMonth?'待月結（未稅）':esc(model.status)}</span>${sourceMismatch ? '<small class="payable-account-mismatch">來源金額有差異</small>' : ''}</td><td class="payable-account-operation"><div class="payable-account-actions"><button class="commission-secondary compact" type="button" data-mobile-payable-expand aria-controls="${regionId}" aria-expanded="false">帳款明細</button>${openMonth ? `<button class="commission-primary compact" type="button" data-review-monthly="${esc(model.id)}">核對月結</button>` : ''}${model.canPay ? `<button class="commission-primary compact" type="button" data-pay="${esc(model.id)}">付款</button>` : ''}${monthly ? '' : `<div class="payable-more"><button class="payable-more-toggle" type="button" data-payable-more="${esc(model.id)}" aria-label="${esc(model.payableNo !== '—' ? model.payableNo : model.item)}：更多帳款操作" aria-expanded="false">⋯</button></div>`}</div></td></tr><tr id="${regionId}" class="mobile-payable-detail payable-account-history" hidden><td colspan="5"><div class="payable-account-detail-content"><dl class="payable-account-meta">${meta.map(([label,value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${mobileSourceMarkup(model)}${taxPaymentDetailsMarkup(model,model.taxPayment)}${mobilePaymentMarkup(model)}</div></td></tr></tbody>`;
+    return `<tbody class="payable-account-card" data-mobile-payable="${esc(model.id)}"><tr class="payable-account-summary"><td class="payable-account-item"><strong>${esc(title)}</strong><small>${esc(caption)}</small></td><td class="payable-account-quantity" data-column-label="數量">${singleMaterial ? `${esc(singleMaterial.quantity)} ${esc(singleMaterial.unit === '—' ? '' : singleMaterial.unit)}` : '—'}</td><td class="payable-account-unit-price" data-column-label="單價">${singleMaterial ? unitMoney(singleMaterial.unitPrice) : '—'}</td><td class="payable-account-total" data-column-label="應付"><strong>${money(model.amount)}</strong><span class="payable-account-state ${model.baseStatus === '已付清' ? 'is-settled' : model.overdue ? 'is-overdue' : model.baseStatus === '部分付款' ? 'is-partial' : ''}">${openMonth?'待月結（未稅）':esc(model.status)}</span>${model.needsReview ? '<small class="payable-account-mismatch">付款待核對</small>' : ''}${sourceMismatch ? '<small class="payable-account-mismatch">來源金額有差異</small>' : ''}</td><td class="payable-account-operation"><div class="payable-account-actions"><button class="commission-secondary compact" type="button" data-mobile-payable-expand aria-controls="${regionId}" aria-expanded="false">帳款明細</button>${openMonth ? `<button class="commission-primary compact" type="button" data-review-monthly="${esc(model.id)}">核對月結</button>` : ''}${model.canPay ? `<button class="commission-primary compact" type="button" data-pay="${esc(model.id)}">付款</button>` : ''}${monthly ? '' : `<div class="payable-more"><button class="payable-more-toggle" type="button" data-payable-more="${esc(model.id)}" aria-label="${esc(model.payableNo !== '—' ? model.payableNo : model.item)}：更多帳款操作" aria-expanded="false">⋯</button></div>`}</div></td></tr><tr id="${regionId}" class="mobile-payable-detail payable-account-history" hidden><td colspan="5"><div class="payable-account-detail-content"><dl class="payable-account-meta">${meta.map(([label,value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${mobileSourceMarkup(model)}${taxPaymentDetailsMarkup(model,model.taxPayment)}${mobilePaymentMarkup(model)}</div></td></tr></tbody>`;
   }
   function setAccountHistoryExpanded(card, expanded) {
     const detail = $('.mobile-payable-detail', card), button = $('[data-mobile-payable-expand]', card);
@@ -931,9 +989,13 @@
     if (!active) return;
     const state = store.getState();
     const month = monthOf(today());
-    const currentPayments = kpiMonthlyPaymentRows(state, month);
-    const rows = filteredRows(state, filters.paymentMonth === month ? currentPayments : undefined);
-    const models = rows.map((row)=>buildPayablePresentation(row,state));
+    const attribution = paymentAttribution(state);
+    const currentPayments = kpiMonthlyPaymentRows(state, month, attribution);
+    const currentPending = attribution.review.filter(row => monthOf(row.date) === month).length;
+    const review = attribution.review.filter(row => !filters.paymentMonth || monthOf(row.date) === filters.paymentMonth);
+    const selected = filters.paymentMonth === month ? currentPayments : kpiMonthlyPaymentRows(state, filters.paymentMonth, attribution);
+    const rows = filteredRows(state, selected);
+    const models = rows.map(row => buildPayablePresentation(row,state,attribution));
     const groups = buildVendorGroups(models, state).sort((a,b) => Number(a.outstanding <= 0) - Number(b.outstanding <= 0));
     const all = allRows();
     const total = all.reduce((sum, row) => sum + row.amount, 0);
@@ -943,9 +1005,9 @@
     const monthAdded = all.filter((row) => monthOf(row.date) === month).reduce((sum, row) => sum + row.amount, 0);
     const categories = [...new Set(all.map((row) => row.category).filter(Boolean))].sort();
     $('#payablesApp').innerHTML = `<section class="commissions-heading"><div><h1>應付帳款</h1><p>管理廠商款項、分次付款與銀行實際扣款</p></div><button class="commission-primary" id="newPayable" type="button">＋ 新增應付</button></section>
-      <section class="commission-kpis payable-kpis"><article data-kpi="ap.total" role="button" tabindex="0" aria-label="查看應付總額對應明細" aria-expanded="false"><span>應付總額</span><strong>${money(total)}</strong><small>${all.length} 筆應付</small></article><article class="is-success" data-kpi="ap.paid" role="button" tabindex="0" aria-label="查看本月已付對應明細" aria-expanded="false"><span>本月已付</span><strong>${money(monthPaid)}</strong><small>${esc(month)} 付款</small></article><article class="is-warning" data-kpi="ap.open" role="button" tabindex="0" aria-label="查看未付帳款對應明細" aria-expanded="false"><span>未付帳款</span><strong>${money(open)}</strong><small>含部分付款餘額</small></article><article class="is-warning" data-kpi="ap.overdue" role="button" tabindex="0" aria-label="查看逾期應付對應明細" aria-expanded="false"><span>逾期應付</span><strong>${money(overdue)}</strong><small>已超過到期日</small></article><article data-kpi="ap.month" role="button" tabindex="0" aria-label="查看本月新增應付對應明細" aria-expanded="false"><span>本月新增應付</span><strong>${money(monthAdded)}</strong><small>${esc(month)} 新增</small></article></section>
-      <section class="commission-panel commission-filters"><div class="payable-filter-grid"><label><span>應付月份</span><input id="payableMonth" type="month" value="${esc(filters.month)}"></label><label><span>付款月份</span><input id="payablePaymentMonth" type="month" value="${esc(filters.paymentMonth)}"></label><label><span>廠商／收款人</span><select id="payableVendor">${selectOptions(state.vendors,filters.vendor,'全部廠商／收款人')}</select></label><label><span>案場</span><select id="payableProject">${selectOptions(state.projects,filters.project,'全部案場')}</select></label><label><span>類別</span><select id="payableCategory"><option value="">全部類別</option>${categories.map((value) => `<option ${filters.category === value ? 'selected' : ''}>${esc(value)}</option>`).join('')}</select></label><label><span>付款狀態</span><select id="payableStatus"><option value="">全部狀態</option>${['未付款','部分付款','已付清'].map((value) => `<option ${filters.status === value ? 'selected' : ''}>${value}</option>`).join('')}</select></label><label class="payable-search" style="grid-column:1/-1"><span>關鍵字</span><input id="payableQuery" type="search" value="${esc(filters.query)}" placeholder="廠商、案場、材料或費用"></label></div><p class="payable-filter-note" style="margin:10px 0 0;color:#718096;font-size:12px">應付月份＝帳款建立月份｜付款月份＝實際付款月份</p></section>
-      <section class="commission-panel billing-list-panel"><div class="payable-vendor-list-heading"><strong>${groups.length} 家廠商／收款人 · ${models.length} 筆帳款</strong><span>金額依目前篩選彙總，點廠商展開細項</span></div><div class="payable-vendor-list">${groups.map(vendorGroupMarkup).join('') || '<p class="billing-empty">此篩選條件下沒有應付帳款。</p>'}</div></section>`;
+      <section class="commission-kpis payable-kpis"><article data-kpi="ap.total" role="button" tabindex="0" aria-label="查看應付總額對應明細" aria-expanded="false"><span>應付總額</span><strong>${money(total)}</strong><small>${all.length} 筆應付</small></article><article class="is-success" data-kpi="ap.paid" role="button" tabindex="0" aria-label="查看本月已付對應明細" aria-expanded="false"><span>本月已付</span><strong>${money(monthPaid)}</strong><small>${esc(month)} 付款${currentPending ? ' · ' + currentPending + ' 筆待核對' : ''}</small></article><article class="is-warning" data-kpi="ap.open" role="button" tabindex="0" aria-label="查看未付帳款對應明細" aria-expanded="false"><span>未付帳款</span><strong>${money(open)}</strong><small>含部分付款餘額</small></article><article class="is-warning" data-kpi="ap.overdue" role="button" tabindex="0" aria-label="查看逾期應付對應明細" aria-expanded="false"><span>逾期應付</span><strong>${money(overdue)}</strong><small>已超過到期日</small></article><article data-kpi="ap.month" role="button" tabindex="0" aria-label="查看本月新增應付對應明細" aria-expanded="false"><span>本月新增應付</span><strong>${money(monthAdded)}</strong><small>${esc(month)} 新增</small></article></section>
+      <section class="commission-panel commission-filters"><div class="payable-filter-grid"><label><span>應付月份</span><input id="payableMonth" type="month" value="${esc(filters.month)}"></label><label><span>付款月份</span><input id="payablePaymentMonth" type="month" value="${esc(filters.paymentMonth)}"></label><label><span>廠商／收款人</span><select id="payableVendor">${selectOptions(state.vendors,filters.vendor,'全部廠商／收款人')}</select></label><label><span>案場</span><select id="payableProject">${selectOptions(state.projects,filters.project,'全部案場')}</select></label><label><span>類別</span><select id="payableCategory"><option value="">全部類別</option>${categories.map((value) => `<option ${filters.category === value ? 'selected' : ''}>${esc(value)}</option>`).join('')}</select></label><label><span>付款狀態</span><select id="payableStatus"><option value="">全部狀態</option>${['未付款','部分付款','已付清'].map((value) => `<option ${filters.status === value ? 'selected' : ''}>${value}</option>`).join('')}</select></label><label class="payable-search" style="grid-column:1/-1"><span>關鍵字</span><input id="payableQuery" type="search" value="${esc(filters.query)}" placeholder="廠商、案場、材料或費用"></label></div><p class="payable-filter-note" style="margin:10px 0 0;color:#718096;font-size:12px">應付月份＝帳款建立月份｜付款月份＝實際付款月份</p>${paymentReviewMarkup(review)}</section>
+      <section class="commission-panel billing-list-panel"><div class="payable-vendor-list-heading"><strong>${groups.length} 家廠商／收款人 · ${models.length} 筆帳款</strong><span>金額依目前篩選彙總，點廠商展開細項</span></div><div class="payable-vendor-list">${groups.map(vendorGroupMarkup).join('') || (filters.paymentMonth && review.length ? '<p class="billing-empty">此篩選條件下沒有可列入的付款本金，請查看上方待核對清單。</p>' : '<p class="billing-empty">此篩選條件下沒有應付帳款。</p>')}</div></section>`;
     bindListEvents(models);
     requestAnimationFrame(scheduleStickyScrollbar);
   }
@@ -1108,71 +1170,23 @@
   window.addEventListener('kushe:data-updated', () => { if (active) render(); });
   window.KushePayables = {activate,deactivate,render,historicalTaxPaymentTruth};
 
-  // P21: read-only KPI destinations; original calculations and save paths are unchanged.
-  function kpiMonthlyPaymentRows(state, month) {
-    const payables = Array.isArray(state?.payables) ? state.payables : [];
-    const payments = Array.isArray(state?.payments) ? state.payments : [];
-    const bankTransactions = Array.isArray(state?.bankTransactions) ? state.bankTransactions : [];
-    const payableIds = new Set(payables.map((row) => String(row.id || '')).filter(Boolean));
-    const paymentIdCounts = payments.reduce((map, row) => {
-      const id = String(row.id || '');
-      if (id) map.set(id, (map.get(id) || 0) + 1);
-      return map;
-    }, new Map());
-    const countedPaymentIds = new Set();
-    const countedBankTransactionIds = new Set();
-    const payablesWithFormalPayments = new Set(payments.filter((payment) => {
-      const id = String(payment.id || '');
-      const payableId = String(payment.payableId || '');
-      return id
-        && payment.legacy !== true
-        && !/^legacy-/i.test(id)
-        && payableIds.has(payableId);
-    }).map((payment) => String(payment.payableId || '')));
-    const matched = [];
-
-    payments.forEach((payment) => {
-      const id = String(payment.id || '');
-      const payableId = String(payment.payableId || '');
-      if (!id || paymentIdCounts.get(id) !== 1 || countedPaymentIds.has(id)) return;
-      if (payment.legacy === true || /^legacy-/i.test(id)) return;
-      if (!payableIds.has(payableId) || monthOf(payment.date) !== month) return;
-      const bankTransactionId = String(payment.bankTransactionId || '');
-      const linkedTransactions = bankTransactions.filter((transaction) => {
-        const transactionId = String(transaction.id || '');
-        const sourceId = String(transaction.sourceId || '');
-        return (bankTransactionId && transactionId === bankTransactionId) || sourceId === id;
-      });
-      if (linkedTransactions.some((row) => !String(row.id || ''))) return;
-      const uniqueTransactions = [...new Map(linkedTransactions.map((row) => [String(row.id), row])).values()];
-      if (uniqueTransactions.length > 1 || (bankTransactionId && uniqueTransactions.length !== 1)) return;
-      const linkedTransactionId = String(uniqueTransactions[0]?.id || '');
-      if (linkedTransactionId && countedBankTransactionIds.has(linkedTransactionId)) return;
-      const amount = Math.max(0, store.num(payment.amount));
-      if (!amount) return;
-      countedPaymentIds.add(id);
-      if (linkedTransactionId) countedBankTransactionIds.add(linkedTransactionId);
-      matched.push({id:payment.id,date:payment.date,payableId,amount,kind:'正式付款'});
-    });
-
-    payables.forEach((payable) => {
-      const payableId = String(payable.id || '');
-      if (!payableId || payablesWithFormalPayments.has(payableId)) return;
-      const truth = historicalTaxPaymentTruth(payable, state);
-      if (!truth?.verified || monthOf(truth.bankDate) !== month) return;
-      const bankTransactionId = String(truth.bankTransaction?.id || '');
-      if (!bankTransactionId || countedBankTransactionIds.has(bankTransactionId)) return;
-      const amount = Math.max(0, store.num(truth.netAmount));
-      if (!amount) return;
-      countedBankTransactionIds.add(bankTransactionId);
-      matched.push({id:bankTransactionId,date:truth.bankDate,payableId,amount,kind:'已核對歷史付款'});
-    });
-    return matched;
+  function kpiMonthlyPaymentRows(state, month, attribution = paymentAttribution(state)) {
+    return attribution.rows.filter(row => monthOf(row.date) === month);
   }
 
   window.KusheKpi.register('ap',{anchor:'.payable-kpis',active:()=>active,read(action,options={}){
     const data=store.getState(),month=options.month||monthOf(today());
-    if(action==='paid')return {title:month+' 已付本金明細',scope:'沿用現有付款去重與歷史證據判定；按付款日期，不按應付建立日期。',columns:['付款日期','應付單','廠商','來源','付款本金'],rows:kpiMonthlyPaymentRows(data,month).map(r=>{const p=data.payables.find(x=>x.id===r.payableId)||{};return {id:r.id,cells:[r.date,p.payableNo||p.sourceNo,p.vendorName,r.kind,money(r.amount)]}})};
+    if (action === 'paid') {
+      const attribution = paymentAttribution(data);
+      const pending = attribution.review.filter(row => monthOf(row.date) === month).length;
+      const scope = '依付款日期計算本金，歷史付款依核對後的銀行日期。'
+        + (pending ? '另有 ' + pending + ' 筆付款待核對，未列入。請查看應付帳款的待核對清單。' : '');
+      const rows = kpiMonthlyPaymentRows(data,month,attribution).map(r => {
+        const p = data.payables.find(x => String(x.id || '').trim() === r.payableId) || {};
+        return {id:r.id,cells:[r.date,p.payableNo || p.sourceNo,p.vendorName,r.kind,money(r.amount)]};
+      });
+      return {title:month+' 已付本金明細',scope,columns:['付款日期','應付單','廠商','來源','付款本金'],rows};
+    }
     const tests={total:()=>true,open:r=>r.outstanding>0,overdue:r=>r.overdue,month:r=>monthOf(r.date)===month};if(!tests[action])return null;
     return {title:({total:'全部應付來源',open:'未付帳款',overdue:'逾期應付',month:month+' 新增應付'})[action],scope:'與字卡同一範圍，排除薪資應付；僅供查帳，不執行付款。',columns:['日期','應付單','廠商','案場','應付金額','已付','未付'],rows:allRows().filter(tests[action]).map(r=>({id:r.id,cells:[r.date,r.payableNo||r.sourceNo,r.vendorName,r.projectName,money(r.amount),money(r.paid),money(r.outstanding)]}))};
   }});

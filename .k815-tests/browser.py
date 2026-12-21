@@ -1,4 +1,5 @@
 """Desktop and mobile material/AP views, using K46 synthetic records without a server."""
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -50,6 +51,43 @@ def shell():
     html = re.sub(r'<link rel="stylesheet" href="(assets/css/[^"?]+)[^"]*">', inline, html)
     assert '<script' not in html and '<link ' not in html
     return html
+
+
+def check_shared_debit(page, state, width):
+    # A second vendor claims the same debit. Only the bank's reverse link can identify its owner.
+    for linked in (True, False):
+        for duplicate_first in (True, False):
+            sample = deepcopy(state)
+            payment = next(p for p in sample['payments'] if p['date'] == '2026-11-30' and p['amount'] == 400)
+            debit = next(t for t in sample['bankTransactions'] if t['id'] == payment['bankTransactionId'])
+            assert debit['sourceId'] == payment['id'] and debit['payableId'] == payment['payableId']
+            owner = next(p for p in sample['payables'] if p['id'] == payment['payableId'])
+            manual = next(p for p in sample['payables'] if p.get('item') == '合成紅磚')
+            sample['vendors'].append({'id': 'SYN-OTHER', 'name': '合成第二廠商'})
+            manual.update(vendor='SYN-OTHER', vendorName='合成第二廠商', paid=400, status='部分付款')
+            duplicate = dict(payment, id='SYN-DUP', payableId=manual['id'], idempotencyKey='SYN-DUP')
+            sample['payments'].insert(0 if duplicate_first else len(sample['payments']), duplicate)
+            if not linked:
+                for key in ('sourceId', 'paymentId', 'payableId'):
+                    debit.pop(key, None)
+
+            page.evaluate('sample => Object.assign(KuSheERPStore.getState(), sample)', sample)
+            page.locator('#payablePaymentMonth').evaluate(
+                "(el) => { el.value = '2026-11'; el.dispatchEvent(new Event('change')); }")
+            case = (width, linked, duplicate_first)
+            toggle = page.locator('[data-vendor-toggle]:visible')
+            assert toggle.count() == (1 if linked else 0), case
+            if linked:
+                assert toggle.get_attribute('data-vendor-toggle') == 'vendor:' + owner['vendor'], case
+                assert '2026-11 付款本金 $400' in toggle.locator('.payable-vendor-totals span').all_text_contents(), case
+            review = page.locator('details[data-payment-review]')
+            summary = review.locator('summary')
+            assert summary.is_visible() and '付款待核對' in summary.inner_text(), case
+            if not review.evaluate('el => el.open'):
+                summary.click()
+            assert review.locator('li:visible').count() == (1 if linked else 2), case
+            assert review.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), case
+            assert page.evaluate('() => KuSheERPStore.getState()') == sample, case
 
 
 def check(browser, html, state, mobile):
@@ -116,8 +154,10 @@ def check(browser, html, state, mobile):
                 assert '已付 $1,050' in labels and len(labels) == 2, labels
             assert totals.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), (width, labels)
         assert page.evaluate('() => KuSheERPStore.getState()') == state
+        assert page.locator('details[data-payment-review]').count() == 0
+        check_shared_debit(page, state, width)
         assert not requests and not errors, (width, requests, errors)
-        print('PASS', width, 'material subtotals, monthly status, manual item and installment filters')
+        print('PASS', width, 'material subtotals, monthly status, manual item, installments and debit ownership')
 
 
 if __name__ == '__main__':
