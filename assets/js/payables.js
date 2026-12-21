@@ -210,6 +210,7 @@
     return `<option value="">${empty}</option>${source.map((row) => `<option value="${esc(row.id)}" ${row.id === value ? 'selected' : ''}>${esc(row.name || '—')}</option>`).join('')}`;
   }
   function materialSource(payable) {
+    if (payable.sourceType === 'manual-payable') return false;
     return /material|inventory/i.test(payable.sourceType || '') || payable.category === '材料採購';
   }
   const payableSourceLabels = {
@@ -430,7 +431,7 @@
       if (uniqueTransactions.length > 1 || linkedTransactions.length !== uniqueTransactions.length) return;
       if (bankTransactionId && uniqueTransactions.length !== 1) return;
 
-      const paymentMonth = monthOf(uniqueTransactions.length === 1 ? uniqueTransactions[0].date : payment.date);
+      const paymentMonth = monthOf(payment.date);
       if (/^\d{4}-\d{2}$/.test(paymentMonth)) months.add(paymentMonth);
     });
 
@@ -441,65 +442,8 @@
     }
     return months;
   }
-  function monthlyPaidPrincipal(state, month) {
-    const payables = Array.isArray(state?.payables) ? state.payables : [];
-    const payments = Array.isArray(state?.payments) ? state.payments : [];
-    const bankTransactions = Array.isArray(state?.bankTransactions) ? state.bankTransactions : [];
-    const payableIds = new Set(payables.map((row) => String(row.id || '')).filter(Boolean));
-    const paymentIdCounts = payments.reduce((map, row) => {
-      const id = String(row.id || '');
-      if (id) map.set(id, (map.get(id) || 0) + 1);
-      return map;
-    }, new Map());
-    const countedPaymentIds = new Set();
-    const countedBankTransactionIds = new Set();
-    const payablesWithFormalPayments = new Set(payments.filter((payment) => {
-      const id = String(payment.id || '');
-      const payableId = String(payment.payableId || '');
-      return id
-        && payment.legacy !== true
-        && !/^legacy-/i.test(id)
-        && payableIds.has(payableId);
-    }).map((payment) => String(payment.payableId || '')));
-    let total = 0;
-
-    payments.forEach((payment) => {
-      const id = String(payment.id || '');
-      const payableId = String(payment.payableId || '');
-      if (!id || paymentIdCounts.get(id) !== 1 || countedPaymentIds.has(id)) return;
-      if (payment.legacy === true || /^legacy-/i.test(id)) return;
-      if (!payableIds.has(payableId) || monthOf(payment.date) !== month) return;
-      const bankTransactionId = String(payment.bankTransactionId || '');
-      const linkedTransactions = bankTransactions.filter((transaction) => {
-        const transactionId = String(transaction.id || '');
-        const sourceId = String(transaction.sourceId || '');
-        return (bankTransactionId && transactionId === bankTransactionId) || sourceId === id;
-      });
-      if (linkedTransactions.some((row) => !String(row.id || ''))) return;
-      const uniqueTransactions = [...new Map(linkedTransactions.map((row) => [String(row.id), row])).values()];
-      if (uniqueTransactions.length > 1 || (bankTransactionId && uniqueTransactions.length !== 1)) return;
-      const linkedTransactionId = String(uniqueTransactions[0]?.id || '');
-      if (linkedTransactionId && countedBankTransactionIds.has(linkedTransactionId)) return;
-      const amount = Math.max(0, store.num(payment.amount));
-      if (!amount) return;
-      countedPaymentIds.add(id);
-      if (linkedTransactionId) countedBankTransactionIds.add(linkedTransactionId);
-      total += amount;
-    });
-
-    payables.forEach((payable) => {
-      const payableId = String(payable.id || '');
-      if (!payableId || payablesWithFormalPayments.has(payableId)) return;
-      const truth = historicalTaxPaymentTruth(payable, state);
-      if (!truth?.verified || monthOf(truth.bankDate) !== month) return;
-      const bankTransactionId = String(truth.bankTransaction?.id || '');
-      if (!bankTransactionId || countedBankTransactionIds.has(bankTransactionId)) return;
-      const amount = Math.max(0, store.num(truth.netAmount));
-      if (!amount) return;
-      countedBankTransactionIds.add(bankTransactionId);
-      total += amount;
-    });
-    return total;
+  function monthlyPaidPrincipal(state, month, payments = kpiMonthlyPaymentRows(state, month)) {
+    return payments.reduce((sum, payment) => sum + payment.amount, 0);
   }
   function allRows() {
     const state = store.getState();
@@ -557,22 +501,29 @@
     if (names.length === 1) return names[0];
     return payable.projectName || state.projects.find((row) => row.id === payable.project)?.name || '—';
   }
-  function filteredRows() {
-    const state = store.getState();
+  function filteredRows(state = store.getState(), payments) {
+    // Deduplicate across the full ledger before applying vendor, project and search filters.
+    const principal = new Map();
+    if (filters.paymentMonth) {
+      for (const {payableId, amount} of payments || kpiMonthlyPaymentRows(state, filters.paymentMonth)) {
+        principal.set(payableId, (principal.get(payableId) || 0) + amount);
+      }
+    }
     const query = filters.query.trim().toLocaleLowerCase('zh-Hant');
     return allRows().filter((row) => {
+      if (filters.paymentMonth && !principal.has(String(row.id))) return false;
       const materialLines = linkedMaterialLines(row, state);
       const relatedProjects = new Set(materialLines.map((line) => line.projectId).filter(Boolean));
       const projectMatch = !filters.project || row.project === filters.project || relatedProjects.has(filters.project);
       const searchableDetails = materialLines.map((line) => `${line.projectName} ${line.materialName} ${line.model}`).join(' ');
       return (!filters.month || monthOf(row.date) === filters.month)
-        && (!filters.paymentMonth || payablePaymentMonths(row, state).has(filters.paymentMonth))
         && (!filters.vendor || row.vendor === filters.vendor)
         && projectMatch
         && (!filters.category || row.category === filters.category)
         && (!filters.status || row.baseStatus === filters.status)
         && (!query || `${row.payableNo} ${row.vendorName} ${projectLabel(row,state)} ${row.category} ${row.item} ${row.note || ''} ${searchableDetails}`.toLocaleLowerCase('zh-Hant').includes(query));
-    }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    }).map((row) => filters.paymentMonth ? {...row, selectedPaid:principal.get(String(row.id))} : row)
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   }
   function buildSourcePresentation(payable, state) {
     if (!materialSource(payable)) return {kind:'expense',lines:[{date:payable.date || '—',projectName:payable.projectName || state.projects.find((row) => row.id === payable.project)?.name || '—',source:payable.category || payable.sourceNo || '其他',item:payable.item || payable.description || payable.sourceNo || '—',amount:payable.amount,note:payable.note || '—'}]};
@@ -873,6 +824,7 @@
     const groups = new Map();
     const cleanName = (value) => String(value || '').trim();
     const vendorIdsByName = new Map();
+    const countedPayables = new Set();
     state.vendors.forEach((vendor) => {
       const name = cleanName(vendor.name);
       if (!name || !vendor.id) return;
@@ -887,12 +839,16 @@
       const key = vendorId ? `vendor:${vendorId}` : `payable:${model.id || index}`;
       if (!groups.has(key)) groups.set(key, {
         key, vendorName: state.vendors.find((vendor) => String(vendor.id) === vendorId)?.name || model.vendorName,
-        models: [], amount: 0, paid: 0, outstanding: 0
+        models: [], amount: 0, paid: 0, outstanding: 0, selectedPaid: 0
       });
       const group = groups.get(key);
       group.models.push(model);
       group.amount += model.amount;
       group.paid += model.paid;
+      if (model.selectedPaid && !countedPayables.has(String(model.id))) {
+        group.selectedPaid += model.selectedPaid;
+        countedPayables.add(String(model.id));
+      }
       group.outstanding += model.outstanding;
     });
     return [...groups.values()].map((group) => {
@@ -911,7 +867,10 @@
   function vendorToggleMarkup(group, regionId) {
     const expanded = expandedVendorGroups.has(group.key);
     const openMonths = group.models.filter((model) => model.sourceType === 'material-monthly' && model.settlementStatus === 'open').length;
-    return `<button class="payable-vendor-toggle" type="button" data-vendor-toggle="${esc(group.key)}" aria-expanded="${expanded}" aria-controls="${regionId}" aria-label="${esc(group.vendorName)}：${expanded ? '收合明細' : '展開明細'}"><span class="payable-vendor-info"><span class="payable-vendor-title"><strong>${esc(group.vendorName)}</strong><span class="commission-status ${group.statusClass}">${esc(group.status)}</span></span><span class="payable-vendor-meta">${group.models.length} 筆帳款${openMonths ? ` · ${openMonths} 筆待月結` : ''}${group.project !== '—' ? ` · ${esc(group.project)}` : ''} · ${esc(group.category)}</span><span class="payable-vendor-totals"><span>應付 ${money(group.amount)}</span><span>已付 ${money(group.paid)}</span></span></span><span class="payable-vendor-due"><small>尚未支付</small><strong>${money(group.outstanding)}</strong></span><span class="payable-vendor-affordance"><span data-vendor-toggle-label>${expanded ? '收合明細' : '展開明細'}</span><span data-vendor-toggle-icon aria-hidden="true">${expanded ? '⌃' : '⌄'}</span></span></button>`;
+    const paid = filters.paymentMonth
+      ? `<span>累計已付 ${money(group.paid)}</span><span>${esc(filters.paymentMonth)} 付款本金 ${money(group.selectedPaid)}</span>`
+      : `<span>已付 ${money(group.paid)}</span>`;
+    return `<button class="payable-vendor-toggle" type="button" data-vendor-toggle="${esc(group.key)}" aria-expanded="${expanded}" aria-controls="${regionId}" aria-label="${esc(group.vendorName)}：${expanded ? '收合明細' : '展開明細'}"><span class="payable-vendor-info"><span class="payable-vendor-title"><strong>${esc(group.vendorName)}</strong><span class="commission-status ${group.statusClass}">${esc(group.status)}</span></span><span class="payable-vendor-meta">${group.models.length} 筆帳款${openMonths ? ` · ${openMonths} 筆待月結` : ''}${group.project !== '—' ? ` · ${esc(group.project)}` : ''} · ${esc(group.category)}</span><span class="payable-vendor-totals"><span>應付 ${money(group.amount)}</span>${paid}</span></span><span class="payable-vendor-due"><small>尚未支付</small><strong>${money(group.outstanding)}</strong></span><span class="payable-vendor-affordance"><span data-vendor-toggle-label>${expanded ? '收合明細' : '展開明細'}</span><span data-vendor-toggle-icon aria-hidden="true">${expanded ? '⌃' : '⌄'}</span></span></button>`;
   }
 
   function setVendorExpanded(key, expanded) {
@@ -971,13 +930,14 @@
   function render() {
     if (!active) return;
     const state = store.getState();
-    const rows = filteredRows();
+    const month = monthOf(today());
+    const currentPayments = kpiMonthlyPaymentRows(state, month);
+    const rows = filteredRows(state, filters.paymentMonth === month ? currentPayments : undefined);
     const models = rows.map((row)=>buildPayablePresentation(row,state));
     const groups = buildVendorGroups(models, state).sort((a,b) => Number(a.outstanding <= 0) - Number(b.outstanding <= 0));
     const all = allRows();
-    const month = monthOf(today());
     const total = all.reduce((sum, row) => sum + row.amount, 0);
-    const monthPaid = monthlyPaidPrincipal(state, month);
+    const monthPaid = monthlyPaidPrincipal(state, month, currentPayments);
     const open = all.reduce((sum, row) => sum + row.outstanding, 0);
     const overdue = all.filter((row) => row.overdue).reduce((sum, row) => sum + row.outstanding, 0);
     const monthAdded = all.filter((row) => monthOf(row.date) === month).reduce((sum, row) => sum + row.amount, 0);
