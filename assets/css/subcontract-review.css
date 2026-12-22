@@ -19,6 +19,13 @@
   scroll-margin-block:16px;
 }
 .erp-detail-body [data-subcontract-review]:focus { outline:2px solid #135b84; outline-offset:2px; }
+.erp-detail-body [data-subcontract-issue] {
+  background:#fff4f1;
+  border-color:#e3a89b;
+  border-left-color:#b63720;
+  color:#8a2818;
+  font-weight:600;
+}
 [data-subcontract-review] :is(.subcontract-heading,.subcontract-ref,.subcontract-amounts) {
   display:flex;
   align-items:baseline;

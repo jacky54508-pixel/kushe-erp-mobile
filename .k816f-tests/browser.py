@@ -77,6 +77,7 @@ FIXTURE = """() => {
     throw new Error('SYNTHETIC-STOP');
   };
   window.KuSheERPStore = Object.freeze({
+    subcontractPaymentIssue:window.KuSheERPStore.subcontractPaymentIssue,
     getState:()=>data,masterOptions:key=>data[key],num:value=>Number(value)||0,
     savePayable:reject('savePayable'),saveProjectCost:reject('saveProjectCost'),
     addPayablePayment:reject('addPayablePayment'),updatePayablePayment:reject('updatePayablePayment')
@@ -152,6 +153,7 @@ def check(browser, html, mobile):
         page.on('dialog', respond)
         page.set_default_timeout(5000)
         page.set_content(html)
+        page.add_script_tag(path=JS / 'erp-store.js')
         initial = page.evaluate(FIXTURE)
         load_forms(page)
 

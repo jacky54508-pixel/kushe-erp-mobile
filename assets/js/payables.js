@@ -1099,13 +1099,41 @@
     const transfer=context.kind==='payment'||context.kind==='editPayment';
     if(transfer)body.prepend(box);else body.append(box);
     const amount=n=>n===null?'待核對':money(n);
+    let openedSource;
+    function sourceIssue(data) {
+      const bill=data.payables.find(row=>row.id===context.payableId);
+      if(!bill)return PAYABLE_TARGET_CHANGED_MESSAGE;
+      if(context.paymentId && !data.payments.some(row=>row.id===context.paymentId && row.payableId===bill.id))
+        return PAYABLE_TARGET_CHANGED_MESSAGE;
+      if(typeof store.subcontractPaymentIssue!=='function')
+        return '付款核對功能尚未載入。請重新整理後再試。';
+      const reason=store.subcontractPaymentIssue(data,bill);
+      if(reason)return reason;
+      // Both records can change together while the user is looking at the old bill.
+      const current=bill.sourceType==='project-cost' && isSubcontract(bill)
+        ? JSON.stringify([bill.sourceId,bill.vendor,bill.project,bill.date,bill.amount,bill.paid]) : '';
+      if(openedSource===undefined)openedSource=current;
+      return current===openedSource?'':PAYABLE_TARGET_CHANGED_MESSAGE;
+    }
     function refresh(){
+      const data=store.getState();
+      const issue=transfer && sourceIssue(data);
+      if(issue){
+        // This is a broken source, not a similar bill that can be confirmed.
+        box.dataset.subcontractIssue='';
+        box.setAttribute('role','alert');
+        box.setAttribute('aria-live','assertive');
+        box.textContent=issue;
+        box.hidden=false;
+        $('button[type="submit"]',form).disabled=true;
+        return {blocked:true};
+      }
       const values=transfer?{}:Object.fromEntries(new FormData(form));
       if(context.kind==='cost'){
         values.project=context.project;
         values.createPayable=form.elements.createPayable.checked;
       }
-      const result=subcontractReview(store.getState(),{...context,values});
+      const result=subcontractReview(data,{...context,values});
       const {matches,number}=result;
       box.hidden=!matches.length;
       if(!matches.length){box.replaceChildren();return result}
@@ -1130,7 +1158,12 @@
     refresh();
     // No remembered approval. Recheck on every attempt, including edits and Enter.
     return ()=>{
-      const {matches,number}=refresh();
+      const {matches,number,blocked}=refresh();
+      if(blocked){
+        box.focus({preventScroll:true});
+        box.scrollIntoView({block:'nearest',inline:'nearest'});
+        return false;
+      }
       if(!matches.length)return true;
       const action=context.kind==='editPayment'?'修改付款':transfer?'付款':context.costId?'儲存成本與應付':'建立應付';
       const lines=matches.slice(0,4).map(row=>`${row.number}　原額 ${money(row.amount)}　已付 ${amount(row.paid)}　未付 ${amount(row.outstanding)}`);
