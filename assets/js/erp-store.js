@@ -5498,16 +5498,21 @@
       ||tx.sourceType==='payable'&&String(tx.sourceId)===String(payable.id))))
       throw new Error('這筆應付仍有銀行流水找不到對應付款明細，請先核對');
   }
+  const isSubcontractCategory = row => ['外包','外包/協力廠商','協力廠商'].includes(clean(row.category).normalize('NFKC'));
+  // A short-lived form token only. Never write it to the payment or bank ledger.
+  function subcontractPaymentSnapshot(bill) {
+    return bill.sourceType === 'project-cost' && isSubcontractCategory(bill)
+      ? JSON.stringify([bill.id, bill.sourceId, bill.vendor, bill.project, bill.date, bill.amount, bill.paid]) : '';
+  }
   // The dialog reads a published snapshot. The two debit writers repeat this
   // check on the transaction draft. A reversal still uses the original ledger.
   function subcontractPaymentIssue(data, payable) {
-    const category = row => ['外包','外包/協力廠商','協力廠商'].includes(clean(row.category).normalize('NFKC'));
     const id = clean(payable.id), source = clean(payable.sourceId);
     const costs = (data.projectCosts || []).filter(row =>
       (id && clean(row.payableId) === id) || (source && clean(row.id) === source));
     // A manual AP with similar dates, names or amounts is not a source link.
     if (clean(payable.sourceType) !== 'project-cost' && !costs.length) return '';
-    if (!category(payable) && !costs.some(category)) return '';
+    if (!isSubcontractCategory(payable) && !costs.some(isSubcontractCategory)) return '';
 
     const issue = reason => `外包付款已暫停。${reason}請到案場的「材料／成本」核對原單後再試。`;
     if (payable.sourceType !== 'project-cost') return issue('應付來源類型與案場成本不符。');
@@ -5524,7 +5529,7 @@
       rows?.some(row => clean(row.payableId) === id)))
       return issue('這張應付同時連到材料紀錄。');
     if (cost.createPayable !== true) return issue('原成本未啟用同步應付。');
-    if (!category(cost) || !category(payable)) return issue('案場成本與應付單的外包類別不符。');
+    if (!isSubcontractCategory(cost) || !isSubcontractCategory(payable)) return issue('案場成本與應付單的外包類別不符。');
 
     // Compare face values without rounding. Neither fees nor partial payments
     // change the original amount, and display names cannot establish identity.
@@ -5546,9 +5551,11 @@
     if (cost.date !== payable.date) return issue(`成本日期 ${cost.date} 與應付日期 ${payable.date} 不符。`);
     return '';
   }
-  function requireSubcontractPaymentSource(payable) {
+  function requireSubcontractPaymentSource(payable, values) {
     const issue = subcontractPaymentIssue(state, payable);
     if (issue) throw new Error(issue);
+    if (hasOwn(values, 'expectedSubcontractSource') && values.expectedSubcontractSource !== subcontractPaymentSnapshot(payable))
+      throw new Error('外包應付已變更，未送出付款。請重新開啟原單核對。');
   }
   async function addPayablePayment(values) {
     requireStoreTransactionDraft();
@@ -5559,7 +5566,7 @@
     const payable = state.payables.find((row) => row.id === values.payableId);
     if (!payable) throw new Error('找不到這筆應付帳款');
     requireClosedMonthlyMaterialPayable(payable);
-    requireSubcontractPaymentSource(payable);
+    requireSubcontractPaymentSource(payable, values);
     payableWriteBaseline(payable);
     const amount=Math.round(num(values.amount)),fee=Math.max(0,Math.round(num(values.fee))),outstanding=Math.max(0,num(payable.amount)-num(payable.paid));
     if (amount<=0 || amount>outstanding) throw new Error('本次付款不可超過未付金額');
@@ -5604,7 +5611,7 @@
     requireStoreTransactionDraft();const paymentMatches=state.payments.filter((row)=>String(row.id||'')===String(id||''));if(paymentMatches.length!==1)throw new Error(paymentMatches.length?'付款紀錄編號不唯一，已停止修改':'找不到付款紀錄');const payment=paymentMatches[0];if(payment.legacy)throw new Error('歷史付款紀錄不可直接修改');
     const payableMatches=state.payables.filter((row)=>String(row.id||'')===String(payment.payableId||''));if(payableMatches.length!==1)throw new Error(payableMatches.length?'對應應付帳款不唯一，已停止修改':'找不到這筆應付帳款');const payable=payableMatches[0];
     requireClosedMonthlyMaterialPayable(payable);
-    requireSubcontractPaymentSource(payable);
+    requireSubcontractPaymentSource(payable, values);
     payableWriteBaseline(payable);
     values={...values,fee:values.fee===undefined?payment.fee:values.fee,feePayer:values.feePayer===undefined?payment.feePayer:values.feePayer};
     paymentIntentFingerprint('payable',{...values,payableId:payment.payableId},payment.date);
@@ -9905,7 +9912,7 @@
   // K33 RETENTION EXPORTS END
   rawStore.commissionSourceReviews=commissionSourceReviews;
   rawStore.dailyWagePreview=dailyWagePreview;
-  rawStore.subcontractPaymentIssue=subcontractPaymentIssue;
+  Object.assign(rawStore,{subcontractPaymentIssue,subcontractPaymentSnapshot});
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;
   Object.assign(rawStore,{billingInvoicePreview,billingRetentionKind});
   rawStore.materialUsageInventoryPreview=materialUsageInventoryPreview;

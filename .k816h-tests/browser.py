@@ -18,15 +18,14 @@ def load(page, html):
       }
     }""")
     page.add_script_tag(path=ROOT / 'assets/js/erp-store.js')
-    page.evaluate("window.checkSource = KuSheERPStore.subcontractPaymentIssue")
-    assert page.evaluate("typeof checkSource === 'function'")
     page.evaluate(shared['FIXTURE'])
+    assert page.evaluate("typeof KuSheERPStore.subcontractPaymentIssue === 'function'")
     page.evaluate("""() => {
       const good = KuSheERPStore.getState();
       const bad = Object.freeze({...good, projectCosts:Object.freeze(good.projectCosts.map(c =>
         c.id === 'COST' ? Object.freeze({...c, amount:1000}) : c))});
       const updated = {...bad, payables:good.payables.map(p => p.id === 'L' ? {...p, amount:1000} : p)};
-      window.KuSheERPStore = Object.freeze({...KuSheERPStore, subcontractPaymentIssue:checkSource,
+      window.KuSheERPStore = Object.freeze({...KuSheERPStore,
         getState:() => window.changed === 'both' ? updated : window.changed ? bad : good});
       showRoute('payables');
     }""")

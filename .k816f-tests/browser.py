@@ -78,6 +78,7 @@ FIXTURE = """() => {
   };
   window.KuSheERPStore = Object.freeze({
     subcontractPaymentIssue:window.KuSheERPStore.subcontractPaymentIssue,
+    subcontractPaymentSnapshot:window.KuSheERPStore.subcontractPaymentSnapshot,
     getState:()=>data,masterOptions:key=>data[key],num:value=>Number(value)||0,
     savePayable:reject('savePayable'),saveProjectCost:reject('saveProjectCost'),
     addPayablePayment:reject('addPayablePayment'),updatePayablePayment:reject('updatePayablePayment')
@@ -216,6 +217,7 @@ def check(browser, html, mobile):
             fill(form, **draft)
             assert 'AP-PART' in form.locator('[data-subcontract-review]').inner_text()
             args = submit(form, 'updatePayablePayment' if edit else 'addPayablePayment', 'M')
+            assert 'COST' in args[-1]['expectedSubcontractSource']
             if edit:
                 assert args[0] == 'PL' and draft.items() <= args[1].items(), args
             else:

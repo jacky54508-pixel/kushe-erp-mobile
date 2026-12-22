@@ -116,6 +116,30 @@ async function reversals(partial) {
   await blocked(await boot(s),[reverse,p.id],'missing debit',/銀行流水/);
 }
 
+async function queuedChanges() {
+  const h=await boot(seed);
+  const c=await h.call('saveProjectCost',cost);
+  const token=()=>h.call('subcontractPaymentSnapshot',h.state().payables[0]);
+  const values={...request(c.payableId,600,'FIRST',15),expectedSubcontractSource:token()};
+  // The first queued operation changes both documents before the debit runs.
+  const change=h.call('saveProjectCost',{...cost,amount:1700},c.id);
+  const stale=assert.rejects(h.call(add,values),/外包應付已變更/);
+  await Promise.all([change,stale]);
+  ledger(h,0,0,0);
+  assert.equal(h.commits.length,2);
+  assert.equal(h.state().payables[0].amount,1700);
+  const valid={...values,expectedSubcontractSource:token()};
+  const first=await h.call(add,valid);
+  assert.equal((await h.call(add,valid)).id,first.id);
+  const draft={...valid,amount:700,expectedSubcontractSource:token()};
+  await Promise.all([h.call(edit,first.id,draft),
+    assert.rejects(h.call(edit,first.id,{...draft,amount:800}),/外包應付已變更/)]);
+  ledger(h,700,715,1);
+  assert.equal(h.commits.length,4);
+  assert.ok(!JSON.stringify(h.state()).includes('expectedSubcontractSource'));
+  console.log('PASS stale queued payment and edit rejected, valid replay preserved, no snapshot persisted');
+}
+
 async function controls(h, id, first) {
   const s=h.state();
   assert.equal(h.call('subcontractPaymentIssue',s,s.payables[0]),'');
@@ -156,6 +180,7 @@ async function run() {
   ledger(h,600,615,1);
   await mismatches(unpaid,partial);
   if (!baseline) {
+    await queuedChanges();
     await reversals(partial);
     await controls(h,row.payableId,first);
   }

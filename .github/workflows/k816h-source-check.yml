@@ -22,7 +22,9 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           parent=9a04393c616aa4ae100147742a42e1cd43cd345a
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          first=6284c081d2ef16a5e2dc17197cf9f427a6bbae0f
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
           git diff --check "$parent" HEAD
           git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816h-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816h-paths"
@@ -36,12 +38,12 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
-          6e8a0be8e6bab9a287a2cdc4ac14a4f42c48e41ec7cd193cee086a8fb66a3025  .k816f-tests/browser.py
-          4d52127eb71d2468b4b3796db36d949f66c7b026f1afa76bd3708206aab812eb  .k816h-tests/browser.py
-          92e75b4930abc38dacae2c546e638307d6d23695e0e8e8f4370ea3004c349904  .k816h-tests/source.cjs
+          8612e1fe128cd2cf64f4bcc467db8d004942f99ff24848612bcde1329b5c7273  .k816f-tests/browser.py
+          b76a17e7a110ca8e792972c698dcb3d4739834e40fa288e4c22c3080e7cd2e0a  .k816h-tests/browser.py
+          a878e0f2a65a71c4eaf008a90c26dc2c4a5a45dfb827fa2c14324d0057890d4d  .k816h-tests/source.cjs
           c1d83c338c44347ac7bfb6f555ea5d52bd5ad030c9132cc696cc2dfb7545d015  assets/css/subcontract-review.css
-          d93ddff566947ea8b9b2686f533745ea5312ddb559d8bd113890c7d2876725d1  assets/js/erp-store.js
-          93245b74425f3872e37fdf8fec07614f19b3f1277746c1172b3031960d2aa0a9  assets/js/payables.js
+          ea6fc3de7b93427c746cf58c1e7bd82a8db32854f9a8ee8e7f1bde4633a54787  assets/js/erp-store.js
+          232dd00877ed9d3d3bd71820aad1901dd79be7412364979cd1064f3466cb89a0  assets/js/payables.js
           a6431f510ef664c59033ef185b548a183ddf6cae91e71a25627fd79204cfd8d8  index.html
           HASHES
           for f in assets/js/{erp-store,payables}.js .k816h-tests/*.cjs; do node --check "$f"; done
@@ -63,7 +65,7 @@ jobs:
           set -euo pipefail
           root="$PWD"
           old=$(mktemp -d)
-          git archive HEAD^ assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
+          git archive 9a04393c616aa4ae100147742a42e1cd43cd345a assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
           cd "$old"
           node "$root/.k816h-tests/source.cjs" --baseline
       - name: Test debit guards, valid reversals and financial regressions
