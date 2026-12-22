@@ -338,7 +338,33 @@
       const amount=store.materialLineAmount(form.elements.quantity.value,form.elements.unitPrice.value,id);
       $('#materialSubtotal',modal.node).value=amount===null?'—':money(amount);
     };form.elements.material.onchange=syncMaterial;form.elements.quantity.oninput=()=>{syncTotal();syncInventory()};form.elements.unitPrice.oninput=syncTotal;syncTotal();syncInventory();form.onsubmit=async(event)=>{event.preventDefault();const button=event.submitter;button.disabled=true;try{await store.saveMaterialUsage({...Object.fromEntries(new FormData(form)),project:projectId},id);modal.close();renderDetail();window.KushePhase1.toast('補料員工、案場材料成本與庫存已更新')}catch(error){button.disabled=false;window.KushePhase1.toast(error.message)}}}
-  function openCostForm(projectId,id=''){const data=state(),row=data.projectCosts.find((item)=>item.id===id)||{},modal=overlay(`<section class="erp-detail-card project-master-modal" role="dialog" aria-modal="true"><header><div><span>案場其他成本</span><h2>${id?'編輯其他成本':'新增其他成本'}</h2><p>可選擇是否同步產生新版應付帳款來源。</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="projectCostForm"><div class="erp-detail-body"><div class="project-form-grid"><label><span>日期</span><input name="date" type="date" value="${esc(row.date||today())}" required></label><label><span>類別</span><select name="category">${['運費','停車','機具','外包','其他工程費用'].map((value)=>`<option ${row.category===value?'selected':''}>${value}</option>`).join('')}</select></label><label class="wide"><span>說明</span><input name="description" value="${esc(row.description||'')}" required></label><label><span>金額</span><input name="amount" type="number" min="1" step="1" value="${store.num(row.amount)}" required></label><label><span>既有廠商／收款人</span><select name="vendor">${optionRows(data.vendors,row.vendor,'不指定')}</select></label><label><span>新收款人名稱</span><input name="payeeName" value="${esc(row.vendorName||'')}"></label><label class="cost-payable-toggle"><input name="createPayable" type="checkbox" ${row.createPayable?'checked':''}><span>同步產生／更新應付帳款</span></label><label class="wide"><span>備註</span><textarea name="note" rows="3">${esc(row.note||'')}</textarea></label></div></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">儲存其他成本</button></footer></form></section>`);$('#projectCostForm',modal.node).onsubmit=async(event)=>{event.preventDefault();const button=event.submitter;button.disabled=true;try{const values=Object.fromEntries(new FormData(event.target));values.project=projectId;values.createPayable=event.target.elements.createPayable.checked;await store.saveProjectCost(values,id);modal.close();renderDetail();window.KushePhase1.toast('案場成本已儲存並完成必要串聯')}catch(error){button.disabled=false;window.KushePhase1.toast(error.message)}}}
+  function openCostForm(projectId,id=''){const data=state(),row=data.projectCosts.find((item)=>item.id===id)||{},modal=overlay(`<section class="erp-detail-card project-master-modal" role="dialog" aria-modal="true"><header><div><span>案場其他成本</span><h2>${id?'編輯其他成本':'新增其他成本'}</h2><p>可選擇是否同步產生新版應付帳款來源。</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="projectCostForm"><div class="erp-detail-body"><div class="project-form-grid"><label><span>日期</span><input name="date" type="date" value="${esc(row.date||today())}" required></label><label><span>類別</span><select name="category">${['運費','停車','機具','外包','其他工程費用'].map((value)=>`<option ${row.category===value?'selected':''}>${value}</option>`).join('')}</select></label><label class="wide"><span>說明</span><input name="description" value="${esc(row.description||'')}" required></label><label><span>金額</span><input name="amount" type="number" min="1" step="1" value="${store.num(row.amount)}" required></label><label><span>既有廠商／收款人</span><select name="vendor">${optionRows(data.vendors,row.vendor,'不指定')}</select></label><label><span>新收款人名稱</span><input name="payeeName" value="${esc(row.vendorName||'')}"></label><label class="cost-payable-toggle"><input name="createPayable" type="checkbox" ${row.createPayable?'checked':''}><span>同步產生／更新應付帳款</span></label><label class="wide"><span>備註</span><textarea name="note" rows="3">${esc(row.note||'')}</textarea></label></div></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">儲存其他成本</button></footer></form></section>`);
+    const form=$('#projectCostForm',modal.node);
+    const checkSubcontract=window.KusheSubcontract?.bind(form,{kind:'cost',project:projectId,costId:id});
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const button=$('button[type="submit"]',form);
+      if(button.disabled)return;
+      try{
+        const values=Object.fromEntries(new FormData(form));
+        values.project=projectId;
+        values.createPayable=form.elements.createPayable.checked;
+        if(values.createPayable&&values.category==='外包'){
+          if(!checkSubcontract)throw new Error('尚未載入外包應付核對功能，請保留輸入並確認程式版本。');
+          if(!checkSubcontract())return;
+        }
+        button.disabled=true;
+        await store.saveProjectCost(values,id);
+      }catch(error){
+        button.disabled=false;
+        window.KushePhase1.toast(error.message);
+        return;
+      }
+      modal.close();
+      renderDetail();
+      window.KushePhase1.toast('案場成本已儲存並完成必要串聯');
+    };
+  }
   async function activate(options={}){active=true;if(!ready){await store.load();ready=true}if(options.customer){projectSearchTargetId='';customerManagerPending=true;customerManagerTargetId=String(options.customerId||'');selectedProjectId='';renderHome();return}if(options.projectId){const requestedId=String(options.projectId),project=projectById(requestedId);if(project){projectSearchTargetId=String(project.id);openProject(project.id);return}projectSearchTargetId='';selectedProjectId='';renderHome();return}if(projectSearchTargetId&&String(selectedProjectId)===String(projectSearchTargetId))selectedProjectId='';projectSearchTargetId='';selectedProjectId?renderDetail():renderHome()}
   function deactivate(){active=false;window.KusheSearchInput?.cancelWithin($('#projectsApp'));document.querySelectorAll('[data-customer-manager-body]').forEach(root=>window.KusheSearchInput?.cancelWithin(root));if(projectSearchTargetId&&String(selectedProjectId)===String(projectSearchTargetId))selectedProjectId='';projectSearchTargetId='';hideProjectScrollbar()}
   window.addEventListener('kushe:data-updated',()=>{if(active)selectedProjectId?renderDetail():renderHome()});

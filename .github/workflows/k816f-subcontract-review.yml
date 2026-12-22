@@ -1,0 +1,83 @@
+name: K81.6F subcontractor payable review
+on:
+  push:
+    branches: [codex/k81-6f-subcontractor-payables-20261222]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  subcontract-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=28202192a348cb3ea218b76e37dadb45eea92daf
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816f-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816f-paths"
+          .github/workflows/k816f-subcontract-review.yml
+          .k816f-tests/browser.py
+          .k816f-tests/duplicates.cjs
+          assets/css/subcontract-review.css
+          assets/js/payables.js
+          assets/js/projects.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          1ddfc9e84ab65275ed3a2ad4ead7725fd7015c6b9b842e6b58e5895ea7f509e3  .k816f-tests/browser.py
+          7f0fb84543f9a7f3b5421f2112cbec0842451ce663aee9cc35546663e7973580  .k816f-tests/duplicates.cjs
+          fe44ac96a21d9f44ad0d5676993274f56f70e3341de4bc79b40d262cbc73a304  assets/css/subcontract-review.css
+          3b5036af28b06e14e522d14883720b2e0beb6a296a3eca9f075e89f16f45b319  assets/js/payables.js
+          059449d5904411071af11f648d985e810154d5912980268be58a4f3335696f1c  assets/js/projects.js
+          06c13a279afcf1c3fda964e55687733ab6711895fc4cc7793545e9cfcb134d34  index.html
+          HASHES
+          for f in assets/js/{payables,projects}.js .k816f-tests/*.cjs; do node --check "$f"; done
+          git diff --exit-code "$parent" HEAD -- assets/js/erp-store.js
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce duplicate external-work bills on K81.6E with synthetic data
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          old=$(mktemp -d)
+          git archive HEAD^ assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
+          cd "$old"
+          node "$root/.k816f-tests/duplicates.cjs" --baseline
+      - name: Check duplicate reviews, isolated payments and financial regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k816f-tests/*.cjs .k816e-tests/*.cjs .k816c-tests/*.cjs .k816a-tests/*.cjs .k815-tests/{summary,installments,monthly,vendor}.cjs .k814-tests/periods.cjs .k813-tests/{payables,views,cheques,payroll,cloud}.cjs .k811-tests/{progress,history}.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs; do
+            node "$suite"
+          done
+      - name: Verify offline desktop and mobile views with synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .k816f-tests/browser.py
+          python .k816e-tests/browser.py
+          python .k816c-tests/browser.py
+          python .k816a-tests/browser.py
+          python .k815-tests/browser.py

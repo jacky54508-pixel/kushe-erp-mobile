@@ -1,0 +1,50 @@
+/* Scope warnings to the four external-work forms. */
+.erp-detail-body [data-subcontract-review][hidden] { display:none; }
+.erp-detail-body [data-subcontract-review] {
+  min-width:0;
+  max-width:100%;
+  box-sizing:border-box;
+  margin:12px 0;
+  padding:12px 14px;
+  grid-column:1 / -1;
+  background:#fffbf1;
+  border:1px solid #e2bd7f;
+  border-left:4px solid #bb691e;
+  border-radius:10px;
+  color:#283f55;
+  overflow-wrap:anywhere;
+  font-size:13px;
+  line-height:1.55;
+  font-variant-numeric:tabular-nums;
+  scroll-margin-block:16px;
+}
+.erp-detail-body [data-subcontract-review]:focus { outline:2px solid #135b84; outline-offset:2px; }
+[data-subcontract-review] :is(.subcontract-heading,.subcontract-ref,.subcontract-amounts) {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:3px 12px;
+  flex-wrap:wrap;
+}
+[data-subcontract-review] .subcontract-heading { color:#80420a; }
+[data-subcontract-review] .subcontract-heading b { font-size:15px; }
+.erp-detail-body [data-subcontract-review] p { margin:4px 0 9px; font-size:13px; color:#694010; }
+[data-subcontract-review] .subcontract-list { display:grid; gap:8px; min-width:0; }
+[data-subcontract-review] [data-match-id] {
+  display:grid;
+  min-width:0;
+  gap:4px;
+  padding:9px 11px;
+  border-radius:7px;
+  border:1px solid #ecdabe;
+  background:white;
+}
+[data-subcontract-review] .subcontract-ref span { color:#536575; font-size:12px; }
+[data-subcontract-review] .subcontract-amounts { justify-content:flex-start; gap:4px 22px; }
+[data-subcontract-review] [data-match-id] > strong { font-size:12px; color:#894005; }
+@media (max-width:600px) {
+  .erp-detail-body [data-subcontract-review] { padding:10px; }
+  [data-subcontract-review] [data-match-id] { padding:8px; }
+  [data-subcontract-review] .subcontract-amounts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+  [data-subcontract-review] .subcontract-amounts b { display:block; }
+}

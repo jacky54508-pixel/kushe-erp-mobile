@@ -1011,6 +1011,139 @@
     bindListEvents(models);
     requestAnimationFrame(scheduleStickyScrollbar);
   }
+  // Both entry points create a payable. Compare the original bill, never a
+  // transfer date, installment amount, remaining balance or bank fee.
+  const apText = value => String(value ?? '').trim();
+  const apLabel = value => apText(value).normalize('NFKC').replace(/\s+/g,' ').toLocaleLowerCase('zh-Hant');
+  const isSubcontract = row => ['外包','外包/協力廠商','協力廠商'].includes(apLabel(row?.category)) &&
+    ['','manual-payable','manual','project-cost'].includes(apText(row?.sourceType));
+
+  function subcontractReview(data, request) {
+    const {kind, values = {}, costId, payableId} = request;
+    const bills = data.payables || [], vendors = data.vendors || [], projects = data.projects || [];
+    const empty = {matches:[]};
+    const cost = kind === 'cost', transfer = kind === 'payment' || kind === 'editPayment';
+    if(cost && !values.createPayable)return empty;
+    const original = transfer ? bills.find(row=>row.id===payableId) : null;
+    const target = transfer ? original : {
+      date:values.date, amount:Math.round(Number(values.amount)), category:values.category,
+      vendor:cost?values.vendor:values.vendorId, vendorName:values.payeeName,
+      project:cost?values.project:values.projectId, item:cost?values.description:values.item
+    };
+    if(!isSubcontract(target) || !target.date || !(Number(target.amount)>0))return empty;
+    let own = original;
+    if(cost && costId) {
+      // An unrelated bill cannot be exempted by a broken one-way pointer.
+      const prior = (data.projectCosts || []).find(row=>row.id===costId);
+      const linked = bills.filter(row=>row.sourceType==='project-cost' && row.sourceId===costId);
+      if(prior && linked.length===1 && (!prior.payableId || prior.payableId===linked[0].id))own=linked[0];
+    }
+    const vendorId = row => apText(row.vendor || row.vendorId);
+    const projectId = row => apText(row.project || row.projectId);
+    const vendorName = row => vendors.find(v=>apText(v.id)===vendorId(row))?.name || row.vendorName || '';
+    const projectName = row => projects.find(p=>apText(p.id)===projectId(row))?.name || row.projectName || '';
+    const item = row => apText(row.item || row.description);
+    const vendor = vendorId(target), project = projectId(target);
+    const name = apLabel(vendorName(target));
+    if(!vendor && !name)return empty;
+    const candidates = bills.filter(row=>{
+      if(row===own || row.date!==target.date || Number(row.amount)!==Number(target.amount) || !isSubcontract(row))return false;
+      if(vendor && vendorId(row)){
+        if(vendor!==vendorId(row))return false;
+      }else if(!name || name!==apLabel(vendorName(row)))return false;
+      if(project && projectId(row))return project===projectId(row);
+      // An unspecified site is a reason for manual review, not proof of identity.
+      const a=apLabel(projectName(target)), b=apLabel(projectName(row));
+      return !a || !b || a===b;
+    });
+    if(!candidates.length)return empty;
+    const attribution = paymentAttribution(data);
+    const totals = new Map(), uncertain = new Set(attribution.pendingPayables);
+    for(const row of attribution.rows){
+      const key = apText(row.payableId);
+      totals.set(key,(totals.get(key)||0)+row.amount);
+    }
+    for(const p of data.payments || []) {
+      if(p.legacy===true || /^legacy-/i.test(apText(p.id)) || !Number.isSafeInteger(Number(p.amount)) || Number(p.amount)<=0)
+        uncertain.add(apText(p.payableId));
+    }
+    const seen = new Set();
+    for(const bill of bills){
+      const key = apText(bill.id);
+      if(!key || seen.has(key))uncertain.add(key);
+      seen.add(key);
+    }
+    const matches = candidates.map(row=>{
+      const id = apText(row.id), amount = Number(row.amount), paid = Number(row.paid ?? 0);
+      const same = vendor && vendor===vendorId(row) && project && project===projectId(row) &&
+        item(target) && apLabel(item(target))===apLabel(item(row));
+      const unverified = uncertain.has(id) || !Number.isSafeInteger(paid) || paid<0 || paid>amount ||
+        (totals.get(id)||0)!==paid || (row.status==='已付清' && paid!==amount);
+      return {id,number:apText(row.payableNo || row.number || row.sourceNo || id),date:row.date,
+        source:row.sourceType==='project-cost'?'案場其他成本':row.sourceType?'手動應付':'舊應付',
+        item:item(row),vendorName:vendorName(row),projectName:projectName(row),level:same?'same':'similar',
+        amount,unverified,paid:unverified?null:paid,outstanding:unverified?null:amount-paid};
+    });
+    matches.sort((a,b)=>Number(b.level==='same')-Number(a.level==='same') || Number(b.paid)-Number(a.paid));
+    return {matches,number:apText(original?.payableNo || original?.number || original?.id)};
+  }
+
+  function bindSubcontractReview(form, context) {
+    const box=document.createElement('div');
+    box.dataset.subcontractReview='';
+    box.hidden=true;
+    box.tabIndex=-1;
+    box.setAttribute('role','status');
+    box.setAttribute('aria-live','polite');
+    const body=$('.erp-detail-body',form);
+    const transfer=context.kind==='payment'||context.kind==='editPayment';
+    if(transfer)body.prepend(box);else body.append(box);
+    const amount=n=>n===null?'待核對':money(n);
+    function refresh(){
+      const values=transfer?{}:Object.fromEntries(new FormData(form));
+      if(context.kind==='cost'){
+        values.project=context.project;
+        values.createPayable=form.elements.createPayable.checked;
+      }
+      const result=subcontractReview(store.getState(),{...context,values});
+      const {matches,number}=result;
+      box.hidden=!matches.length;
+      if(!matches.length){box.replaceChildren();return result}
+      const title=number?`本單 ${esc(number)} · `:'';
+      box.innerHTML=`<div class="subcontract-heading"><b>外包應付待核對</b><span>${matches.length} 張相似單據</span></div>
+        <p>${title}以下原單日期、金額相同。請核對廠商、案場和施工內容，避免重複${transfer?'付款':'建單'}。</p>
+        <div class="subcontract-list">${matches.map(row=>`<div data-match-id="${esc(row.id)}">
+          <div class="subcontract-ref"><b>${esc(row.number||'單號待核對')}</b><span>${esc(row.date)} · ${esc(row.source)}</span></div>
+          <div>${esc(row.vendorName||'廠商待核對')} ｜ ${esc(row.projectName||'未指定案場')} ｜ ${esc(row.item||'未填說明')}</div>
+          <div class="subcontract-amounts"><span>原額 <b>${money(row.amount)}</b></span><span>已付 <b>${amount(row.paid)}</b></span><span>未付 <b>${amount(row.outstanding)}</b></span></div>
+          <strong>${row.unverified?'付款資料待核對':row.outstanding===0?'已付清':row.paid>0?'部分付款':'未付款'} · ${row.level==='same'?'廠商、案場及項目相同':'請比對案場及項目'}</strong>
+        </div>`).join('')}</div>`;
+      return result;
+    }
+    if(!transfer) {
+      const update=event=>{
+        if(['category','date','vendorId','vendor','payeeName','projectId','amount','item','description','createPayable'].includes(event.target.name))refresh();
+      };
+      form.addEventListener('input',update);
+      form.addEventListener('change',update);
+    }
+    refresh();
+    // No remembered approval. Recheck on every attempt, including edits and Enter.
+    return ()=>{
+      const {matches,number}=refresh();
+      if(!matches.length)return true;
+      const action=context.kind==='editPayment'?'修改付款':transfer?'付款':context.costId?'儲存成本與應付':'建立應付';
+      const lines=matches.slice(0,4).map(row=>`${row.number}　原額 ${money(row.amount)}　已付 ${amount(row.paid)}　未付 ${amount(row.outstanding)}`);
+      if(matches.length>4)lines.push(`另有 ${matches.length-4} 張，請返回表單核對。`);
+      const message=`外包應付待核對${number?' · 本單 '+number:''}\n${lines.join('\n')}\n\n若是同一筆費用，請按「取消」保留輸入。\n已核對原單，確定要繼續${action}嗎？`;
+      if(window.confirm(message))return true;
+      box.focus({preventScroll:true});
+      box.scrollIntoView({block:'nearest',inline:'nearest'});
+      return false;
+    };
+  }
+  window.KusheSubcontract=Object.freeze({review:subcontractReview,bind:bindSubcontractReview});
+
   function openNewPayable() {
     const state = store.getState();
     const overlay = document.createElement('div');
@@ -1018,9 +1151,12 @@
     overlay.innerHTML = `<section class="erp-detail-card payable-modal" role="dialog" aria-modal="true"><header><div><span>應付帳款</span><h2>新增應付</h2><p>沿用廠商、案場與既有應付資料結構</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="newPayableForm"><div class="erp-detail-body"><div class="receipt-form-grid"><label><span>日期</span><input name="date" type="date" value="${today()}" required></label><label><span>既有廠商／收款人</span><select name="vendorId">${selectOptions(state.vendors,'','請選擇既有主檔')}</select></label><label><span>新增收款人名稱</span><input name="payeeName" placeholder="主檔沒有時才輸入"></label><label><span>案場</span><select name="projectId">${selectOptions(state.projects,'','不指定案場')}</select></label><label><span>類別</span><select name="category"><option>材料採購</option><option>廠商款項</option><option>工程費用</option><option>外包／協力廠商</option><option>公司費用</option><option selected>其他</option></select></label><label><span>項目／說明</span><input name="item" required placeholder="款項內容"></label><label><span>應付金額</span><input name="amount" type="number" min="1" step="1" required></label><label><span>到期日</span><input name="dueDate" type="date"></label><label class="payable-note-field"><span>備註</span><textarea name="note" rows="3"></textarea></label></div></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">儲存應付</button></footer></form></section>`;
     document.body.appendChild(overlay);
     $$('[data-close-detail]', overlay).forEach((button) => { button.onclick = closeModal; });
-    $('#newPayableForm', overlay).onsubmit = async (event) => {
+    const form=$('#newPayableForm',overlay);
+    const checkSubcontract=bindSubcontractReview(form,{kind:'manual'});
+    form.onsubmit = async (event) => {
       event.preventDefault();
       const button = $('button[type="submit"]', event.currentTarget);
+      if(button.disabled || !checkSubcontract())return;
       button.disabled = true;
       try {
         const fd = new FormData(event.currentTarget);
@@ -1105,6 +1241,7 @@
     document.body.appendChild(overlay);
     $$('[data-close-detail]', overlay).forEach((button) => { button.onclick = closeModal; });
     const form = $('#payablePaymentForm', overlay);
+    const checkSubcontract=bindSubcontractReview(form,{kind:'payment',payableId:id});
     const refresh = () => {
       const amount = Math.max(0, Number($('[name="amount"]', form).value) || 0);
       const fee = Math.max(0, Number($('[name="fee"]', form).value) || 0);
@@ -1120,7 +1257,7 @@
     form.onsubmit = async (event) => {
       event.preventDefault();
       const button = $('button[type="submit"]', form);
-      if(button.disabled)return;
+      if(button.disabled || !checkSubcontract())return;
       button.disabled = true;
       try {
         const fd = new FormData(form);
@@ -1154,7 +1291,8 @@
     document.body.appendChild(overlay);$$('[data-close-detail]',overlay).forEach((button)=>{button.onclick=closeModal});
     const form=$('#editPayablePaymentForm',overlay),refresh=()=>{const amount=Math.max(0,Number($('[name="amount"]',form).value)||0),fee=Math.max(0,Number($('[name="fee"]',form).value)||0),company=$('[name="feePayer"]',form).value==='company',debit=company?amount+fee:amount;$('#editPaymentPreviewAmount',overlay).textContent=money(amount);$('#editPaymentPreviewDebit',overlay).textContent=money(debit);$('#editPaymentPreviewOpen',overlay).textContent=money(Math.max(0,row.amount-otherPaid-amount))};
     ['amount','fee','feePayer'].forEach((name)=>{$(`[name="${name}"]`,form).oninput=refresh});
-    form.onsubmit=async(event)=>{event.preventDefault();const button=$('button[type="submit"]',form);if(button.disabled)return;button.disabled=true;try{const fd=new FormData(form);await store.updatePayablePayment(id,{date:fd.get('date'),amount:fd.get('amount'),bankId:fd.get('bankId'),paymentMethod:fd.get('paymentMethod'),fee:fd.get('fee'),feePayer:fd.get('feePayer'),note:fd.get('note')})}catch(error){window.KushePhase1.toast(error.message||String(error));button.disabled=false;return}try{closeModal();render();setTimeout(()=>toggleDetail(payable.id),0);const result=store.getLastStoreTransactionResult?.();if(result?.status==='COMMITTED_WITH_NOTIFICATION_WARNING')committedPresentationWarning();else window.KushePhase1.toast('付款與銀行交易已同步更新')}catch(error){committedPresentationWarning(error)}};
+    const checkSubcontract=bindSubcontractReview(form,{kind:'editPayment',payableId:payable.id,paymentId:id});
+    form.onsubmit=async(event)=>{event.preventDefault();const button=$('button[type="submit"]',form);if(button.disabled||!checkSubcontract())return;button.disabled=true;try{const fd=new FormData(form);await store.updatePayablePayment(id,{date:fd.get('date'),amount:fd.get('amount'),bankId:fd.get('bankId'),paymentMethod:fd.get('paymentMethod'),fee:fd.get('fee'),feePayer:fd.get('feePayer'),note:fd.get('note')})}catch(error){window.KushePhase1.toast(error.message||String(error));button.disabled=false;return}try{closeModal();render();setTimeout(()=>toggleDetail(payable.id),0);const result=store.getLastStoreTransactionResult?.();if(result?.status==='COMMITTED_WITH_NOTIFICATION_WARNING')committedPresentationWarning();else window.KushePhase1.toast('付款與銀行交易已同步更新')}catch(error){committedPresentationWarning(error)}};
   }
   async function activate() {
     active = true;
