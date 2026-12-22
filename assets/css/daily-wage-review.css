@@ -1,0 +1,50 @@
+/* The summary stays visible even when the daily pay controls are collapsed. */
+#dailyWorkForm #dailyWageReview {
+  min-width: 0;
+  grid-column: 1 / -1;
+  padding: 10px 14px;
+  border: 1px solid #cfdfdf;
+  border-radius: 10px;
+  background: #f5fbfa;
+  color: #203b48;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  scroll-margin-block: 18px;
+}
+#dailyWorkForm #dailyWageReview[hidden] { display: none; }
+#dailyWorkForm #dailyWageReview:focus { outline: 2px solid #136f72; outline-offset: 2px; }
+#dailyWorkForm #dailyWageReview[data-warning="true"] {
+  border-color: #ddbb82;
+  background: #fffaf0;
+}
+#dailyWageReview .wage-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  justify-content: space-between;
+  align-items: baseline;
+}
+#dailyWageReview .wage-title b { font-size: 14px; }
+#dailyWageReview .wage-title span { font-size: 12px; color: #536577; }
+#dailyWageReview .wage-line {
+  display: grid;
+  grid-template-columns: minmax(0,1.15fr) repeat(3,minmax(0,1fr));
+  align-items: center;
+  gap: 4px 12px;
+  padding-top: 7px;
+  margin-top: 7px;
+  border-top: 1px solid #dfe6e7;
+}
+#dailyWageReview .wage-line > span { min-width: 0; color: #526274; font-size: 12px; }
+#dailyWageReview .wage-line strong { display: block; color: #1e364b; font-size: 15px; }
+#dailyWageReview .wage-line [data-credited] { color: #00635e; }
+#dailyWageReview p { grid-column: 1 / -1; color: #495f70; margin: 0; }
+#dailyWageReview p.wage-alert { color: #8c4007; font-weight: 650; }
+@media (max-width: 640px) {
+  #dailyWorkForm #dailyWageReview { padding: 9px 10px; }
+  #dailyWageReview .wage-line { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px 6px; }
+  #dailyWageReview .wage-line > b { grid-column: 1 / -1; }
+  #dailyWageReview .wage-line strong { font-size: 14px; }
+}
