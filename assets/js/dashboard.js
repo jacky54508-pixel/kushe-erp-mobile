@@ -24,9 +24,137 @@
   const paidAP = (row) => number(row.paid ?? row.paidAmount);
   const arAmount = (row) => row.financial?.valid===false?NaN:number(row.amount ?? row.totalAmount ?? row.receivableAmount);
   const apAmount = (row) => number(row.amount ?? row.totalAmount ?? row.payableAmount);
-  const billingAmount = (row) => number(row.amount ?? row.untaxedAmount ?? row.total);
+  // Preserve the original total in a flagged legacy snapshot only. Never label
+  // that value as pretax revenue or use it to calculate project profit.
+  const provisionalBilling = row => [row.amount,row.untaxedAmount,row.preTaxAmount].some(hasValue)
+    ? untaxed(row) : savedAmount(row.total);
   const invoiceState = (row) => ['no_invoice','invoice_pending','invoiced'].includes(row?.invoiceStatus) ? row.invoiceStatus : text(row?.invoiceNo) ? 'invoiced' : row?.sourceType === 'daily-work' && row?.hasInvoice === false ? 'no_invoice' : 'invoice_pending';
-  const projectId = (row) => text(row.project ?? row.projectId);
+  // One read-only financial projection for project management, home and reports.
+  // Keep original rows intact so edit links, audit evidence and paid locks stay valid.
+  const hasValue = value => value != null && !(typeof value === 'string' && !value.trim());
+  function savedAmount(value) {
+    if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim()))) return NaN;
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER ? n : NaN;
+  }
+  function untaxed(row) {
+    const amounts = [row.amount, row.untaxedAmount, row.preTaxAmount].filter(hasValue).map(savedAmount);
+    return amounts.length && amounts.every(n => n === amounts[0]) ? amounts[0] : NaN;
+  }
+  function materialAmount(row) {
+    if (hasValue(row.amount)) return savedAmount(row.amount);
+    if (!(savedAmount(row.quantity) > 0) || !Number.isFinite(savedAmount(row.unitPrice))) return NaN;
+    // No usage ID. The decimal rounding helper must not look up another snapshot.
+    return savedAmount(window.KuSheERPStore?.materialLineAmount?.(row.quantity, row.unitPrice));
+  }
+  const costSnapshots = new WeakMap();
+  function prepareProjectFinance(data) {
+    const store = window.KuSheERPStore, current = store?.getState?.() === data;
+    const cacheable = current && Object.isFrozen(data);
+    const cached = cacheable && costSnapshots.get(data);
+    if (cached && cached.allowances === window.KusheBillingAllowance) return cached.view;
+    const byId = new Map(), byName = new Map(), buckets = new Map(), unassigned = [];
+    function index(map, key, project) {
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(project);
+    }
+    for (const project of data.projects || []) {
+      index(byId, text(project.id), project);
+      index(byName, text(project.name), project);
+      buckets.set(project, {sources:new Map(), uncertain:new Set()});
+    }
+    const ids = (a,b) => [...new Set([text(a),text(b)].filter(Boolean))];
+    function match(row) {
+      const projectIds = ids(row.project,row.projectId), customers = ids(row.customer,row.customerId);
+      const name = text(row.projectName), named = byName.get(name) || [];
+      const matchesCustomer = p => !customers.length || customers.length === 1 &&
+        customers[0] === text(p.customer || p.customerId);
+      // Never fall back from an explicit ID to a name, even after a rename.
+      const candidates = projectIds.length ? projectIds.flatMap(id => byId.get(id) || []) : named.filter(matchesCustomer);
+      if (projectIds.length <= 1 && candidates.length === 1 && matchesCustomer(candidates[0]) &&
+          text(candidates[0].id) && byId.get(text(candidates[0].id))?.length === 1) {
+        return {project:candidates[0], ambiguous:false};
+      }
+      const reason = projectIds.length > 1 ? '案場編號互相衝突' :
+        candidates.length > 1 ? '有多個相符案場' :
+        candidates.length || (!projectIds.length && named.length) ? '案場與客戶資料不一致' :
+        projectIds.length ? '找不到原案場編號' : name ? '找不到相符案場' : '缺少案場資料';
+      return {project:null, ambiguous:true, reason, candidates};
+    }
+    const kinds = {billings:'請款', receivables:'應收', materialUsages:'領料', projectCosts:'其他成本',
+      attendance:'出勤', commissions:'抽成', dailyLogs:'每日施工'};
+    for (const [key,kind] of Object.entries(kinds)) {
+      for (const row of data[key] || []) {
+        if ((key==='attendance'||key==='dailyLogs') && !text(row.project) && !text(row.projectId) &&
+            (row.workOnly===true || text(row.projectName)==='無固定案場／純點工')) continue;
+        const link = match(row);
+        if (link.project) {
+          const {sources} = buckets.get(link.project);
+          if (!sources.has(key)) sources.set(key, []);
+          sources.get(key).push(row);
+          continue;
+        }
+        // Unassigned payroll and standalone receivables may legitimately lack a project.
+        if (!text(row.project) && !text(row.projectId) && !text(row.projectName) &&
+            ['attendance','commissions','receivables'].includes(key)) continue;
+        for (const project of link.candidates) buckets.get(project).uncertain.add(key);
+        const ref = [text(row.date), text(row.number || row.sourceNo || row.id), text(row.projectName)].filter(Boolean).join(' · ');
+        unassigned.push(Object.freeze({kind,ref,reason:link.reason,affectsProfit:key!=='receivables'}));
+      }
+    }
+    const reviews = current ? store.commissionSourceReviews?.() || [] : [];
+    const reviewIds = new Set(reviews.map(row=>text(row.commissionId)).filter(Boolean));
+    const reviewedProjects = new Set(reviews.map(row=>text(row.projectId)).filter(Boolean));
+    function bucket(project) {
+      const matches = byId.get(text(project.id));
+      return buckets.get(project) || (matches?.length === 1 ? buckets.get(matches[0]) : null);
+    }
+    function rows(key,project) { return (bucket(project)?.sources.get(key) || []).slice(); }
+    function summary(project) {
+      const group = bucket(project), id = text(project.id);
+      const uncertain = key => !group || !id || byId.get(id)?.length !== 1 || group.uncertain.has(key);
+      const issues = [];
+      const bills = rows('billings',project), attendance = rows('attendance',project);
+      const commissions = rows('commissions',project), logs = rows('dailyLogs',project);
+      const disputed = new Set(commissions.filter(row => reviewIds.has(text(row.id))).map(row=>text(row.id)));
+      const review = reviewedProjects.has(id) || disputed.size > 0;
+      const linked = list => new Set(list.filter(row=>row.sourceType==='daily-log' && row.sourceId).map(row=>text(row.sourceId)));
+      const workIds = linked(attendance), commissionIds = linked(commissions);
+      const billed = uncertain('billings') ? NaN : sum(bills, bill => {
+        const financial = billingFinancialForDisplay(bill.id,data);
+        if (!financial) return untaxed(bill);
+        return financial.valid === false || !Number.isFinite(untaxed(bill)) ? NaN : savedAmount(financial.effective?.untaxed);
+      });
+      const materialCost = uncertain('materialUsages') ? NaN : sum(rows('materialUsages',project), materialAmount);
+      const otherCost = uncertain('projectCosts') ? NaN : sum(rows('projectCosts',project),row=>savedAmount(row.amount));
+      const extraLabor = sum(logs.filter(row=>!workIds.has(text(row.id))), row=>Math.max(0,number(store?.dailyWorkAmount?.(row))));
+      const extraCommission = sum(logs.filter(row=>!commissionIds.has(text(row.id))), row=>Math.max(0,number(row.commission)));
+      const laborCost = review || ['attendance','commissions','dailyLogs'].some(uncertain) ? NaN :
+        sum(attendance,row=>row.amount) + extraLabor + sum(commissions,row=>row.commission) + extraCommission;
+      const customerDeductions = store?.projectCustomerDeductions?.(project.id,data) || [];
+      const customerDeductionCost = store?.projectCustomerDeductions ?
+        sum(customerDeductions,row=>row.amount) : number(store?.projectCustomerDeductionCost?.(id,data));
+      if (!group || !id || byId.get(id)?.length !== 1) issues.push('案場編號待核對');
+      if (group?.uncertain.size) issues.push([...group.uncertain].map(key=>kinds[key]).join('、')+'歸屬待核對');
+      if (!uncertain('billings') && !Number.isFinite(billed)) issues.push('請款未稅金額或折讓待核對');
+      if (!uncertain('materialUsages') && !Number.isFinite(materialCost)) issues.push('領料金額待核對');
+      if (!uncertain('projectCosts') && !Number.isFinite(otherCost)) issues.push('其他成本金額待核對');
+      if (review) issues.push('同來源抽成重複，待核對');
+      const totalCost = materialCost + laborCost + otherCost + customerDeductionCost;
+      const profit = billed - totalCost;
+      const margin = !Number.isFinite(profit) ? NaN : billed ? profit / billed * 100 : null;
+      return {billed,materialCost,laborCost,otherCost,customerDeductionCost,customerDeductions,totalCost,profit,margin,
+        reviewIds:disputed,issues,receivableReview:uncertain('receivables')};
+    }
+    const view = Object.freeze({rows,summary,unassigned:Object.freeze(unassigned),resolve(row){
+      const {project,ambiguous} = match(row);
+      return {project,ambiguous};
+    }});
+    if (cacheable) costSnapshots.set(data,{view,allowances:window.KusheBillingAllowance});
+    return view;
+  }
+  window.KusheProjectFinance = Object.freeze({prepare:prepareProjectFinance,untaxed,materialAmount,savedAmount});
   const isPayrollPaid = (row) => /已付款|已付|paid/i.test(text(row.status)) || Boolean(row.payDate && row.paymentTransactionId);
   const payrollPaidAmount = (data,row) => { const history=(data.salaryPayments||[]).filter((payment)=>text(payment.payrollId)===text(row.id)); return history.length?Math.min(number(row.total),sum(history,(payment)=>payment.amount)):isPayrollPaid(row)?number(row.total):0; };
   const collectionTx = (row) => /receipt|receivable/i.test(text(row.sourceType)) || /應收|收款/i.test(`${row.category || ''}${row.note || ''}`);
@@ -43,7 +171,7 @@
       employees: new Map(data.employees.map((row) => [text(row.id), row]))
     };
   }
-  function monthRevenue(data, month) { return sum(data.billings.filter((row) => inMonth(row, month)), billingAmount) + sum((window.KuSheERPStore?.allowanceAccountingRows?.(data)||[]).filter(row=>inMonth(row,month)),row=>row.untaxed); }
+  function monthRevenue(data, month, read = untaxed) { return sum(data.billings.filter((row) => inMonth(row, month)), read) + sum((window.KuSheERPStore?.allowanceAccountingRows?.(data)||[]).filter(row=>inMonth(row,month)),row=>row.untaxed); }
   function collectionTransaction(data, receipt, retention = false) {
     const transactions = Array.isArray(data.bankTransactions) ? data.bankTransactions : [];
     const transactionId = text(receipt?.bankTransactionId);
@@ -291,11 +419,11 @@
     const effectiveBilling = row => billingFinancialForDisplay(row.id,data);
     const maps = relationMaps(data);
     const prev = previousMonth(month);
-    const revenue = monthRevenue(data, month);
+    const verifiedRevenue = monthRevenue(data, month);
+    const revenue = Number.isFinite(verifiedRevenue) ? verifiedRevenue : monthRevenue(data, month, provisionalBilling);
     const principalSources = { current: 0, prior: 0, retention: 0, review: 0 };
     const collected = collectionPrincipalForMonth(data, month, principalSources);
-    const revenueBasis = data.billings.some(row => inMonth(row, month)
-      && row.amount == null && row.untaxedAmount == null) ? '稅額待核對' : '未稅';
+    const revenueBasis = Number.isFinite(verifiedRevenue) ? '未稅' : '稅額待核對';
     const openAR = financialReceivables.filter((row) => row.financial?.valid===false||arAmount(row) > paidAR(row));
     const openAP = data.payables.filter((row) => !/payroll|salary/i.test(row.sourceType || '') && apAmount(row) > paidAP(row));
     const outstandingAR = sum(openAR, (row) => Math.max(0, arAmount(row) - paidAR(row)));
@@ -307,36 +435,19 @@
     const allAR = sum(financialReceivables, arAmount);
     const allReceived = sum(financialReceivables, paidAR);
 
-    const store = window.KuSheERPStore;
-    const reviews = store?.getState?.() === data ? store.commissionSourceReviews?.() || [] : [];
-    const reviewProjects = new Set(reviews.map(row => text(row.projectId)).filter(Boolean));
-    const projectRows = data.projects.map((project) => {
-      const id = text(project.id);
-      const bills = data.billings.filter((row) => projectId(row) === id);
-      const ars = financialReceivables.filter((row) => projectId(row) === id);
-      const materials = data.materialUsages.filter((row) => projectId(row) === id);
-      const attendance = data.attendance.filter((row) => projectId(row) === id);
-      const commissions = data.commissions.filter((row) => projectId(row) === id);
-      const logs = (data.dailyLogs || []).filter((row) => projectId(row) === id);
-      const otherCosts = (data.projectCosts || []).filter((row) => projectId(row) === id);
-      const attendanceSources = new Set(attendance.filter((row) => row.sourceType === 'daily-log' && row.sourceId).map((row) => text(row.sourceId)));
-      const commissionSources = new Set(commissions.filter((row) => row.sourceType === 'daily-log' && row.sourceId).map((row) => text(row.sourceId)));
-      const laborBase = sum(attendance, (row) => row.amount);
-      const commissionBase = sum(commissions, (row) => row.commission);
-      const extraLabor = sum(logs.filter((row) => number(window.KuSheERPStore?.dailyWorkAmount?.(row)) > 0 && !attendanceSources.has(text(row.id))), (row) => window.KuSheERPStore?.dailyWorkAmount?.(row));
-      const extraCommission = sum(logs.filter((row) => number(row.commission) > 0 && !commissionSources.has(text(row.id))), (row) => row.commission);
-      const billed = sum(bills, row=>{const f=effectiveBilling(row);return f?.valid===false?NaN:f?.effective?.untaxed??billingAmount(row)});
-      const received = sum(ars, paidAR);
-      const outstanding = sum(ars, (row) => Math.max(0, arAmount(row) - paidAR(row)));
-      const material = sum(materials, (row) => row.amount);
-      const labor = reviewProjects.has(id) ? NaN : laborBase + extraLabor + commissionBase + extraCommission;
-      const other = sum(otherCosts, (row) => row.amount);
-      const customerDeduction = number(window.KuSheERPStore?.projectCustomerDeductionCost?.(id,data));
-      const totalCost = material + labor + other + customerDeduction;
-      const profit = billed - totalCost;
-      const margin = Number.isNaN(profit)?NaN:billed ? profit / billed * 100 : 0;
-      return { needsReview:!Number.isFinite(profit)||!Number.isFinite(outstanding),id, name: text(project.name) || '—', customer: window.KuSheERPStore?.customerDisplayName?.(project,project.customerName||'—',data)??entityName(maps.customers, text(project.customer), project.customerName), billed, received, outstanding, material, labor, other, customerDeduction, totalCost, profit, margin, status: text(project.status) || '進行中', activity: billed + received + outstanding + (Number.isFinite(totalCost) ? totalCost : 0) };
-    }).filter((row) => row.needsReview||row.activity > 0).sort((a, b) => b.billed - a.billed || b.activity - a.activity);
+    const finance = prepareProjectFinance(data);
+    const receivableView = new Map(data.receivables.map((row,i)=>[row,financialReceivables[i]]));
+    const projectRows = data.projects.map(project => {
+      const id = text(project.id), ars = finance.rows('receivables',project).map(row=>receivableView.get(row));
+      const {billed,materialCost:material,laborCost:labor,otherCost:other,customerDeductionCost:customerDeduction,
+        totalCost,profit,margin,issues,receivableReview} = finance.summary(project);
+      const received = receivableReview ? NaN : sum(ars, paidAR);
+      const outstanding = receivableReview ? NaN : sum(ars, row => Math.max(0,arAmount(row)-paidAR(row)));
+      const activity = [billed,received,outstanding,totalCost].reduce((n,v)=>n+(Number.isFinite(v)?v:0),0);
+      return { needsReview:!Number.isFinite(profit)||!Number.isFinite(outstanding),issues,id,name:text(project.name)||'—',
+        customer:window.KuSheERPStore?.customerDisplayName?.(project,project.customerName||'—',data)??entityName(maps.customers,text(project.customer),project.customerName),
+        billed,received,outstanding,material,labor,other,customerDeduction,totalCost,profit,margin,status:text(project.status)||'進行中',activity };
+    }).filter(row=>row.needsReview||row.activity>0).sort((a,b)=>number(b.billed)-number(a.billed)||b.activity-a.activity);
     const projects = projectRows.slice(0, 6);
 
     const today = businessDate();
@@ -363,6 +474,7 @@
     const retentionOpen=sum(retentionBillings,retentionOutstanding);
     const financialIssues=financialReceivables.filter(row=>row.financial?.valid===false);
     const attentions = [
+      ...(finance.unassigned.length ? [{type:'案場歸屬待核對', count:finance.unassigned.length, amount:NaN, module:'projects', tone:'red', icon:'circle-alert'}] : []),
       ...(financialIssues.length?[{type:'折讓／應收待核對',count:financialIssues.length,amount:0,module:'receivables',tone:'red',icon:'circle-alert'}]:[]),
       ...(window.KusheCheques?.attentionItems(data)||[]),
       { type: '待請款施工', count: unbilledWork.count, countLabel: `${unbilledWork.count} 個案場`, amount: unbilledWork.amount, module: 'unbilled-work', tone: 'blue', icon: 'clipboard-list' },
@@ -377,9 +489,9 @@
     ].filter((row) => row.count || row.amount);
 
     return {
-      data, month, maps, bank: bankTotal(data), revenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP, cash: monthCash(data, month),
+      data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP, cash: monthCash(data, month),
       deltas: {
-        bank: { text: '即時', className: 'neutral' }, revenue: delta(revenue, monthRevenue(data, prev)),
+        bank: { text: '即時', className: 'neutral' }, revenue: delta(verifiedRevenue, monthRevenue(data, prev)),
         collected: delta(collected, collectionPrincipalForMonth(data, prev)),
         // Current balances span all dates. There is no historical closing snapshot.
         ar: { text: financialIssues.length ? '待核對' : `${nf.format(openAR.length)} 筆未結清`, className: 'neutral' },
@@ -388,7 +500,7 @@
       }, structureTotal, structurePaid, structureOpen,
       collectionRate: Number.isNaN(structureTotal)?NaN:structureTotal ? structurePaid / structureTotal * 100 : 0,
       recoveryRate: Number.isNaN(allAR)?NaN:allAR ? Math.min(100, allReceived / allAR * 100) : 0,
-      projects, reportProjects: projectRows, attentions, payrollTotal, payrollPaid, payrollOpen
+      projects, reportProjects: projectRows, unassignedProjects:finance.unassigned, attentions, payrollTotal, payrollPaid, payrollOpen
     };
   }
 
@@ -398,7 +510,7 @@
 
   function renderKpis(vm) {
     const cards = [
-      ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], [revenueLabel(vm), vm.revenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
+      ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], [revenueLabel(vm), vm.verifiedRevenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
       [`${vm.month} 已收本金`, vm.collected, 'collected', 'receivables', 'blue', 'arrow-down-to-line'], ['目前未收帳款', vm.outstandingAR, 'ar', 'receivables', 'orange', 'circle-dollar-sign'],
       ['目前應付帳款', vm.outstandingAP, 'ap', 'payables', 'red', 'arrow-up-from-line'], [`${vm.month} 淨現金流`, vm.cash, 'cash', 'banks', 'teal', 'wallet']
     ];
@@ -429,7 +541,7 @@
       return points;
     }
     if (range === 3) {
-      return [2,1,0].map((back) => { const year = base.getFullYear() - back; return { key: String(year), label: String(year), value: data.billings.filter((row) => monthOf(row).startsWith(String(year))).reduce((total, row) => total + billingAmount(row), 0)+(window.KuSheERPStore?.allowanceAccountingRows?.(data)||[]).filter(row=>String(row.date).startsWith(String(year))).reduce((total,row)=>total+number(row.untaxed),0) }; });
+      return [2,1,0].map((back) => { const year = base.getFullYear() - back; return { key: String(year), label: String(year), value: data.billings.filter((row) => monthOf(row).startsWith(String(year))).reduce((total, row) => total + untaxed(row), 0)+(window.KuSheERPStore?.allowanceAccountingRows?.(data)||[]).filter(row=>String(row.date).startsWith(String(year))).reduce((total,row)=>total+number(row.untaxed),0) }; });
     }
     const points = [];
     for (let i = 11; i >= 0; i -= 1) { const d = new Date(base.getFullYear(), base.getMonth() - i, 1); const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; points.push({ key, label: `${d.getMonth() + 1}月`, value: monthRevenue(data, key) }); }
@@ -451,16 +563,37 @@
     const ctx = canvas.getContext('2d'); ctx.scale(ratio, ratio);
     const w = rect.width, h = rect.height, left = 44, right = 18, top = 20, bottom = 30;
     const points = trendPoints(activeVm.data, activeVm.month, activeRange);
-    const rawMax = Math.max(...points.map(p=>p.value),0),rawMin=Math.min(...points.map(p=>p.value),0);
+    const values = points.map(p=>p.value).filter(Number.isFinite);
+    const rawMax = Math.max(...values,0),rawMin=Math.min(...values,0);
     const magnitude = 10 ** Math.floor(Math.log10(Math.max(rawMax,-rawMin,1)));
     const max = Math.max(magnitude,Math.ceil(rawMax/magnitude)*magnitude),min=Math.floor(rawMin/magnitude)*magnitude,span=max-min,zeroY=top+(h-top-bottom)*(max/span);
     ctx.font = '11px Microsoft JhengHei'; ctx.textBaseline = 'middle';
     for (let i = 0; i <= 4; i += 1) { const y = top + (h - top - bottom) * i / 4; ctx.strokeStyle = '#e5ebf2'; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(w-right, y); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = '#50627c'; const value = max - span*i/4; ctx.fillText(Math.abs(value) >= 10000 ? `${Math.round(value / 10000)}萬` : nf.format(Math.round(value)), 1, y); }
-    chartPositions = points.map((point, index) => ({ ...point, x: left + (w-left-right) * (points.length === 1 ? .5 : index/(points.length-1)), y: top + (h-top-bottom) * ((max-point.value)/span) }));
+    chartPositions = points.map((point, index) => ({ ...point, x: left + (w-left-right) * (points.length === 1 ? .5 : index/(points.length-1)), y: Number.isFinite(point.value) ? top + (h-top-bottom) * ((max-point.value)/span) : zeroY }));
     const area = ctx.createLinearGradient(0, top, 0, h-bottom); area.addColorStop(0, 'rgba(25,95,222,.22)'); area.addColorStop(1, 'rgba(25,95,222,0)');
-    ctx.beginPath(); chartPositions.forEach((p, i) => i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y)); ctx.lineTo(chartPositions.at(-1).x,zeroY); ctx.lineTo(chartPositions[0].x,zeroY); ctx.closePath(); ctx.fillStyle=area; ctx.fill();
-    ctx.beginPath(); chartPositions.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); ctx.strokeStyle='#0b5bd6'; ctx.lineWidth=2.5; ctx.lineJoin='round'; ctx.stroke();
-    chartPositions.forEach((p) => { ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle='#0b5bd6';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#40536f';ctx.textAlign='center';ctx.fillText(p.label,p.x,h-11); }); ctx.textAlign='left';
+    // A period without a verifiable tax basis breaks the line instead of plotting zero.
+    let segment = [];
+    function drawSegment() {
+      if (!segment.length) return;
+      ctx.beginPath();
+      segment.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+      ctx.strokeStyle='#0b5bd6'; ctx.lineWidth=2.5; ctx.lineJoin='round'; ctx.stroke();
+      ctx.lineTo(segment.at(-1).x,zeroY); ctx.lineTo(segment[0].x,zeroY);
+      ctx.closePath(); ctx.fillStyle=area; ctx.fill(); segment=[];
+    }
+    for (const point of chartPositions) {
+      if (Number.isFinite(point.value)) segment.push(point);
+      else drawSegment();
+    }
+    drawSegment();
+    ctx.textAlign='center';
+    for (const p of chartPositions) {
+      if (Number.isFinite(p.value)) {
+        ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle='#0b5bd6';ctx.lineWidth=2;ctx.stroke();
+      } else {ctx.fillStyle='#905000';ctx.fillText('待核對',p.x,top,Math.max(20,(w-left-right)/points.length));}
+      ctx.fillStyle='#40536f';ctx.fillText(p.label,p.x,h-11);
+    }
+    ctx.textAlign='left';
   }
 
   function renderStructure(vm) {
@@ -471,7 +604,9 @@
     $('#recoveryRate').textContent = Number.isFinite(vm.recoveryRate)?`${vm.recoveryRate.toFixed(1)}%`:'待核對'; $('#recoveryBar').style.width = `${Number.isFinite(vm.recoveryRate)?vm.recoveryRate:0}%`;
   }
   function renderProjects(vm) {
-    $('#projectRows').innerHTML = vm.projects.length ? vm.projects.map((row) => `<tr data-module="projects"><td title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</td><td>${money(row.billed)}</td><td>${money(row.received)}</td><td>${money(row.outstanding)}</td><td>${money(row.material)}</td><td>${money(row.labor)}</td><td>${money(row.other)}</td><td>${money(row.customerDeduction)}</td><td>${money(row.totalCost)}</td><td>${money(row.profit)}</td><td>${Number.isFinite(row.margin)?row.margin.toFixed(1)+'%':'待核對'}</td><td><span class="status-pill ${/已完工/.test(row.status) ? 'done' : /暫停|未完工/.test(row.status) ? 'hold' : ''}">${escapeHtml(row.status)}</span></td></tr>`).join('') : '<tr><td colspan="12" class="empty-cell">目前沒有可彙整的案場資料</td></tr>';
+    const names = new Map();
+    for (const row of vm.reportProjects || vm.projects) names.set(row.name,(names.get(row.name)||0)+1);
+    $('#projectRows').innerHTML = vm.projects.length ? vm.projects.map((row) => `<tr data-module="projects"><td title="${escapeHtml([row.customer,row.name,...row.issues].join(' · '))}">${escapeHtml(row.name)}${names.get(row.name)>1?`<small style="display:block">${escapeHtml(row.customer)}</small>`:''}</td><td>${money(row.billed)}</td><td>${money(row.received)}</td><td>${money(row.outstanding)}</td><td>${money(row.material)}</td><td>${money(row.labor)}</td><td>${money(row.other)}</td><td>${money(row.customerDeduction)}</td><td>${money(row.totalCost)}</td><td>${money(row.profit)}</td><td>${row.margin===null?'尚未請款':Number.isFinite(row.margin)?row.margin.toFixed(1)+'%':'待核對'}</td><td><span class="status-pill ${/已完工/.test(row.status) ? 'done' : /暫停|未完工/.test(row.status) ? 'hold' : ''}">${escapeHtml(row.status)}</span></td></tr>`).join('') : '<tr><td colspan="12" class="empty-cell">目前沒有可彙整的案場資料</td></tr>';
   }
   function attentionMarkup(rows) {
     return rows.length ? rows.map((row) => `<button class="attention-item" type="button" ${row.retentionFilter?`data-retention-filter="${row.retentionFilter}"`:row.chequeFilter?`data-cheque-filter="${row.chequeFilter}"`:`data-module="${row.module}"`}><span class="attention-icon ${row.tone}"><i data-icon="${row.icon}"></i></span><span class="attention-copy"><strong>${row.type}</strong><small class="count-pill">${row.countLabel||`${row.count} 筆`}</small></span><b class="attention-amount">${money(row.amount)}</b><i class="attention-arrow" data-icon="chevron-right"></i></button>`).join('') : '<div class="all-clear">目前沒有待處理項目</div>';
@@ -502,7 +637,7 @@
     if(trendLabel?.nodeType===Node.TEXT_NODE)trendLabel.nodeValue=`${revenueLabel(vm)} `;
     $('#dashboard .structure-panel .panel-header h2').textContent=`${vm.month} 應收單結算`;
     $('#dashboard .payroll-panel .panel-header h2').textContent=`${vm.month} 人事成本概況`;
-    $('#trendCurrent').textContent = money(vm.revenue); const d = vm.deltas.revenue; $('#trendDelta').textContent = d.text; $('#trendDelta').className = d.className;
+    $('#trendCurrent').textContent = money(vm.verifiedRevenue); const d = vm.deltas.revenue; $('#trendDelta').textContent = d.text; $('#trendDelta').className = d.className;
     // K50: read-only schedule display; never derives real receipt or bank status from expected dates.
     window.KushePaymentCalendar?.mount('#dashboard',vm.data);
     // K69: explicit homepage workbench entrypoint; do not depend on K50/K68 cached hooks.

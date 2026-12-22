@@ -41,10 +41,10 @@
     return Array.isArray(snapshot?.reportProjects) ? snapshot.reportProjects : [];
   }
   function projectDesktop(rows) {
-    return rows.map((row) => `<tr><td><b>${esc(row.name)}</b><small>${esc(row.customer || '—')}</small></td><td class="num">${money(row.billed)}</td><td class="num">${money(row.material)}</td><td class="num">${money(row.labor)}</td><td class="num">${money(row.other)}</td><td class="num">${money(row.customerDeduction)}</td><td class="num"><b>${money(row.totalCost)}</b></td><td class="num"><b class="${!Number.isFinite(row.profit) ? '' : row.profit < 0 ? 'negative' : 'positive'}">${money(row.profit)}</b></td><td class="num">${Number.isFinite(row.margin)?row.margin.toFixed(1)+'%':'待核對'}</td></tr>`).join('') || '<tr><td colspan="9" class="billing-empty">目前沒有可彙整的案場財務資料。</td></tr>';
+    return rows.map((row) => `<tr><td><b>${esc(row.name)}</b><small>${esc(row.customer || '—')}</small></td><td class="num">${money(row.billed)}</td><td class="num">${money(row.material)}</td><td class="num">${money(row.labor)}</td><td class="num">${money(row.other)}</td><td class="num">${money(row.customerDeduction)}</td><td class="num"><b>${money(row.totalCost)}</b></td><td class="num"><b class="${!Number.isFinite(row.profit) ? '' : row.profit < 0 ? 'negative' : 'positive'}">${money(row.profit)}</b></td><td class="num">${row.margin===null?'尚未請款':Number.isFinite(row.margin)?row.margin.toFixed(1)+'%':'待核對'}</td></tr>`).join('') || '<tr><td colspan="9" class="billing-empty">目前沒有可彙整的案場財務資料。</td></tr>';
   }
   function projectMobile(rows) {
-    return rows.map((row) => `<article class="reports-project-card"><header><div><span>案場</span><h3>${esc(row.name)}</h3><p>${esc(row.customer || '—')}</p></div><strong class="${!Number.isFinite(row.profit) ? '' : row.profit < 0 ? 'negative' : 'positive'}">${money(row.profit)}</strong></header><dl><div><dt>未稅請款</dt><dd>${money(row.billed)}</dd></div><div><dt>材料</dt><dd>${money(row.material)}</dd></div><div><dt>人工／抽成</dt><dd>${money(row.labor)}</dd></div><div><dt>其他成本</dt><dd>${money(row.other)}</dd></div><div><dt>客戶扣款</dt><dd>${money(row.customerDeduction)}</dd></div><div><dt>總成本</dt><dd>${money(row.totalCost)}</dd></div></dl><footer><span>毛利率</span><b>${Number.isFinite(row.margin)?row.margin.toFixed(1)+'%':'待核對'}</b></footer></article>`).join('') || '<p class="reports-empty">目前沒有可彙整的案場財務資料。</p>';
+    return rows.map((row) => `<article class="reports-project-card"><header><div><span>案場</span><h3>${esc(row.name)}</h3><p>${esc(row.customer || '—')}</p></div><strong class="${!Number.isFinite(row.profit) ? '' : row.profit < 0 ? 'negative' : 'positive'}">${money(row.profit)}</strong></header><dl><div><dt>未稅請款</dt><dd>${money(row.billed)}</dd></div><div><dt>材料</dt><dd>${money(row.material)}</dd></div><div><dt>人工／抽成</dt><dd>${money(row.labor)}</dd></div><div><dt>其他成本</dt><dd>${money(row.other)}</dd></div><div><dt>客戶扣款</dt><dd>${money(row.customerDeduction)}</dd></div><div><dt>總成本</dt><dd>${money(row.totalCost)}</dd></div></dl><footer><span>毛利率</span><b>${row.margin===null?'尚未請款':Number.isFinite(row.margin)?row.margin.toFixed(1)+'%':'待核對'}</b></footer></article>`).join('') || '<p class="reports-empty">目前沒有可彙整的案場財務資料。</p>';
   }
   function invoiceCards(summary) {
     const card = (title, value, key) => `<article${window.KusheKpi.attrs('reports.'+key,title)}><span>${title}</span><strong>${money(value)}</strong></article>`;
@@ -64,13 +64,15 @@
       return;
     }
     const payroll = payrollSummary(selectedMonth), invoices = invoiceSummary(selectedMonth), projects = projectRows(snapshot);
+    const revenue = snapshot.verifiedRevenue ?? (snapshot.revenueBasis==='未稅' ? snapshot.revenue : NaN);
+    const pending = snapshot.unassignedProjects?.length || 0;
     host.innerHTML = `
       <section class="commissions-heading reports-heading">
         <div><h1>統計報表</h1><p>唯讀彙整既有 ERP 正式資料；不建立第二套帳務資料。</p></div>
         <label class="reports-month"><span>報表月份</span><input id="reportsMonth" type="month" value="${esc(selectedMonth)}"></label>
       </section>
       <section class="commission-kpis reports-kpis" aria-label="本期營運總覽">
-        <article data-kpi="reports.revenue" role="button" tabindex="0" aria-label="查看本期未稅營業額對應明細" aria-expanded="false"><span>本期未稅營業額</span><strong>${money(snapshot.revenue)}</strong><small>${esc(selectedMonth)} 原請款＋本期折讓／撤銷</small></article>
+        <article data-kpi="reports.revenue" role="button" tabindex="0" aria-label="查看本期未稅營業額對應明細" aria-expanded="false"><span>本期未稅營業額</span><strong>${money(revenue)}</strong><small>${Number.isFinite(revenue)?esc(selectedMonth)+' 原請款＋本期折讓／撤銷':'請展開明細核對未稅金額'}</small></article>
         <article class="is-success" data-kpi="reports.received" role="button" tabindex="0" aria-label="查看本期實收本金對應明細" aria-expanded="false"><span>本期實收本金</span><strong>${money(snapshot.collected)}</strong><small>依正式收款辨識</small></article>
         <article data-kpi="reports.payroll" role="button" tabindex="0" aria-label="查看本期薪資總額對應明細" aria-expanded="false"><span>本期薪資總額</span><strong>${money(payroll.total)}</strong><small>${Number.isNaN(payroll.total)?'同一員工的請款抽成重複':payroll.count+' 組員工月份'}</small></article>
         <article class="is-warning" data-kpi="reports.unpaid" role="button" tabindex="0" aria-label="查看本期薪資未付對應明細" aria-expanded="false"><span>本期薪資未付</span><strong>${money(payroll.outstanding)}</strong><small>已付 ${money(payroll.paid)}</small></article>
@@ -78,7 +80,8 @@
         <article class="is-warning" data-kpi="reports.ap" role="button" tabindex="0" aria-label="查看目前未付帳款對應明細" aria-expanded="false"><span>目前未付帳款</span><strong>${money(snapshot.outstandingAP)}</strong><small>即時餘額，不是月底快照</small></article>
       </section>
       <section class="commission-panel reports-section">
-        <header class="reports-section-head"><div><h2>案場累計毛利</h2><p>沿用首頁營運毛利口徑；依累計有效未稅請款（含正式折讓）與即時成本計算。</p></div><span>累計／即時</span></header>
+        <header class="reports-section-head"><div><h2>案場累計毛利</h2><p>依累計有效未稅請款（含正式折讓）與即時成本計算，與首頁一致。</p></div><span>累計／即時</span></header>
+        ${pending?`<p role="status">有 ${pending} 筆案場歸屬待核對。請至「客戶／案場」查看原單。</p>`:''}
         <div class="commission-table-wrap reports-project-desktop"><table class="commission-table reports-project-table"><thead><tr><th>案場／客戶</th><th class="num">未稅請款</th><th class="num">材料</th><th class="num">人工／抽成</th><th class="num">其他成本</th><th class="num">客戶扣款</th><th class="num">總成本</th><th class="num">毛利</th><th class="num">毛利率</th></tr></thead><tbody>${projectDesktop(projects)}</tbody></table></div>
         <div class="reports-project-mobile">${projectMobile(projects)}</div>
       </section>
@@ -126,7 +129,7 @@
         : '按同一員工／月份彙整，與本期薪資字卡相同；不付款、不修改歷史。';
       return {title:selectedMonth+' '+(action==='unpaid'?'未付薪資':'薪資彙總'),scope,columns:['月份','員工','薪資總額','已付','未付'],rows};
     }
-    if(action==='revenue')return {title:selectedMonth+' 未稅營業額來源',scope:'原請款依原請款月份；正式折讓／撤銷依核定日期另列，不改原請款月份。',columns:['日期','請款單','客戶','案場','來源','未稅金額'],rows:[...data.billings.filter(r=>monthOf(r.date)===selectedMonth).map(r=>({id:r.id,cells:[r.date,r.number,store.customerDisplayName?.(r,r.customerName||'',data)??r.customerName,r.projectName,'原請款',money(r.amount??r.untaxedAmount??r.total)]})),...(store.allowanceAccountingRows?.(data)||[]).filter(r=>monthOf(r.date)===selectedMonth).map(r=>({id:r.id,cells:[r.date,r.billingNo,store.customerDisplayName?.(r,'—',data)??(data.customers.find(c=>String(c.id)===String(r.customerId))?.name||'—'),data.projects.find(p=>String(p.id)===String(r.projectId))?.name||'—',r.eventType==='reverse'?'折讓撤銷':'正式折讓',money(r.untaxed)]}))]};return null;
+    if(action==='revenue')return {title:selectedMonth+' 未稅營業額來源',scope:'原請款依請款月份列示，折讓及撤銷依核定日期另列。缺少未稅金額或欄位不一致時請核對原單。',columns:['日期','請款單','客戶','案場','來源','未稅金額'],rows:[...data.billings.filter(r=>monthOf(r.date)===selectedMonth).map(r=>({id:r.id,cells:[r.date,r.number,store.customerDisplayName?.(r,r.customerName||'',data)??r.customerName,r.projectName,'原請款',money(window.KusheProjectFinance?.untaxed?.(r)??NaN)]})),...(store.allowanceAccountingRows?.(data)||[]).filter(r=>monthOf(r.date)===selectedMonth).map(r=>({id:r.id,cells:[r.date,r.billingNo,store.customerDisplayName?.(r,'—',data)??(data.customers.find(c=>String(c.id)===String(r.customerId))?.name||'—'),data.projects.find(p=>String(p.id)===String(r.projectId))?.name||'—',r.eventType==='reverse'?'折讓撤銷':'正式折讓',money(r.untaxed)]}))]};return null;
   }});
 
 }());
