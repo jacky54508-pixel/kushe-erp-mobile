@@ -1,0 +1,92 @@
+name: K81.6E daily wage preview and duplicate entry confirmation
+on:
+  push:
+    branches: [codex/k81-6e-daily-wage-review-20261222]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  daily-wage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=e583be19646302b95e3908c3c22b1f676d486bc3
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816e-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816e-paths"
+          .github/workflows/k816e-daily-wage.yml
+          .k816e-tests/browser.py
+          .k816e-tests/wages.cjs
+          assets/css/daily-wage-review.css
+          assets/js/commissions.js
+          assets/js/erp-store.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          e6cda0b7eae161dca480d0367d99667a71f742ec126b16a790a9845516b648ff  .k816e-tests/browser.py
+          4606f9263824e9c42c8680366108955ed099a8651b2923993fcf9927ecdfe6e7  .k816e-tests/wages.cjs
+          acbfad3fccedd289787b1db72933c3f0e938614e29686d0ecc37861448f57061  assets/css/daily-wage-review.css
+          1af0470e9b3885e1b9c051e05a9f750f0d23cd58242f22cbc8fe0717b957f084  assets/js/commissions.js
+          aa12548509d362ea87e61d60ad9aeb2ff1cb6592fc532245c40396c02ad45460  assets/js/erp-store.js
+          58baa17a0a89577f2ef68603fb35a060704478dac5a30f6304ef5017c139b3ef  index.html
+          HASHES
+          for f in assets/js/{commissions,erp-store}.js .k816e-tests/*.cjs; do node --check "$f"; done
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import subprocess
+          base = subprocess.check_output(['git','show','HEAD^:assets/js/erp-store.js']).decode()
+          now = Path('assets/js/erp-store.js').read_text()
+          start = now.index('  // Read-only projection for the daily drawer.')
+          end = now.index('  function dailyLogHasPayrollSource(', start)
+          line = '  rawStore.dailyWagePreview=dailyWagePreview;\n'
+          assert now.count(line) == 1
+          assert (now[:start] + now[end:]).replace(line, '') == base, 'Unexpected Store changes'
+          PYTHON
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce two half-day entries on K81.6C with synthetic data
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          old=$(mktemp -d)
+          git archive HEAD^ assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
+          cd "$old"
+          node "$root/.k816e-tests/wages.cjs" --baseline
+      - name: Compare previews to isolated saves and check existing financial protections
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k816e-tests/*.cjs .k816c-tests/*.cjs .k816a-tests/*.cjs .k815-tests/{summary,installments,monthly,vendor}.cjs .k814-tests/periods.cjs .k813-tests/{payables,views,cheques,payroll,cloud}.cjs .k811-tests/{progress,history}.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs; do
+            node "$suite"
+          done
+      - name: Verify offline desktop and mobile views with synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .k816e-tests/browser.py
+          python .k816c-tests/browser.py
+          python .k816a-tests/browser.py
+          python .k815-tests/browser.py

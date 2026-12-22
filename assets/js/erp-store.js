@@ -2744,6 +2744,47 @@
     if (!log || log.isPrimaryWork === false || log.workMode === 'none') return 0;
     return Math.round(num(log.workQty) * num(log.workRate));
   }
+  // Read-only projection for the daily drawer. Attendance carries wages, while
+  // saveDailyBatch decides eligibility from primary daily logs, once per person.
+  function dailyWagePreview(values={},editingBatchId='') {
+    const date=values.date,mode=values.workMode||'none',qty=num(values.workQty);
+    const workOnly=values.workOnly===true, rates=values.workRates||{};
+    const employees=new Map(state.employees.map(e=>[String(e.id),e]));
+    const existing=new Map(),replaced=new Map(),removed=new Set(),daily=new Set();
+    for(const log of state.dailyLogs) {
+      if(editingBatchId&&(log.batchId||log.id)===editingBatchId) {
+        removed.add(log.id);
+      } else if(log.date===date&&log.workMode==='daily'&&log.isPrimaryWork!==false) {
+        daily.add(workOnly?String(log.employee):log.employee);
+      }
+    }
+    for(const entry of state.attendance) {
+      if(entry.date!==date)continue;
+      const id=String(entry.employee||entry.employeeId||''),amount=num(entry.amount);
+      existing.set(id,(existing.get(id)||0)+amount);
+      if(entry.sourceType==='daily-log'&&removed.has(entry.sourceId))
+        replaced.set(id,(replaced.get(id)||0)+amount);
+    }
+    const rows=[...new Set(values.employeeIds||[])].map(employeeId=>{
+      const id=String(employeeId),employee=employees.get(id);
+      const fallback=mode==='hourly'?employee?.hourlyRate:employee?.dailyRate;
+      const rate=num(hasOwn(rates,employeeId)?rates[employeeId]:values.workRate!==undefined?values.workRate:fallback);
+      const entered=mode!=='none'&&qty>0&&rate>0;
+      const requested=entered?dailyWorkAmount({workMode:mode,workQty:qty,workRate:rate}):0;
+      const suppressed=entered&&mode==='daily'&&daily.has(workOnly?id:employeeId);
+      const invalid=mode!=='none'&&(!entered||!Number.isSafeInteger(requested)||requested<=0);
+      const blocked=invalid||(workOnly&&suppressed);
+      const credited=suppressed||blocked?0:requested;
+      const prior=existing.get(id)||0,old=replaced.get(id)||0;
+      return {employeeId,name:employee?.name||id,existing:prior,replaced:old,requested,credited,
+        after:prior-old+credited,suppressed,blocked,invalid};
+    });
+    const blocked=rows.some(row=>row.blocked);
+    return freezeStoreState({date,rows,blocked,editing:Boolean(editingBatchId),
+      requested:rows.reduce((sum,row)=>sum+row.requested,0),
+      credited:rows.reduce((sum,row)=>sum+row.credited,0),
+      needsConfirmation:!blocked&&rows.some(row=>row.suppressed)});
+  }
   function dailyLogHasPayrollSource(log) {
     if (!log) return false;
     const sourceId=String(log.id||''),linkedAttendance=sourceId?(state.attendance||[]).filter((row)=>row.sourceType==='daily-log'&&String(row.sourceId||'')===sourceId):[],linkedCommissions=sourceId?(state.commissions||[]).filter((row)=>row.sourceType==='daily-log'&&String(row.sourceId||'')===sourceId):[];
@@ -9809,6 +9850,7 @@
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
   rawStore.commissionSourceReviews=commissionSourceReviews;
+  rawStore.dailyWagePreview=dailyWagePreview;
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;
   Object.assign(rawStore,{billingInvoicePreview,billingRetentionKind});
   rawStore.materialUsageInventoryPreview=materialUsageInventoryPreview;
