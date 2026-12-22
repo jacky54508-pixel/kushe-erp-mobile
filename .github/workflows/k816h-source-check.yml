@@ -1,0 +1,87 @@
+name: K81.6H subcontract payment source checks
+on:
+  push:
+    branches: [codex/k81-6h-source-check-20261222]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  subcontract-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=9a04393c616aa4ae100147742a42e1cd43cd345a
+          first=6284c081d2ef16a5e2dc17197cf9f427a6bbae0f
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816h-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816h-paths"
+          .github/workflows/k816h-source-check.yml
+          .k816f-tests/browser.py
+          .k816h-tests/browser.py
+          .k816h-tests/source.cjs
+          assets/css/subcontract-review.css
+          assets/js/erp-store.js
+          assets/js/payables.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          8612e1fe128cd2cf64f4bcc467db8d004942f99ff24848612bcde1329b5c7273  .k816f-tests/browser.py
+          b76a17e7a110ca8e792972c698dcb3d4739834e40fa288e4c22c3080e7cd2e0a  .k816h-tests/browser.py
+          a878e0f2a65a71c4eaf008a90c26dc2c4a5a45dfb827fa2c14324d0057890d4d  .k816h-tests/source.cjs
+          c1d83c338c44347ac7bfb6f555ea5d52bd5ad030c9132cc696cc2dfb7545d015  assets/css/subcontract-review.css
+          ea6fc3de7b93427c746cf58c1e7bd82a8db32854f9a8ee8e7f1bde4633a54787  assets/js/erp-store.js
+          232dd00877ed9d3d3bd71820aad1901dd79be7412364979cd1064f3466cb89a0  assets/js/payables.js
+          a6431f510ef664c59033ef185b548a183ddf6cae91e71a25627fd79204cfd8d8  index.html
+          HASHES
+          for f in assets/js/{erp-store,payables}.js .k816h-tests/*.cjs; do node --check "$f"; done
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce the nine reported source mismatches on K81.6F
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          old=$(mktemp -d)
+          git archive 9a04393c616aa4ae100147742a42e1cd43cd345a assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
+          cd "$old"
+          node "$root/.k816h-tests/source.cjs" --baseline
+      - name: Test debit guards, valid reversals and financial regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k816h-tests/source.cjs .k816f-tests/*.cjs .k816e-tests/*.cjs .k816c-tests/*.cjs .k816a-tests/*.cjs .k815-tests/*.cjs .k814-tests/periods.cjs .k813-tests/{payables,views,cheques,payroll,cloud}.cjs .k811-tests/{progress,history}.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs; do
+            node "$suite"
+          done
+      - name: Verify offline desktop and mobile views with synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .k816h-tests/browser.py
+          python .k816f-tests/browser.py
+          python .k816e-tests/browser.py
+          python .k816c-tests/browser.py
+          python .k816a-tests/browser.py
+          python .k815-tests/browser.py
