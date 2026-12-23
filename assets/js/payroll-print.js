@@ -85,10 +85,15 @@
   function buildView(group) {
     if (!group) return null;
     const employeeId = text(group.employeeId || group.employee);
+    if (group.attendanceReviews?.length || window.KuSheERPStore?.dailyAttendanceReviews?.().some(row =>
+        row.employeeId === employeeId && row.month === text(group.month))) {
+      window.KushePhase1?.toast?.('出勤重複或人員不符，請先核對再產生薪資單。');
+      return null;
+    }
     if (group.commissionReviews?.length || group.sources?.some(row => row.sourceConflict) ||
         window.KuSheERPStore?.commissionSourceReviews?.().some(row =>
           row.employeeId === employeeId && row.month === text(group.month))) {
-      window.KushePhase1?.toast?.('同來源抽成重複，待核對後再產生薪資單。');
+      window.KushePhase1?.toast?.('抽成重複或人員不符，待核對後再產生薪資單。');
       return null;
     }
     const employeeName = text(group.employeeName) || '未命名員工';

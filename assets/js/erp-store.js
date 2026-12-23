@@ -3534,6 +3534,42 @@
   // A verified billing can have multiple employees, but a repeated whole-bill
   // source for one employee is ambiguous, even across months or at equal rates.
   // Daily work and finalized agreements have their own allocation identities.
+  // One daily log can contain multiple houses. Check its derived rows before
+  // splitting them by house, filtering by project/month, or picking payments.
+  // Attendance and commission are distinct entitlements, even for the same log.
+  function dailySourceConflicts(rows) {
+    const first=new Map(), conflicts=new Set(), originals=new Map();
+    for(const log of state.dailyLogs||[]){
+      const id=clean(log.id);
+      if(id)originals.set(id,originals.has(id)?null:log);
+    }
+    for(const row of rows){
+      if(row.sourceType!=='daily-log')continue;
+      const employee=clean(row.employee||row.employeeId),source=clean(row.sourceId);
+      if(!employee||!source)continue;
+      const log=originals.get(source),owner=clean(log?.employee||log?.employeeId);
+      // A copy filed under another worker must not unlock their payment.
+      // Use a unique log to keep its rightful owner's entitlement independent.
+      if((owner&&employee!==owner)||(clean(row.employeeId)&&employee!==clean(row.employeeId))){
+        conflicts.add(row);
+      }
+      const key=JSON.stringify([owner?employee:'',source]);
+      if(first.has(key)){
+        conflicts.add(first.get(key));
+        conflicts.add(row);
+      }else first.set(key,row);
+    }
+    return conflicts;
+  }
+  function dailyReview(row) {
+    return {sourceType:'daily-log',sourceId:clean(row.sourceId),employeeId:clean(row.employee||row.employeeId),
+      projectId:clean(row.project||row.projectId),projectName:row.projectName||'',date:row.date||'',month:monthOf(row.date)};
+  }
+  function dailyAttendanceReviews() {
+    return [...dailySourceConflicts(state.attendance)].map(row=>({
+      ...dailyReview(row),attendanceId:clean(row.id),amount:num(row.amount)
+    }));
+  }
   const sourceReviewsBySnapshot=new WeakMap();
   function commissionSourceReviewMap(rows=state.commissions) {
     // Reuse the read projection only on immutable snapshots. Writer drafts
@@ -3541,6 +3577,10 @@
     const immutable=state===publishedState&&Object.isFrozen(state)&&rows===state.commissions;
     if(immutable&&sourceReviewsBySnapshot.has(state))return sourceReviewsBySnapshot.get(state);
     const groups=new Map(),reviews=new Map();
+    const daily=rows.filter(row=>row.status==='已列入薪資'&&num(row.commission)>0);
+    for(const row of dailySourceConflicts(daily)){
+      reviews.set(row,Object.freeze({...dailyReview(row),commissionId:clean(row.id),amount:num(row.commission)}));
+    }
     for(const row of rows){
       const employeeId=String(row.employee||row.employeeId||'').trim();
       if(!employeeId||row.status!=='已列入薪資'||row.sourceType==='daily-log'||
@@ -5920,8 +5960,8 @@
   function commissionAllocationReleaseState(row,allocation,reviews) {
     const sourceType=String(row?.sourceType||''),billingSet=new Map(),result={unlocked:false,releaseStatus:'來源待核對',billingIds:[],billingNumbers:[],customerId:String(row?.customer||''),customerName:'',projectId:String(row?.project||''),projectName:row?.projectName||'',receivedAmount:0,receivableAmount:0};
     const review=reviews?.get(row);
-    if(review)return {...result,sourceConflict:true,releaseStatus:'同來源抽成重複，待核對',
-      billingIds:[review.billingId],billingNumbers:[review.billingNumber].filter(Boolean)};
+    if(review)return {...result,sourceConflict:true,releaseStatus:sourceType==='daily-log'?'施工抽成重複或人員不符，待核對':'同來源抽成重複，待核對',
+      billingIds:[review.billingId].filter(Boolean),billingNumbers:[review.billingNumber].filter(Boolean)};
     const logs=sourceType==='daily-log'&&row?.sourceId?(state.dailyLogs||[]).filter(log=>String(log.id||'')===String(row.sourceId)):[];
     if(logs.some(progressCommissionNeedsReview)){result.releaseStatus='總價進度抽成待核對';return result}
     const explicitTerm=commissionPolicyRecords().commissionPaymentTerms.find(term=>term.commissionId===String(row?.id||''));
@@ -6219,6 +6259,8 @@
       else if(!allocation.release?.unlocked)blockers.push({code:'RECEIPT_NOT_UNLOCKED',allocationKey:allocation.allocationKey,releaseStatus:allocation.release?.releaseStatus||'來源待核對',message:`${allocation.house} 對應工程款尚未收清（${allocation.release?.releaseStatus||'來源待核對'}），抽成不可發放`});
       if(settledKeys.has(allocation.allocationKey))blockers.push({code:'ALLOCATION_ALREADY_SETTLED',allocationKey:allocation.allocationKey,message:`${allocation.house} 的這筆抽成已完成結算，不可重複發放`});
     });
+    // Keep the blocker for explicit stale selections but never quote a disputed amount.
+    selected=selected.filter(allocation=>!allocation.release?.sourceConflict);
     if(!selected.length)blockers.push({code:'NO_SETTLEMENT_SOURCE',message:'目前沒有可結算的案場戶別抽成'});
     const monthAmounts=new Map();
     selected.forEach((allocation)=>{const month=allocation.month;monthAmounts.set(month,(monthAmounts.get(month)||0)+Math.max(0,num(allocation.amount)))});
@@ -6289,7 +6331,7 @@
     if(row?.id)return `${type}:id:${row.id}`;
     return `${type}:${row?.date||''}:${row?.project||''}:${num(row?.amount??row?.commission)}:${row?.note||''}`;
   }
-  function monthlySalarySources(employeeId,month,records,reviews) {
+  function monthlySalarySources(employeeId,month,records,reviews,commissionReviews) {
     const seen=new Set(),rows=[];
     const push=(key,row)=>{if(seen.has(key))return;seen.add(key);rows.push(row)};
     state.attendance.filter((row)=>String(row.employee||row.employeeId||'')===employeeId&&monthOf(row.date)===month).forEach((row)=>{
@@ -6302,7 +6344,15 @@
       const project=state.projects.find((item)=>String(item.id)===String(row.project)),base=num(row.untaxedAmount),rate=num(row.rate);
       // Keep every disputed record for inspection. Its face value is not a release decision.
       const source={id:row.id,date:row.date||'',type:'抽成',projectId:row.project||'',projectName:project?.name||row.projectName||'—',content:row.note||row.sourceNo||'業績抽成',quantity:base,quantityLabel:base?`$${Math.round(base).toLocaleString('zh-TW')}`:'',rate,rateLabel:rate?`${rate}%`:'',amount:num(row.commission),sourceType:row.sourceType||'commission',sourceId:row.sourceId||row.id};
-      if(reviews.has(row))rows.push({...source,sourceConflict:true,review:reviews.get(row)});
+      const review=reviews.get(row);
+      if(review){
+        commissionReviews.push(review);
+        source.sourceConflict=true;
+        source.review=review;
+      }
+      // Preserve the existing once-per-log payroll basis. Keep all copies in
+      // the review list instead of adding their face values to wages.
+      if(review&&row.sourceType!=='daily-log')rows.push(source);
       else push(salarySourceIdentity(row,'commission'),source);
     });
     const sorted=[...records].sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
@@ -6310,15 +6360,16 @@
     return rows.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.type).localeCompare(String(b.type),'zh-Hant'));
   }
   function monthlyPayrollGroups(reviewMonth) {
-    const groups=new Map(),reviews=commissionSourceReviewMap();
+    const groups=new Map(),reviews=commissionSourceReviewMap(),attendance=dailyAttendanceReviews();
     state.payroll.forEach((row)=>{const employeeId=payrollEmployeeId(row),month=String(row.month||''),key=`${employeeId}__${month}`;if(!groups.has(key))groups.set(key,{key,id:key,employeeId,month,records:[]});groups.get(key).records.push(row)});
     return [...groups.values()].map((group)=>{
       const records=[...group.records].sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||''))),primary=records[0],employee=state.employees.find((row)=>String(row.id)===group.employeeId);
-      const sources=monthlySalarySources(group.employeeId,group.month,records,reviews),sourceTotal=sources.reduce((sum,row)=>sum+num(row.amount),0),sourceBase=sources.filter((row)=>['點工','出勤'].includes(row.type)).reduce((sum,row)=>sum+num(row.amount),0),sourceCommission=sources.filter((row)=>row.type==='抽成').reduce((sum,row)=>sum+num(row.amount),0),sourceFuel=sources.filter((row)=>row.type==='油費').reduce((sum,row)=>sum+num(row.amount),0);
+      const commissionReviews=[];
+      const attendanceReviews=attendance.filter(item=>item.employeeId===group.employeeId&&item.month===group.month);
+      const sources=monthlySalarySources(group.employeeId,group.month,records,reviews,commissionReviews),sourceTotal=sources.reduce((sum,row)=>sum+num(row.amount),0),sourceBase=sources.filter((row)=>['點工','出勤'].includes(row.type)).reduce((sum,row)=>sum+num(row.amount),0),sourceCommission=sources.filter((row)=>row.type==='抽成').reduce((sum,row)=>sum+num(row.amount),0),sourceFuel=sources.filter((row)=>row.type==='油費').reduce((sum,row)=>sum+num(row.amount),0);
       const total=sources.length?Math.max(0,sourceTotal):Math.max(0,...records.map((row)=>num(row.total))),baseSalary=sourceBase||Math.max(0,...records.map((row)=>num(row.baseSalary))),commission=sourceCommission||Math.max(0,...records.map((row)=>num(row.commission)));
       const adjustments=Object.fromEntries(salaryAdjustmentFields.map(([field])=>[field,num(records.find((row)=>num(row[field])!==0)?.[field])])),payrollAdjustmentNote=String(records.find((row)=>String(row.payrollAdjustmentNote||'').trim())?.payrollAdjustmentNote||''),otherNote=String(records.find((row)=>String(row.otherNote||'').trim())?.otherNote||''),deductionNote=String(records.find((row)=>String(row.deductionNote||'').trim())?.deductionNote||'');
-      const commissionReviews=sources.filter(source=>source.sourceConflict).map(source=>source.review);
-      const view={...group,commissionReviews,recordIds:records.map((row)=>row.id),primaryPayrollId:primary.id,employee:group.employeeId,employeeName:employee?.name||primary.employeeName||'—',total,baseSalary,commission,sourceFuel,fuel:sourceFuel+adjustments.manualFuel,...adjustments,payrollAdjustmentNote,otherNote,deductionNote,sources};
+      const view={...group,commissionReviews,attendanceReviews,recordIds:records.map((row)=>row.id),primaryPayrollId:primary.id,employee:group.employeeId,employeeName:employee?.name||primary.employeeName||'—',total,baseSalary,commission,sourceFuel,fuel:sourceFuel+adjustments.manualFuel,...adjustments,payrollAdjustmentNote,otherNote,deductionNote,sources};
       const result={...view,...salaryPaymentSummary(view)};
       // Only the requested reporting month needs a reviewed projection.
       if(reviewMonth===group.month && payrollPaymentNeedsReview(result))
@@ -6344,6 +6395,9 @@
     const recordedPaid=(group.history||[]).filter((payment)=>!excludePaymentId||String(payment.id||'')!==excludePaymentId).reduce((sum,payment)=>sum+Math.max(0,num(payment.amount)),0);
     const truthOutstanding=Math.max(0,Math.round(num(group.total)-recordedPaid)),blockers=[];
     const block=(code,message)=>{if(!blockers.some((row)=>row.code===code))blockers.push({code,message})};
+    if(group.attendanceReviews.length){
+      block('ATTENDANCE_SOURCE_CONFLICT','出勤重複或人員不符，請先核對該員工當月的點工明細。');
+    }
     if(!evidence.valid||group.missingBankPaymentIds?.length){
       block('SALARY_PAYMENT_EVIDENCE_INVALID','此月份有未能核對的薪資付款證據，已停止新增付款；請先核對付款紀錄與銀行流水，不要直接刪除舊帳。');
     }
@@ -6380,7 +6434,7 @@
     const availableMap=new Map(available.map((row)=>[String(row.allocationKey),row])),missing=requested.filter((key)=>!availableMap.has(key)),selected=requested.map((key)=>availableMap.get(key)).filter(Boolean);
     if(pool.some(row=>row.sourceConflict&&requested.includes(String(row.allocationKey)))||
       (group.commissionReviews.length&&!available.length&&nonCommissionTotal<=basePaid&&truthOutstanding>0)){
-      block('COMMISSION_SOURCE_CONFLICT','同來源抽成重複，待核對，暫停發放有疑義的抽成。');
+      block('COMMISSION_SOURCE_CONFLICT','抽成來源重複或人員不符，待核對，暫停發放有疑義的抽成。');
     }
     if(missing.length&&!blockers.some(row=>row.code==='COMMISSION_SOURCE_CONFLICT'))blockers.push({code:'COMMISSION_SELECTION_UNAVAILABLE',selectionKeys:missing,message:'部分選取抽成已付款、尚未收清或來源已變更，請重新整理後再試。'});
     const cannotOffer=blockers.length>0||hasUnallocatedPayment||truthOutstanding===0;
@@ -10305,6 +10359,7 @@
   // K33 RETENTION EXPORTS END
   rawStore.payrollTransferIssue=payrollTransferIssue;
   rawStore.commissionSourceReviews=commissionSourceReviews;
+  rawStore.dailyAttendanceReviews=dailyAttendanceReviews;
   rawStore.dailyWagePreview=dailyWagePreview;
   Object.assign(rawStore,{subcontractPaymentIssue,subcontractPaymentSnapshot});
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;

@@ -172,6 +172,9 @@
     const reviews = current ? store.commissionSourceReviews?.() || [] : [];
     const reviewIds = new Set(reviews.map(row=>text(row.commissionId)).filter(Boolean));
     const reviewedProjects = new Set(reviews.map(row=>text(row.projectId)).filter(Boolean));
+    const duplicateWork = current ? store.dailyAttendanceReviews?.() || [] : [];
+    const workProjects = new Set(duplicateWork.map(row=>text(row.projectId)).filter(Boolean));
+    const workRows = new Set(duplicateWork.map(row=>text(row.attendanceId)).filter(Boolean));
     function bucket(project) {
       const matches = byId.get(text(project.id));
       return buckets.get(project) || (matches?.length === 1 ? buckets.get(matches[0]) : null);
@@ -185,6 +188,7 @@
       const commissions = rows('commissions',project), logs = rows('dailyLogs',project);
       const disputed = new Set(commissions.filter(row => reviewIds.has(text(row.id))).map(row=>text(row.id)));
       const review = reviewedProjects.has(id) || disputed.size > 0;
+      const workReview = workProjects.has(id) || attendance.some(row=>workRows.has(text(row.id)));
       const linked = list => new Set(list.filter(row=>row.sourceType==='daily-log' && row.sourceId).map(row=>text(row.sourceId)));
       const workIds = linked(attendance), commissionIds = linked(commissions);
       const billed = uncertain('billings') ? NaN : sum(bills, bill => {
@@ -196,7 +200,7 @@
       const otherCost = uncertain('projectCosts') ? NaN : sum(rows('projectCosts',project),row=>savedAmount(row.amount));
       const extraLabor = sum(logs.filter(row=>!workIds.has(text(row.id))), row=>Math.max(0,number(store?.dailyWorkAmount?.(row))));
       const extraCommission = sum(logs.filter(row=>!commissionIds.has(text(row.id))), row=>Math.max(0,number(row.commission)));
-      const laborCost = review || ['attendance','commissions','dailyLogs'].some(uncertain) ? NaN :
+      const laborCost = review || workReview || ['attendance','commissions','dailyLogs'].some(uncertain) ? NaN :
         sum(attendance,row=>row.amount) + extraLabor + sum(commissions,row=>row.commission) + extraCommission;
       const customerDeductions = store?.projectCustomerDeductions?.(project.id,data) || [];
       const customerDeductionCost = store?.projectCustomerDeductions ?
@@ -206,7 +210,8 @@
       if (!uncertain('billings') && !Number.isFinite(billed)) issues.push('請款未稅金額或折讓待核對');
       if (!uncertain('materialUsages') && !Number.isFinite(materialCost)) issues.push('領料金額待核對');
       if (!uncertain('projectCosts') && !Number.isFinite(otherCost)) issues.push('其他成本金額待核對');
-      if (review) issues.push('同來源抽成重複，待核對');
+      if (review) issues.push('抽成重複或人員不符，待核對');
+      if (workReview) issues.push('出勤重複或人員不符，待核對');
       const totalCost = materialCost + laborCost + otherCost + customerDeductionCost;
       const profit = billed - totalCost;
       const margin = !Number.isFinite(profit) ? NaN : billed ? profit / billed * 100 : null;
@@ -736,9 +741,10 @@
     // source-based view so those snapshots are never added together as new wages.
     const payrollGroups=dashboardPayrollGroups(data, month);
     const payrollRows = (payrollGroups||data.payroll).filter((row) => text(row.month) === month);
-    const payrollReview = payrollRows.filter(row => row.commissionReviews?.length);
+    const sourceReview = row => row.commissionReviews?.length || row.attendanceReviews?.length;
+    const payrollReview = payrollRows.filter(sourceReview);
     const paymentReview = payrollRows.filter(row => row.paymentReview);
-    const duePayroll = payrollRows.filter(row => !row.commissionReviews?.length && !row.paymentReview &&
+    const duePayroll = payrollRows.filter(row => !sourceReview(row) && !row.paymentReview &&
       (payrollGroups ? number(row.outstanding)>0 : payrollPaidAmount(data,row)<number(row.total)));
     const payrollTotal = payrollReview.length ? NaN : sum(payrollRows, (row) => row.total);
     const payrollPaid = paymentReview.length ? NaN : sum(payrollRows, (row) => payrollGroups?row.paid:payrollPaidAmount(data,row));
@@ -763,7 +769,7 @@
       { type: '待付款', count: openAP.length, amount: outstandingAP, module: 'payables', tone: 'orange', icon: 'arrow-up-from-line' },
       { type: '逾期應付', count: overduePayables.length, amount: sum(overduePayables, (row) => Math.max(0, apAmount(row) - paidAP(row))), module: 'payables', tone: 'red', icon: 'circle-alert' },
       { type: '待開發票', count: missingInvoices.length, amount: missingInvoiceAmount, module: 'invoices', tone: 'blue', icon: 'receipt' },
-      ...(payrollReview.length ? [{ type:'薪資抽成待核對', count:payrollReview.length, countLabel:payrollReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
+      ...(payrollReview.length ? [{ type:payrollReview.some(row=>row.attendanceReviews?.length)?'薪資來源待核對':'薪資抽成待核對', count:payrollReview.length, countLabel:payrollReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
       ...(paymentReview.length ? [{ type:'薪資付款待核對', count:paymentReview.length, countLabel:paymentReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
       { type: '薪資待結算', count: duePayroll.length, amount: payrollReview.length || paymentReview.length ? sum(duePayroll,row=>row.outstanding) : payrollOpen, module: 'payroll', tone: 'violet', icon: 'wallet' }
     ].filter((row) => row.count || row.amount);
