@@ -1,0 +1,96 @@
+name: K81.6N remaining wages and commissions after project settlements
+on:
+  push:
+    branches: [codex/k81-6n-project-commission-payroll-20261223]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  project-commission-payroll:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=a9a4ab21d736b634476d5fc483a67759bca378c4
+          first=3adbce045af6ceb8555d8dfe2d61bf9a82068c07
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 $first)" = "$first $parent"
+          git diff --exit-code "$first" HEAD -- assets/js/erp-store.js .k816n-tests/{payroll,evidence,months}.cjs
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816n-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816n-paths"
+          .github/workflows/k816n-project-commission-payroll.yml
+          .k816n-tests/browser.py
+          .k816n-tests/evidence.cjs
+          .k816n-tests/months.cjs
+          .k816n-tests/payroll.cjs
+          assets/css/commissions-scoped.css
+          assets/js/commissions.js
+          assets/js/erp-store.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          a9b2aed030f62278039b0e48f5903970e1ca6321468937d200dfc1dc948fd28e  .k816n-tests/browser.py
+          5a81e042d8e7f09312b7ccc439f28d3d73bb04e50ed473b4af3230b24131661e  .k816n-tests/evidence.cjs
+          d92656043348f7be7c783f897d52e5142a83c2743900cdbd9fe18c092f8f704a  .k816n-tests/months.cjs
+          19e138d2a9584c6bc43964238a61c00054185c38a5c4cf11e0bd32ba6f156f79  .k816n-tests/payroll.cjs
+          f4113444c986db20209ba548b5b602bbe0a339381340d3a8e6cd7ce01e6d2315  assets/css/commissions-scoped.css
+          8035a725a9286aaa7a838295d79179d9f049edab41a785c4f2774fb56698b890  assets/js/commissions.js
+          036a7c35a72ff99f43feba257a798cb215170fdf96eccc7b253b796a51821910  assets/js/erp-store.js
+          f3b6475def8c631339636cff10b21de6e79b03e397941ea3c70d899f27db8dea  index.html
+          HASHES
+          git diff --exit-code "$parent" HEAD -- assets/js/{banks,cloud-sync,dashboard,invoices,payables,payroll,payroll-print,projects,reports}.js .github/workflows/pages.yml
+          for f in assets/js/{erp-store,commissions}.js .k816n-tests/*.cjs; do node --check "$f"; done
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce blocked wages and remaining commissions in isolated K81.6M
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          old=$(mktemp -d)
+          git archive a9a4ab21d736b634476d5fc483a67759bca378c4 assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
+          cd "$old"
+          node "$root/.k816n-tests/payroll.cjs" --baseline
+      - name: Verify wages, settlements, evidence, reversals and financial regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k816n-tests/{payroll,months,evidence}.cjs .k816m-tests/guard.cjs .k816k-tests/cash.cjs .k816j-tests/profit.cjs .k816i-tests/costs.cjs .k816h-tests/source.cjs .k816f-tests/*.cjs .k816e-tests/*.cjs .k816c-tests/*.cjs .k816a-tests/*.cjs .k815-tests/*.cjs .k814-tests/periods.cjs .k813-tests/{payables,views,cheques,payroll,cloud}.cjs .k812{a,b,c,d}-tests/*.cjs .k811-tests/{progress,history}.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs; do
+            node "$suite"
+          done
+      - name: Verify offline desktop and mobile views with synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .k816n-tests/browser.py
+          python .k816m-tests/browser.py
+          python .k816k-tests/browser.py
+          python .k816j-tests/browser.py
+          python .k816i-tests/browser.py
+          python .k816h-tests/browser.py
+          python .k816f-tests/browser.py
+          python .k816e-tests/browser.py
+          python .k816c-tests/browser.py
+          python .k816a-tests/browser.py
+          python .k815-tests/browser.py
