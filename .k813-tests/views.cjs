@@ -18,7 +18,7 @@ async function readers(h,state=h.state()){
   const report={querySelector:sel=>sel==='#reportsMonth'?month:null};
   const ledger={addEventListener:(k,cb)=>{events[k]=cb}};
   const KuSheERPStore={getState:()=>state,load:async()=>{}};
-  for(const k of ['num','monthlyPayrollGroups','invoiceRows','invoiceAllowanceRows','allowanceAccountingRows','projectCustomerDeductionCost','customerDisplayName','unbilledWork','receiptCashAmount','receiptDeductionAmount','receiptSettlementAmount','receiptDeductions','billingFinancialState','receivableFinancialState'])KuSheERPStore[k]=(...args)=>h.call(k,...args);
+  for(const k of ['num','payrollTransferIssue','monthlyPayrollGroups','invoiceRows','invoiceAllowanceRows','allowanceAccountingRows','projectCustomerDeductionCost','customerDisplayName','unbilledWork','receiptCashAmount','receiptDeductionAmount','receiptSettlementAmount','receiptDeductions','billingFinancialState','receivableFinancialState'])KuSheERPStore[k]=(...args)=>h.call(k,...args);
   const KusheKpi={attrs:()=>'',register:(k,v)=>{providers[k]=v},model:(name,opt)=>{const [k,a]=name.split('.');return providers[k].read(a,opt)}};
   const window={KuSheERPStore,KusheKpi,addEventListener(){}};
   const document={querySelector:sel=>({'#reportsApp':report,'#banksApp':ledger})[sel]||null,addEventListener(){}};

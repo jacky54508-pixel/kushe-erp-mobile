@@ -23,11 +23,17 @@ jobs:
           export LC_ALL=C
           parent=e74d219fd573ea9a9f3347ff8a5f18a18a130ecc
           git rev-parse --verify HEAD
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          initial=a20106859482acb755f1497667b3cdab696efb71
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $initial"
+          test "$(git rev-list --parents -n 1 "$initial")" = "$initial $parent"
+          git diff --exit-code "$initial" HEAD -- assets index.html commission-settlement-print.html
+          # The old isolated reader gets only one additional read API. Keep every original assertion.
+          git show "$parent:.k813-tests/views.cjs" | sed "s/\['num','monthlyPayrollGroups'/['num','payrollTransferIssue','monthlyPayrollGroups'/" | diff -u - .k813-tests/views.cjs
           git diff --check "$parent" HEAD
           git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816r-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816r-paths"
           .github/workflows/k816r-payroll-review.yml
+          .k813-tests/views.cjs
           .k816r-tests/browser.py
           .k816r-tests/cash.cjs
           .k816r-tests/print.cjs
@@ -41,6 +47,7 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
+          0f7fd8cb90a915ee5dfbc4fb5b55864aba645430860f2e9afc087d2bcae32922  .k813-tests/views.cjs
           35077aecc7dc67ef7e29183cb394f815111989901edcdb271db00a9c018cddd5  .k816r-tests/browser.py
           30906439d5b6c2b843d0e4366856f7e38e69218ef1eb02c335ca24e57a7fecd1  .k816r-tests/cash.cjs
           431b11280d401f702216a03e14f9d60923e5055d8985702ee200c90511f02aa3  .k816r-tests/print.cjs
