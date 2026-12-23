@@ -30,7 +30,6 @@
   let dailyDetailContext = null;
   let settlementDrawerActive = false;
   let settlementSubmitInFlight = false;
-  let settlementSelectionKeys = new Set();
 
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const money = (value) => new Intl.NumberFormat('zh-TW', { style:'currency', currency:'TWD', maximumFractionDigits:0 }).format(Number(value) || 0);
@@ -439,41 +438,78 @@
     (preview?.availableAllocations||[]).forEach((row)=>{
       if(row.sourceConflict)return;
       const house=String(row.house||'未指定戶別'),key=house;
-      if(!groups.has(key))groups.set(key,{house,dates:new Set(),selectionKeys:[],untaxedAmount:0,amount:0,settledAmount:0,settledCount:0,totalCount:0});
-      const group=groups.get(key);group.totalCount+=1;group.dates.add(row.date||'—');
-      if(row.settled){group.settledCount+=1;group.settledAmount+=number(row.amount)}
-      else{group.selectionKeys.push(row.allocationKey);group.untaxedAmount+=number(row.untaxedAmount);group.amount+=number(row.amount)}
+      if(!groups.has(key))groups.set(key,{house,dates:new Set(),selectionKeys:[],untaxedAmount:0,amount:0,settledAmount:0,locked:[]});
+      const group=groups.get(key);
+      if(row.settled){group.settledAmount+=number(row.amount);return}
+      // Eligibility belongs to each source, even when several dates share a checkbox.
+      if(row.unlocked!==true||!row.allocationKey||!(number(row.amount)>0)){
+        group.locked.push(row);
+        return;
+      }
+      group.dates.add(row.date||'—');
+      group.selectionKeys.push(row.allocationKey);
+      group.untaxedAmount+=number(row.untaxedAmount);
+      group.amount+=number(row.amount);
     });
     const rows=[...groups.values()];return window.KusheDisplaySort?.sortByHouse?window.KusheDisplaySort.sortByHouse(rows,(row)=>row.house):rows.sort((a,b)=>a.house.localeCompare(b.house,'zh-Hant'));
   }
-  function settlementGroupStatus(group) {
-    if(group.settledCount===group.totalCount&&group.totalCount>0)return {label:'已發',className:'is-settled'};
-    if(group.settledCount>0)return {label:'部分已發',className:'is-unsettled'};
-    return {label:'待發',className:'is-unsettled'};
+  function settlementHouseMarkup(group) {
+    const enabled=group.selectionKeys.length>0;
+    const paid=!enabled&&!group.locked.length;
+    const status=paid?'已發':!enabled?'暫不可發':group.settledAmount?'部分已發':'可發';
+    const dates=enabled?`<small>${esc([...group.dates].sort().join('、'))}</small>`:'';
+    const prior=group.settledAmount&&!paid?`<small>已發 ${money(group.settledAmount)}</small>`:'';
+    const waiting=group.locked.map(row=>{
+      const reason=row.unlocked?'金額或來源待核對':row.releaseStatus||'來源待核對';
+      return `<div data-settlement-locked><span>${esc(row.date||'—')} · ${esc(reason)}</span><b>${money(row.amount)}</b></div>`;
+    }).join('');
+    return `<div class="project-settlement-group">
+      <label class="project-settlement-house ${enabled?'':'is-disabled'}">
+        <input type="checkbox" data-settlement-house="${esc(group.house)}" ${enabled?'checked':'disabled'}>
+        <span class="project-settlement-house-main"><strong>${esc(group.house)}</strong>${dates}${prior}</span>
+        <span class="project-settlement-house-money"><b>${money(paid?group.settledAmount:group.amount)}</b>${enabled?`<small>未稅業績 ${money(group.untaxedAmount)}</small>`:''}</span>
+        <span class="commission-status ${paid?'is-settled':'is-unsettled'}">${status}</span>
+      </label>${waiting}
+    </div>`;
   }
-  function renderProjectCommissionSettlementDrawer(employeeId=filters.employee,projectId=filters.project,initialSelection=true) {
+  function renderProjectCommissionSettlementDrawer(employeeId=filters.employee,projectId=filters.project) {
+    if(settlementSubmitInFlight)return;
     const layer=$('#commissionDrawerLayer');if(!layer)return;
     const state=store.getState(),employee=String(employeeId||''),project=String(projectId||'');
     let preview=null;try{if(employee&&project)preview=store.projectCommissionSettlementPreview(employee,project,[])}catch(_error){preview=null}
     const groups=settlementHouseGroups(preview);
     const conflicts=(preview?.availableAllocations||[]).filter(row=>row.sourceConflict);
-    const availableKeys=new Set(groups.flatMap((group)=>group.selectionKeys));
-    if(initialSelection && !settlementSelectionKeys.size)availableKeys.forEach((key)=>settlementSelectionKeys.add(key));
-    [...settlementSelectionKeys].forEach((key)=>{if(!availableKeys.has(key))settlementSelectionKeys.delete(key)});
-    const selected=[...settlementSelectionKeys],selectedPreview=employee&&project&&selected.length?store.projectCommissionSettlementPreview(employee,project,selected):null;
-    const blockers=selectedPreview?.blockers||[],total=selectedPreview?.total||0;
+    const availableKeys=groups.flatMap(group=>group.selectionKeys);
+    const selected=new Set(availableKeys);
+    const original=new Map((preview?.availableAllocations||[]).map(row=>[row.allocationKey,row]));
+    const changed='抽成來源或金額已變更，請關閉後重新核對。';
+    // An empty key list means "all" in the Store. An empty checkbox selection means none.
+    function selectionPreview(){
+      if(!selected.size)return {allowed:false,total:0,blockers:[]};
+      try{
+        const current=store.projectCommissionSettlementPreview(employee,project,[...selected]);
+        if(!current.allowed)return current;
+        if(current.allocations?.length===selected.size&&current.allocations.every(row=>{
+          const before=original.get(row.allocationKey);
+          return selected.has(row.allocationKey)&&before&&before.amount===row.amount&&before.date===row.date;
+        }))return current;
+      }catch(_error){ /* Leave the form open and require a fresh review. */ }
+      return {allowed:false,total:0,blockers:[{message:changed}]};
+    }
+    const selectedPreview=selectionPreview();
+    const {blockers,total}=selectedPreview;
     settlementDrawerActive=true;layer.dataset.drawerMode='settlement';
     layer.innerHTML=`<aside class="commission-drawer project-settlement-drawer" role="dialog" aria-modal="true" aria-labelledby="projectSettlementTitle">
       <form id="projectSettlementForm">
-        <header><div><h2 id="projectSettlementTitle">案場抽成結算</h2><p>同案場、同戶別可跨日期彙整；底層仍保留每筆來源，避免重複付款。</p></div><button type="button" data-settlement-close aria-label="關閉">×</button></header>
+        <header><div><h2 id="projectSettlementTitle">案場抽成結算</h2><p>同戶別按日期彙整，已發及暫不可發的金額不列入本次付款。</p></div><button type="button" data-settlement-close aria-label="關閉">×</button></header>
         <div class="commission-drawer-body project-settlement-body">
           <div class="project-settlement-selectors">
             <label><span>員工 *</span><select name="employeeId" required>${options(state.employees,employee,'請選員工')}</select></label>
             <label><span>案場 *</span><select name="projectId" required>${options(state.projects,project,'請選案場')}</select></label>
           </div>
-          ${employee&&project?`<section class="project-settlement-houses"><header><div><b>戶別抽成</b><small>勾選本次要付款的戶別；已發來源不可再次勾選。</small></div><button type="button" class="commission-secondary" data-settlement-select-all>全選待發</button></header>
+          ${employee&&project?`<section class="project-settlement-houses"><header><div><b>戶別抽成</b><small>勾選戶別時只計入可發抽成。</small></div><button type="button" class="commission-secondary" data-settlement-select-all ${selected.size?'':'disabled'}>全選待發</button></header>
             ${conflicts.length?`<div class="project-settlement-blockers" data-settlement-conflicts role="status"><b>${commissionReviewLabel}</b><p>以下原始紀錄不列入本次付款。</p>${conflicts.map(row=>`<p>${esc(row.date||'—')} · ${esc(row.billingNumbers?.[0]||row.sourceNo||'未提供單號')} · ${esc(row.house||'未指定戶別')} · ${money(row.amount)} · ${row.settled?'已發':'暫停發放'}</p>`).join('')}</div>`:''}
-            <div class="project-settlement-house-list">${groups.map((group)=>{const status=settlementGroupStatus(group),enabled=group.selectionKeys.length>0,checked=enabled&&group.selectionKeys.every((key)=>settlementSelectionKeys.has(key));return `<label class="project-settlement-house ${enabled?'':'is-disabled'}"><input type="checkbox" data-settlement-house="${esc(group.house)}" ${checked?'checked':''} ${enabled?'':'disabled'}><span class="project-settlement-house-main"><strong>${esc(group.house)}</strong><small>${esc([...group.dates].sort().join('、'))}</small></span><span class="project-settlement-house-money"><b>${money(group.amount)}</b><small>未稅業績 ${money(group.untaxedAmount)}</small></span><span class="commission-status ${status.className}">${status.label}</span></label>`}).join('')||'<p class="commission-mobile-empty">此員工／案場目前沒有可結算戶別。</p>'}</div>
+            <div class="project-settlement-house-list">${groups.map(settlementHouseMarkup).join('')||'<p class="commission-mobile-empty">此員工／案場目前沒有可結算戶別。</p>'}</div>
           </section>`:'<p class="project-settlement-empty">請先選擇員工與案場。</p>'}
           <section class="project-settlement-payment">
             <label><span>付款銀行 *</span><select name="bankAccountId" required>${options(state.banks, '', '請選銀行')}</select></label>
@@ -482,43 +518,79 @@
             <label><span>手續費負擔</span><select name="feePayer"><option value="company">公司負擔</option><option value="recipient">員工負擔</option></select></label>
             <label class="full"><span>備註</span><textarea name="note" rows="3" placeholder="例如：本次結算戶別、轉帳備註"></textarea></label>
           </section>
-          <div class="project-settlement-summary"><span>本次勾選</span><strong>${money(total)}</strong><small>${selected.length} 筆戶別來源</small></div>
-          ${blockers.length?`<div class="project-settlement-blockers">${blockers.map((row)=>`<p>${esc(row.message||'目前不可結算')}</p>`).join('')}</div>`:''}
+          <div class="project-settlement-summary" aria-live="polite"><span>本次勾選</span><strong>${money(total)}</strong><small>${selected.size} 筆戶別來源</small></div>
+          <div data-settlement-errors role="alert" ${blockers.length?'class="project-settlement-blockers"':'hidden'}>${blockers.map((row)=>`<p>${esc(row.message||'目前不可結算')}</p>`).join('')}</div>
         </div>
-        <footer><button class="commission-secondary" type="button" data-settlement-close>取消</button><button class="commission-primary" type="submit" ${!employee||!project||!selected.length||!selectedPreview?.allowed?'disabled':''}>確認付款</button></footer>
+        <footer><button class="commission-secondary" type="button" data-settlement-close>取消</button><button class="commission-primary" type="submit" ${!selectedPreview.allowed?'disabled':''}>確認付款</button></footer>
       </form>
     </aside>`;
     layer.hidden=false;requestAnimationFrame(()=>layer.classList.add('is-open'));
     const form=$('#projectSettlementForm',layer),employeeSelect=form.elements.employeeId,projectSelect=form.elements.projectId;
-    const rerender=()=>{const nextEmployee=employeeSelect.value,nextProject=projectSelect.value;settlementSelectionKeys=new Set();renderProjectCommissionSettlementDrawer(nextEmployee,nextProject)};
+    const rerender=()=>renderProjectCommissionSettlementDrawer(employeeSelect.value,projectSelect.value);
     employeeSelect.addEventListener('change',rerender);projectSelect.addEventListener('change',rerender);
-    $$('[data-settlement-house]',form).forEach((input)=>input.addEventListener('change',()=>{
+    const boxes=$$('[data-settlement-house]',form),submit=$('[type="submit"]',form);
+    let displayedTotal=total;
+    // Keep the payment controls and the retry key on the same form while choosing houses.
+    function updateSummary(){
+      const current=selectionPreview();
+      displayedTotal=current.total;
+      if(!submit)return;
+      $('.project-settlement-summary strong',form).textContent=money(displayedTotal);
+      $('.project-settlement-summary small',form).textContent=`${selected.size} 筆戶別來源`;
+      const errors=$('[data-settlement-errors]',form);
+      errors.hidden=!current.blockers.length;
+      errors.classList.toggle('project-settlement-blockers',!errors.hidden);
+      errors.textContent=current.blockers.map(row=>row.message||'目前不可結算').join('、');
+      submit.disabled=!current.allowed;
+    }
+    boxes.forEach((input)=>input.addEventListener('change',()=>{
+      if(settlementSubmitInFlight||input.disabled)return;
       const group=groups.find((item)=>item.house===input.dataset.settlementHouse);if(!group)return;
-      group.selectionKeys.forEach((key)=>input.checked?settlementSelectionKeys.add(key):settlementSelectionKeys.delete(key));
-      // An empty manual selection must stay empty. The Store's empty
-      // preview request otherwise means all available shares.
-      renderProjectCommissionSettlementDrawer(employee,project,false);
+      group.selectionKeys.forEach(key=>input.checked?selected.add(key):selected.delete(key));
+      updateSummary();
     }));
-    $('[data-settlement-select-all]',form)?.addEventListener('click',()=>{settlementSelectionKeys=new Set(groups.flatMap((group)=>group.selectionKeys));renderProjectCommissionSettlementDrawer(employee,project)});
+    $('[data-settlement-select-all]',form)?.addEventListener('click',()=>{
+      if(settlementSubmitInFlight)return;
+      boxes.forEach(input=>{input.checked=!input.disabled});
+      availableKeys.forEach(key=>selected.add(key));
+      updateSummary();
+    });
     $$('[data-settlement-close]',form).forEach((button)=>button.addEventListener('click',closeProjectCommissionSettlementDrawer));
-    form.addEventListener('submit',submitProjectCommissionSettlement);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(settlementSubmitInFlight||!form.isConnected||submit.disabled)return;
+      const current=selectionPreview();
+      if(!current.allowed||current.total!==displayedTotal||employeeSelect.value!==employee||projectSelect.value!==project){
+        submit.disabled=true;
+        window.KushePhase1?.toast(changed);
+        return;
+      }
+      submitProjectCommissionSettlement(form,employee,project,[...selected],displayedTotal);
+    });
   }
   function closeProjectCommissionSettlementDrawer() {
     const layer=$('#commissionDrawerLayer');if(!layer)return;
-    settlementDrawerActive=false;settlementSubmitInFlight=false;settlementSelectionKeys=new Set();layer.classList.remove('is-open');layer.hidden=true;layer.innerHTML='';delete layer.dataset.drawerMode;
+    settlementDrawerActive=false;layer.classList.remove('is-open');layer.hidden=true;layer.innerHTML='';delete layer.dataset.drawerMode;
     if(searchRenderPending)refreshWorkforceResults();
   }
-  async function submitProjectCommissionSettlement(event) {
-    event.preventDefault();if(settlementSubmitInFlight)return;
-    const form=event.currentTarget,data=new FormData(form),employeeId=String(data.get('employeeId')||''),projectId=String(data.get('projectId')||''),selectionKeys=[...settlementSelectionKeys];
+  async function submitProjectCommissionSettlement(form,employeeId,projectId,selectionKeys,amount) {
+    const data=new FormData(form);
     if(!employeeId||!projectId||!selectionKeys.length)return window.KushePhase1?.toast('請選擇員工、案場與至少一個待發戶別');
-    settlementSubmitInFlight=true;const submit=form.querySelector('[type="submit"]');if(submit)submit.disabled=true;
+    settlementSubmitInFlight=true;
+    const enabled=Array.from(form.elements).filter(control=>!control.disabled);
+    enabled.forEach(control=>{control.disabled=true});
     try{
       const idempotencyKey=form.dataset.paymentKey??=('commission-'+crypto.randomUUID());
-      await store.addProjectCommissionSettlement({employeeId,projectId,idempotencyKey,selectionKeys,bankAccountId:String(data.get('bankAccountId')||''),date:String(data.get('date')||today()),fee:number(data.get('fee')),feePayer:String(data.get('feePayer')||'company'),paymentMethod:'銀行轉帳',note:String(data.get('note')||'')});
-      closeProjectCommissionSettlementDrawer();refreshWorkforceResults();window.KushePhase1?.toast('案場抽成付款已完成，銀行與薪資摘要已同步');
-    }catch(error){window.KushePhase1?.toast(error.message||'案場抽成結算失敗');if(submit)submit.disabled=false}
+      await store.addProjectCommissionSettlement({employeeId,projectId,idempotencyKey,selectionKeys,amount,bankAccountId:String(data.get('bankAccountId')||''),date:String(data.get('date')||today()),fee:number(data.get('fee')),feePayer:String(data.get('feePayer')||'company'),paymentMethod:'銀行轉帳',note:String(data.get('note')||'')});
+    }catch(error){
+      enabled.forEach(control=>{control.disabled=false});
+      window.KushePhase1?.toast(error.message||'案場抽成結算失敗');
+      return;
+    }
     finally{settlementSubmitInFlight=false}
+    if(form.isConnected)closeProjectCommissionSettlementDrawer();
+    refreshWorkforceResults();
+    window.KushePhase1?.toast('案場抽成付款已完成，銀行與薪資摘要已同步');
   }
   function payrollState(state, employeeId, month) {
     const group=store.monthlyPayrollGroups().find((row)=>row.employeeId===employeeId&&String(row.month||'').slice(0,7)===month);
@@ -724,7 +796,7 @@
     $$('[data-daily-delete]', panel).forEach((button) => button.addEventListener('click', () => removeDaily(button.dataset.dailyDelete)));
     $$('[data-view-daily-source]', panel).forEach((button)=>button.addEventListener('click',()=>showDailySource(button.dataset.viewDailySource,button)));
     $$('[data-view-payroll]', panel).forEach((button)=>button.addEventListener('click',()=>{window.KushePayroll?.prepareNavigationTarget({employeeId:button.dataset.viewPayroll,month:filters.month});window.location.hash='#payroll'}));
-    $('#projectCommissionSettlementOpen',panel)?.addEventListener('click',()=>{settlementSelectionKeys=new Set();renderProjectCommissionSettlementDrawer(filters.employee,filters.project)});
+    $('#projectCommissionSettlementOpen',panel)?.addEventListener('click',()=>renderProjectCommissionSettlementDrawer(filters.employee,filters.project));
     $$('[data-settlement-print]',panel).forEach((button)=>button.addEventListener('click',()=>openCommissionSettlementPrint(button.dataset.settlementPrint,false)));
     $$('[data-settlement-export]',panel).forEach((button)=>button.addEventListener('click',()=>openCommissionSettlementPrint(button.dataset.settlementExport,true)));
   }

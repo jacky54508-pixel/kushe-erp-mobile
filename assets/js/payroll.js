@@ -190,9 +190,72 @@
     if(!group.sources.length)return '<p class="receipt-history-empty">尚無可追溯的薪資來源明細</p>';
     return `<table><thead><tr><th>日期</th><th>類型</th><th>案場</th><th>內容</th><th>數量／比例</th><th>單價／基準</th><th class="num">金額</th></tr></thead><tbody>${group.sources.map((source)=>`<tr><td>${esc(source.date||'—')}</td><td>${esc(source.type||'—')+(source.sourceConflict?' · 待核對':'')}</td><td>${esc(source.projectName||'—')}</td><td>${esc(source.content||'—')}</td><td>${esc(source.quantityLabel||'—')}</td><td>${esc(source.rateLabel||'—')}</td><td class="num">${money(source.amount)}</td></tr>`).join('')}</tbody></table>`;
   }
-  function paymentTable(group,state){
-    if(!group.history.length)return '<p class="receipt-history-empty">尚無付款紀錄</p>';
-    return `<table><thead><tr><th>付款日期</th><th class="num">本次付款</th><th>銀行帳戶</th><th>付款方式</th><th class="num">手續費</th><th class="num">實際扣款</th><th>備註</th><th>操作</th></tr></thead><tbody>${group.history.map((payment)=>`<tr><td>${esc(payment.date||'—')}</td><td class="num">${money(payment.amount)}</td><td>${esc(bankName(payment.bankAccountId||payment.bankId,state))}</td><td>${esc(payment.paymentMethod||'銀行轉帳')}</td><td class="num">${money(payment.fee)}</td><td class="num">${money(payment.actualDebit??payment.amount)}</td><td>${esc(payment.note||'—')}</td><td>${payment.readOnly?'<span class="commission-status is-settled">歷史付款（唯讀）</span>':Number(payment.paymentAllocationVersion)===2?`<span class="commission-status is-settled">來源式付款</span> <button class="commission-link" type="button" data-salary-delete="${esc(payment.id)}">刪除</button>`:`<button class="commission-link" type="button" data-salary-edit="${esc(payment.id)}">編輯</button> <button class="commission-link" type="button" data-salary-delete="${esc(payment.id)}">刪除</button>`}</td></tr>`).join('')}</tbody></table>`;
+  // Payroll history stores a monthly share. Read full transfer details only
+  // from the settlement and the unique debit checked by salaryPaymentPlan.
+  function projectTransfer(payment,group,state,insight){
+    const pending='<div data-project-transfer class="payroll-transfer-review">轉帳待核對，請查看原結算及銀行流水。</div>';
+    if(!payment.projectSettlement || !insight || insight.paymentBlockers.some(row=>row.code==='SALARY_PAYMENT_EVIDENCE_INVALID'))return pending;
+    const settlement=state.commissionSettlements?.find(row=>row.id===payment.settlementId);
+    const tx=group.projectSettlementTransactions?.find(row=>row.id===payment.bankTransactionId);
+    if(!settlement || !tx || !tx.id || tx.id!==settlement.bankTransactionId ||
+       tx.sourceType!=='project_commission_settlement' || tx.sourceId!==settlement.id ||
+       tx.commissionSettlementId!==settlement.id || tx.employee!==group.employeeId ||
+       tx.project!==settlement.projectId || !Array.isArray(settlement.allocations))return pending;
+    const {amount,fee,feePayer,actualDebit}=settlement;
+    if(![amount,fee,actualDebit,tx.employeeNetAmount].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+       !['company','recipient'].includes(feePayer) || tx.feePayer!==feePayer || tx.fee!==fee ||
+       tx.salaryAmount!==amount || tx.actualDebit!==actualDebit || tx.amount!==actualDebit ||
+       tx.employeeNetAmount!==amount-(feePayer==='recipient'?fee:0) ||
+       actualDebit!==amount+(feePayer==='company'?fee:0))return pending;
+    const months=new Map();
+    for(const share of settlement.allocations){
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(share.month) || !Number.isSafeInteger(share.amount) || share.amount<=0)return pending;
+      months.set(share.month,(months.get(share.month)||0)+share.amount);
+    }
+    if(months.get(group.month)!==payment.amount || [...months.values()].reduce((sum,n)=>sum+n,0)!==amount)return pending;
+    const split=months.size>1
+      ? '<small>跨月分攤　'+[...months].sort().map(([month,n])=>esc(month)+' '+money(n)).join('、')+'。同一筆轉帳，勿重複加總。</small>'
+      : '';
+    return '<div data-project-transfer><span>轉帳本金 <b>'+money(amount)+'</b></span>'+
+      '<span>手續費 <b>'+money(fee)+'</b>（'+(feePayer==='company'?'公司負擔':'員工負擔')+'）</span>'+
+      '<span>員工實收 <b>'+money(tx.employeeNetAmount)+'</b></span>'+
+      '<span>銀行實扣 <b>'+money(actualDebit)+'</b></span>'+split+'</div>';
+  }
+  function paymentHistoryActions(payment){
+    if(payment.readOnly)return '<span class="commission-status is-settled">歷史付款（唯讀）</span>';
+    const edit=Number(payment.paymentAllocationVersion)===2
+      ? '<span class="commission-status is-settled">來源式付款</span>'
+      : '<button class="commission-link" type="button" data-salary-edit="'+esc(payment.id)+'">編輯</button>';
+    return edit+' <button class="commission-link" type="button" data-salary-delete="'+esc(payment.id)+'">刪除</button>';
+  }
+  // An orphaned project debit can appear as legacy history via the payroll
+  // pointer. Preserve the row, but never present its full debit as a monthly share.
+  function orphanProjectDebit(row,group){
+    return row.legacy && group.verifiedLegacyTransactions?.some(tx=>tx.id===row.bankTransactionId &&
+      (tx.sourceType==='project_commission_settlement'||tx.commissionSettlementId));
+  }
+  function missingSettlementNotice(group){
+    if(group.missingProjectSettlementIds?.length)return '<p class="payroll-transfer-review">案場轉帳待核對，部分結算無法對應唯一的銀行流水。</p>';
+    return group.history.length?'':'<p class="receipt-history-empty">尚無付款紀錄</p>';
+  }
+  function paymentTable(group,state,insight){
+    const notice=missingSettlementNotice(group);
+    if(!group.history.length)return notice;
+    const hasProject=group.history.some(row=>row.projectSettlement||orphanProjectDebit(row,group));
+    const headings=hasProject?'<th colspan="2">整筆轉帳明細</th>':'<th class="num">手續費</th><th class="num">實際扣款</th>';
+    const rows=group.history.map(payment=>{
+      const orphan=orphanProjectDebit(payment,group);
+      const debit=payment.projectSettlement||orphan
+        ? '<td colspan="2">'+projectTransfer(payment,group,state,insight)+'</td>'
+        : hasProject
+          ? '<td colspan="2">手續費 '+money(payment.fee)+'　實際扣款 '+money(payment.actualDebit??payment.amount)+'</td>'
+          : '<td class="num">'+money(payment.fee)+'</td><td class="num">'+money(payment.actualDebit??payment.amount)+'</td>';
+      return '<tr><td>'+esc(payment.date||'—')+'</td><td class="num">'+(payment.projectSettlement?'<small>本月分攤</small> ':'')+(orphan?'待核對':money(payment.amount))+'</td>'+
+        '<td>'+esc(bankName(payment.bankAccountId||payment.bankId,state))+'</td><td>'+esc(payment.paymentMethod||'銀行轉帳')+'</td>'+
+        debit+'<td>'+esc(payment.note||'—')+'</td><td>'+paymentHistoryActions(payment)+'</td></tr>';
+    });
+    return notice+'<table><thead><tr><th>付款日期</th><th class="num">'+(hasProject?'本月計入':'本次付款')+'</th><th>銀行帳戶</th><th>付款方式</th>'+
+      headings+'<th>備註</th><th>操作</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>';
   }
   function payrollGroupActions(group,presentation){
     const context=esc(`${group.employeeName} ${group.month}`),lockedReason='此月份已有付款紀錄，薪資調整已鎖定；請先核對付款紀錄。';
@@ -209,18 +272,29 @@
     return `<button class="payroll-detail-toggle" type="button" data-salary-expand="${esc(group.key)}" aria-expanded="${presentation.open}" aria-label="${esc(`${group.employeeName} ${group.month} ${label}`)}"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${presentation.open?'收合':'明細'}</span></button>`;
   }
   function payrollMobileFields(fields){
-    return '<dl class="payroll-mobile-fields">'+fields.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>';
+    return '<dl class="payroll-mobile-fields">'+fields.map(([label,value,wide])=>'<div'+(wide?' class="payroll-transfer-field"':'')+'><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>';
   }
   function sourceMobileCards(group){
     if(!group.sources.length)return '<p class="receipt-history-empty">尚無可追溯的薪資來源明細</p>';
     return '<div class="payroll-source-list">'+group.sources.map((source)=>'<article class="payroll-source-card">'+payrollMobileFields([['日期',esc(source.date||'—')],['類型',esc(source.type||'—')+(source.sourceConflict?' · 待核對':'')],['案場',esc(source.projectName||'—')],['內容',esc(source.content||'—')],['數量／比例',esc(source.quantityLabel||'—')],['單價／基準',esc(source.rateLabel||'—')],['金額',money(source.amount)]])+'</article>').join('')+'</div>';
   }
-  function paymentMobileCards(group,state){
-    if(!group.history.length)return '<p class="receipt-history-empty">尚無付款紀錄</p>';
-    return '<div class="payroll-payment-list">'+group.history.map((payment)=>'<article class="payroll-payment-card">'+payrollMobileFields([['付款日期',esc(payment.date||'—')],['本次付款',money(payment.amount)],['銀行帳戶',esc(bankName(payment.bankAccountId||payment.bankId,state))],['付款方式',esc(payment.paymentMethod||'銀行轉帳')],['手續費',money(payment.fee)],['實際扣款',money(payment.actualDebit??payment.amount)],['備註',esc(payment.note||'—')]])+'<div class="payroll-mobile-actions" aria-label="操作">'+(payment.readOnly?'<span class="commission-status is-settled">歷史付款（唯讀）</span>':Number(payment.paymentAllocationVersion)===2?'<span class="commission-status is-settled">來源式付款</span> <button class="commission-link" type="button" data-salary-delete="'+esc(payment.id)+'">刪除</button>':'<button class="commission-link" type="button" data-salary-edit="'+esc(payment.id)+'">編輯</button> <button class="commission-link" type="button" data-salary-delete="'+esc(payment.id)+'">刪除</button>')+'</div></article>').join('')+'</div>';
+  function paymentMobileCards(group,state,insight){
+    const notice=missingSettlementNotice(group);
+    if(!group.history.length)return notice;
+    const cards=group.history.map(payment=>{
+      const orphan=orphanProjectDebit(payment,group);
+      const fields=[['付款日期',esc(payment.date||'—')],[payment.projectSettlement||orphan?'本月分攤':'本次付款',orphan?'待核對':money(payment.amount)],
+        ['銀行帳戶',esc(bankName(payment.bankAccountId||payment.bankId,state))],['付款方式',esc(payment.paymentMethod||'銀行轉帳')]];
+      if(payment.projectSettlement||orphan)fields.push(['整筆轉帳明細',projectTransfer(payment,group,state,insight),true]);
+      else fields.push(['手續費',money(payment.fee)],['實際扣款',money(payment.actualDebit??payment.amount)]);
+      fields.push(['備註',esc(payment.note||'—')]);
+      return '<article class="payroll-payment-card">'+payrollMobileFields(fields)+
+        '<div class="payroll-mobile-actions" aria-label="操作">'+paymentHistoryActions(payment)+'</div></article>';
+    });
+    return notice+'<div class="payroll-payment-list">'+cards.join('')+'</div>';
   }
   function payrollMobileCards(rows,presentations,state,insights){
-    return '<div class="payroll-mobile-list">'+(rows.map((group)=>{const presentation=presentations.get(group),insight=insights.get(group);return '<article class="payroll-mobile-card"><header><div><p>'+esc(group.month||'—')+'</p>'+payrollDetailButton(group,presentation)+'<h2>'+esc(group.employeeName)+'</h2>'+(group.history.length?'<span class="receipt-count-badge">'+group.history.length+' 次付款</span>':'')+'</div><span class="commission-status '+presentation.statusClass+'">'+esc(presentation.statusLabel)+'</span></header>'+payrollMobileFields([['本月業績',money(insight.performance)],['日薪／點工可付',money(insight.dayWagePayable)],['可發抽成',money(insight.unlockedCommission)],['尚未符合付款條件',money(insight.lockedCommission)],['目前可付款',money(insight.currentPayable)]])+'<div class="payroll-mobile-actions payroll-primary-actions">'+payrollGroupActions(group,presentation)+'</div>'+(presentation.open?'<section class="payroll-mobile-detail">'+commissionReviewMarkup(group)+'<h3>可發抽成／約定狀態</h3>'+releaseMobileCards(insight)+'<h3>薪資來源明細</h3>'+sourceMobileCards(group)+'<h3>薪資付款紀錄</h3>'+paymentMobileCards(group,state)+'</section>':'')+'</article>'}).join('')||'<p class="billing-empty">目前沒有薪資紀錄。</p>')+'</div>';
+    return '<div class="payroll-mobile-list">'+(rows.map((group)=>{const presentation=presentations.get(group),insight=insights.get(group);return '<article class="payroll-mobile-card"><header><div><p>'+esc(group.month||'—')+'</p>'+payrollDetailButton(group,presentation)+'<h2>'+esc(group.employeeName)+'</h2>'+(group.history.length?'<span class="receipt-count-badge">'+group.history.length+' 次付款</span>':'')+'</div><span class="commission-status '+presentation.statusClass+'">'+esc(presentation.statusLabel)+'</span></header>'+payrollMobileFields([['本月業績',money(insight.performance)],['日薪／點工可付',money(insight.dayWagePayable)],['可發抽成',money(insight.unlockedCommission)],['尚未符合付款條件',money(insight.lockedCommission)],['目前可付款',money(insight.currentPayable)]])+'<div class="payroll-mobile-actions payroll-primary-actions">'+payrollGroupActions(group,presentation)+'</div>'+(presentation.open?'<section class="payroll-mobile-detail">'+commissionReviewMarkup(group)+'<h3>可發抽成／約定狀態</h3>'+releaseMobileCards(insight)+'<h3>薪資來源明細</h3>'+sourceMobileCards(group)+'<h3>薪資付款紀錄</h3>'+paymentMobileCards(group,state,insight)+'</section>':'')+'</article>'}).join('')||'<p class="billing-empty">目前沒有薪資紀錄。</p>')+'</div>';
   }
   function render(){
     if(!active)return;
@@ -232,7 +306,7 @@
       const statusLabel=needsCommissionReview(group)?(insight.paymentBlocked?'鎖定待核對':'抽成待核對'):insight.paymentBlocked?'付款鎖定':waitingPayment?(waitingReceipt?'等待收款':'依約待付'):insight.currentPayable>0?'可付款':group.paid>0?'已付款':'無應付';
       return [group,{open:expanded===group.key,adjustmentLocked:group.paid>0||group.hasVerifiedPayment,canPay:insight.currentPayable>0&&!insight.paymentBlocked,waitingReceipt,waitingPayment,paymentReason:lockedCommissionReason(insight),statusLabel,statusClass:needsCommissionReview(group)||insight.paymentBlocked||waitingPayment?'is-warning':insight.currentPayable>0?'partial':'settled'}];
     }));
-    $('#payrollApp').innerHTML=`<section class="commissions-heading"><div><h1>薪資管理</h1><p>業績與薪資分開管理；抽成依每筆已確認的付款約定給付。新約定按約定付款日判斷，原有約定逐筆保留。</p></div></section><section class="commission-panel billing-list-panel"><div class="commission-table-wrap payroll-desktop-table"><table class="commission-table payroll-center-table payroll-actions-v4"><thead><tr><th>月份</th><th>員工</th><th class="num">本月業績</th><th class="num">日薪／點工可付</th><th class="num">可發抽成</th><th class="num">尚未符合付款條件</th><th class="num payroll-current-payable-head">目前可付款／狀態</th><th>操作</th></tr></thead><tbody>${rows.map((group)=>{const presentation=presentations.get(group),insight=insights.get(group),{open}=presentation;return `<tr><td><div class="payroll-month-cell"><span>${esc(group.month||'—')}</span>${payrollDetailButton(group,presentation)}</div></td><td><b>${esc(group.employeeName)}</b>${group.history.length?`<span class="receipt-count-badge">${group.history.length} 次付款</span>`:''}</td><td class="num"><b>${money(insight.performance)}</b></td><td class="num">${money(insight.dayWagePayable)}</td><td class="num"><b>${money(insight.unlockedCommission)}</b></td><td class="num">${money(insight.lockedCommission)}</td><td class="num payroll-current-payable"><b>${money(insight.currentPayable)}</b><span class="commission-status ${presentation.statusClass}">${esc(presentation.statusLabel)}</span></td><td><div class="payroll-row-actions">${payrollGroupActions(group,presentation)}</div></td></tr>${open?`<tr class="receipt-history-row"><td colspan="8"><section class="receipt-history payroll-center-detail">${commissionReviewMarkup(group)}<h3>抽成約定／發放狀態</h3>${releaseTable(group,insight)}<h3>薪資來源明細</h3>${sourceTable(group)}<h3>薪資付款紀錄</h3>${paymentTable(group,state)}</section></td></tr>`:''}`}).join('')||'<tr><td colspan="8" class="billing-empty">目前沒有薪資紀錄。</td></tr>'}</tbody></table></div>${payrollMobileCards(rows,presentations,state,insights)}</section>`;
+    $('#payrollApp').innerHTML=`<section class="commissions-heading"><div><h1>薪資管理</h1><p>業績與薪資分開管理；抽成依每筆已確認的付款約定給付。新約定按約定付款日判斷，原有約定逐筆保留。</p></div></section><section class="commission-panel billing-list-panel"><div class="commission-table-wrap payroll-desktop-table"><table class="commission-table payroll-center-table payroll-actions-v4"><thead><tr><th>月份</th><th>員工</th><th class="num">本月業績</th><th class="num">日薪／點工可付</th><th class="num">可發抽成</th><th class="num">尚未符合付款條件</th><th class="num payroll-current-payable-head">目前可付款／狀態</th><th>操作</th></tr></thead><tbody>${rows.map((group)=>{const presentation=presentations.get(group),insight=insights.get(group),{open}=presentation;return `<tr><td><div class="payroll-month-cell"><span>${esc(group.month||'—')}</span>${payrollDetailButton(group,presentation)}</div></td><td><b>${esc(group.employeeName)}</b>${group.history.length?`<span class="receipt-count-badge">${group.history.length} 次付款</span>`:''}</td><td class="num"><b>${money(insight.performance)}</b></td><td class="num">${money(insight.dayWagePayable)}</td><td class="num"><b>${money(insight.unlockedCommission)}</b></td><td class="num">${money(insight.lockedCommission)}</td><td class="num payroll-current-payable"><b>${money(insight.currentPayable)}</b><span class="commission-status ${presentation.statusClass}">${esc(presentation.statusLabel)}</span></td><td><div class="payroll-row-actions">${payrollGroupActions(group,presentation)}</div></td></tr>${open?`<tr class="receipt-history-row"><td colspan="8"><section class="receipt-history payroll-center-detail">${commissionReviewMarkup(group)}<h3>抽成約定／發放狀態</h3>${releaseTable(group,insight)}<h3>薪資來源明細</h3>${sourceTable(group)}<h3>薪資付款紀錄</h3>${paymentTable(group,state,insight)}</section></td></tr>`:''}`}).join('')||'<tr><td colspan="8" class="billing-empty">目前沒有薪資紀錄。</td></tr>'}</tbody></table></div>${payrollMobileCards(rows,presentations,state,insights)}</section>`;
     $$('[data-salary-adjust]').forEach((button)=>button.onclick=()=>openAdjustments(button.dataset.salaryAdjust));
     $$('[data-salary-pay]').forEach((button)=>button.onclick=()=>openPayment(button.dataset.salaryPay));
     $$('[data-salary-pdf]').forEach((button)=>button.onclick=()=>{const group=groupFor(button.dataset.salaryPdf);if(group&&!needsCommissionReview(group))window.KushePayrollPrint?.open(group)});
