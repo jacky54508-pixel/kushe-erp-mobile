@@ -1,4 +1,43 @@
 /* Scope warnings to the four external-work forms. */
+[data-subcontract-costs][hidden] { display:none; }
+[data-subcontract-costs]:not([hidden]) {
+  display:grid;
+  grid-column:1 / -1;
+  grid-template-columns:minmax(0,1fr);
+  min-width:0;
+  max-width:100%;
+  box-sizing:border-box;
+  gap:6px;
+  margin:12px 0;
+  padding:12px;
+  border:1px solid #adc9db;
+  border-left:4px solid #267696;
+  border-radius:10px;
+  background:#f2f8fc;
+  color:#163f58;
+  font-size:13px;
+  line-height:1.55;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  text-align:left;
+  font-variant-numeric:tabular-nums;
+  scroll-margin-block:16px;
+}
+[data-subcontract-costs]:focus { outline:2px solid #135b84; outline-offset:2px; }
+[data-subcontract-costs] > strong { font-size:15px; }
+[data-subcontract-costs] > p { margin:0; color:#314f61; font-size:13px; }
+[data-cost-match-id] {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:3px;
+  padding:9px 10px;
+  border-radius:7px;
+  background:white;
+  border:1px solid #c8dce9;
+}
+[data-cost-match-id] > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; }
+[data-cost-match-id] > span { font-size:12px; color:#4b6072; }
+[data-cost-match-id] > strong { color:#135978; font-size:12px; }
 .erp-detail-body [data-subcontract-review][hidden] { display:none; }
 .erp-detail-body [data-subcontract-review] {
   min-width:0;
