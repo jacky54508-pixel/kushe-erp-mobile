@@ -548,6 +548,21 @@
     const verify = window.KusheBanks?.payableDebitIssue;
     const unavailable = '核對功能未載入，請重新整理頁面';
     reviewPayrollCash(data, byId, report, unavailable);
+    const credits = window.KusheBanks?.receiptReview?.(data);
+    if (credits) {
+      for (const item of credits.issues) for (const month of item.months) {
+        if (!issues.has(month)) issues.set(month, []);
+        issues.get(month).push(item);
+      }
+    } else {
+      // A failed module load must not silently substitute modern receipts for deposits.
+      for (const row of [...(data.receipts || []), ...(data.retentionReceipts || [])]) {
+        if (!row.requestFingerprint || row.handoverStatus === 'pending' || !number(row.amount)) continue;
+        const date = row.handedOverAt || row.date, key = monthOf({date});
+        if (!issues.has(key)) issues.set(key, []);
+        issues.get(key).push({date,ref:'收款 '+text(row.id),reason:unavailable,receipt:true});
+      }
+    }
     for (const [id, truth] of attribution?.historical || []) {
       detailed.add(id);
       claimed.add(truth.bankTransaction);
@@ -792,9 +807,10 @@
           <p>${line(items[0])}</p>
           ${items.length > 1 ? `<details><summary>另有 ${items.length-1} 筆待核對</summary>
             <ul>${items.slice(1).map(row => `<li>${line(row)}</li>`).join('')}</ul></details>` : ''}
-          <p>請比對付款明細與銀行流水。核對前暫不顯示本月淨額與增減幅度。</p></div>
+          <p>請比對收付款明細與銀行流水。核對前暫不顯示本月淨額與增減幅度。</p></div>
         <div>${items.some(row=>row.payroll) ? '<button type="button" data-module="payroll">查薪資</button>' : ''}
-          ${items.some(row=>!row.payroll) ? '<button type="button" data-module="payables">查應付帳款</button>' : ''}
+          ${items.some(row=>row.receipt) ? '<button type="button" data-module="receivables">查應收帳款</button>' : ''}
+          ${items.some(row=>!row.payroll&&!row.receipt) ? '<button type="button" data-module="payables">查應付帳款</button>' : ''}
           <button type="button" data-module="banks">查銀行流水</button></div></div>`;
     }
     const sources = $('#principalSources');
@@ -1014,7 +1030,8 @@
 
   window.KusheKpi.register('collection',{anchor:'#kpiGrid',read(action,options={}){
     if(action!=='month')return null;const data=dashboardData(),month=options.month||selectedMonth(),used=new Set(),rows=[];
-    const add=(r,retention=false)=>{if(actualCollectionMonth(data,r,retention)!==month)return;const keys=collectionIdentityKeys(data,r,retention);if([...keys].some(k=>used.has(k)))return;keys.forEach(k=>used.add(k));const ar=data.receivables.find(a=>text(a.id)===text(r.receivableId))||{};const transaction=collectionTransaction(data,r,retention);rows.push({id:r.id,cells:[transaction?.date||r.date,ar.sourceNo,window.KuSheERPStore?.customerDisplayName?.(r,ar.customerName||'',data)??ar.customerName,ar.projectName,retention?'保留款本金':'收款本金',money(r.amount)]})};
+    const review=window.KusheBanks?.receiptReview?.(data);
+    const add=(r,retention=false)=>{if(actualCollectionMonth(data,r,retention)!==month)return;const keys=collectionIdentityKeys(data,r,retention);if([...keys].some(k=>used.has(k)))return;keys.forEach(k=>used.add(k));const ar=data.receivables.find(a=>text(a.id)===text(r.receivableId))||{};const transaction=collectionTransaction(data,r,retention);rows.push({id:r.id,cells:[transaction?.date||r.date,ar.sourceNo,window.KuSheERPStore?.customerDisplayName?.(r,ar.customerName||'',data)??ar.customerName,ar.projectName,(retention?'保留款本金':'收款本金')+(review?.byRow.get(r)?.issue?' · 入帳待核對':''),money(r.amount)]})};
     data.receipts.forEach(r=>add(r));(data.retentionReceipts||[]).forEach(r=>add(r,true));rows.push(...kpiLegacyCollectionRows(data,month));
     return {title:month+' 實收本金來源',scope:'沿用報表既有正式來源辨識與銀行日期月份；本金與銀行扣除手續費後的入帳額不同。',columns:['入帳／收款日期','請款單','客戶','案場','來源','本金'],rows};
   }});

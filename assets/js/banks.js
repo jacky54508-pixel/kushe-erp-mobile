@@ -295,8 +295,11 @@
       return '銀行流水的來源編號與原單不符，請核對。';
     const date = row.handedOverAt || row.date;
     if (date && transaction.date && date !== transaction.date) return '銀行入帳日期與原單不符，請核對。';
+    // A zero-fee employee handover always writes 'company' to the bank entry.
+    const freeHandover = kind === 'receipt' && row.collectionType === 'employee_cash' &&
+      row.handoverStatus === 'completed' && row.fee === 0 && transaction.fee === 0;
     if (row.fee != null && transaction.fee != null && store.num(row.fee) !== store.num(transaction.fee)
-      || row.feePayer && transaction.feePayer && row.feePayer !== transaction.feePayer)
+      || !freeHandover && row.feePayer && transaction.feePayer && row.feePayer !== transaction.feePayer)
       return '銀行手續費或負擔方式與原單不符，請核對。';
     const ids = [row.bankId,row.bankAccountId,row.handoverBankId,transaction.bankId,transaction.bankAccountId].map(cleanId).filter(Boolean);
     if (new Set(ids).size !== 1 || !transactionBankId(transaction) || collection(state,'banks').filter(b => cleanId(b.id) === ids[0]).length !== 1)
@@ -336,11 +339,175 @@
     return '';
   }
 
-  function sourceReconciliationItem(state, row, kind) {
+  // Compare the stored cash principal (not the settlement including deductions)
+  // with one bank credit. Old rows may omit aliases; current writers emit them.
+  function receiptCreditIssue(state, row, kind, tx, ar, tickets) {
+    const retained = kind === 'retention', handover = row.collectionType === 'employee_cash';
+    const modern = Boolean(row.requestFingerprint);
+    const principal = Number(row.cashAmount ?? row.amount), fee = Number(row.fee ?? 0);
+    const net = principal - (row.feePayer === 'company' ? fee : 0);
+    const conflict = bankConflict(state, row, kind, tx);
+    if (conflict) return conflict;
+    const different = (...ids) => new Set(ids.map(cleanId).filter(Boolean)).size > 1;
+    const wrong = (amount, expected) => amount != null && (String(amount).trim() === '' || Number(amount) !== expected);
+    if (!cleanId(row.id) || !cleanId(tx.id) || !transactionReferencesSource(tx, row, kind) ||
+        (retained ? tx.receiptId : tx.retentionReceiptId) ||
+        (tx.sourceType && !(retained ? ['retention_receipt'] : ['receipt','receivable_receipt']).includes(tx.sourceType)) ||
+        (modern && (tx.sourceId !== row.id || tx.id !== row.bankTransactionId ||
+          tx.sourceType !== (retained ? 'retention_receipt' : 'receivable_receipt') ||
+          (retained && (row.retentionReceiptId !== row.id || tx.retentionReceiptId !== row.id)))))
+      return '收款類別或銀行流水的來源編號不符';
+    if ((!ar && (modern || row.receivableId)) ||
+        (modern && (!transactionBankId(row) || !cleanId(row.receivableId) ||
+          (ar.billingId && (ar.billingId !== tx.billingId || ar.billingId !== row.billingId)) ||
+          (ar.customer && ar.customer !== tx.customer) || (ar.project && ar.project !== tx.project))) ||
+        different(row.receivableId, tx.receivableId) || different(ar?.billingId, row.billingId, tx.billingId) ||
+        different(ar?.customer, ar?.customerId, row.customerId, row.customer, tx.customer, tx.customerId) ||
+        different(ar?.project, ar?.projectId, row.projectId, row.project, tx.project, tx.projectId) ||
+        different(ar?.sourceNo, tx.sourceNo) || (modern && tx.receivableId !== row.receivableId))
+      return '銀行流水與原應收、客戶或案場不符';
+    if (!cleanId(row.date) || !cleanId(tx.date) || (modern && (tx.direction !== 'in' || tx.type !== '收入')) ||
+        (handover && (row.handoverStatus !== 'completed' || !row.handedOverAt ||
+          row.handoverTransactionId !== tx.id || row.handoverBankId !== transactionBankId(tx))))
+      return '收款、繳回日期或入帳資料不完整';
+    if (!Number.isSafeInteger(principal) || principal <= 0 || !Number.isSafeInteger(fee) || fee < 0 || net < 0 ||
+        (fee && !['company','counterparty'].includes(row.feePayer)) || wrong(row.amount, principal) ||
+        wrong(row.netAmount, net) || wrong(tx.receiptAmount, principal) || wrong(tx.fee, fee) ||
+        [tx.amount, tx.actualCredit, tx.netAmount].some(amount => wrong(amount, net)) ||
+        (modern && (row.amount !== principal || row.fee !== fee || !['company','counterparty'].includes(row.feePayer) ||
+          row.netAmount !== net || tx.amount !== net || tx.actualCredit !== net ||
+          tx.netAmount !== net || tx.receiptAmount !== principal || tx.fee !== fee || !tx.feePayer)))
+      return '收款本金、手續費或銀行實際入帳金額不符';
+    if (row.chequeId || tx.chequeId || tickets.length) {
+      const q = tickets[0];
+      if (tickets.length !== 1 || q.status !== 'cleared' || q.id !== row.chequeId || q.id !== tx.chequeId ||
+          q.receiptId !== row.id || q.bankTransactionId !== tx.id || q.clearedDate !== tx.date ||
+          !q.bankId || q.fee !== fee || q.feePayer !== row.feePayer || q.amount !== principal || q.number !== row.chequeNumber || q.number !== tx.chequeNumber ||
+          q.dueDate !== tx.chequeDueDate || q.dueDate !== row.chequeDueDate ||
+          (retained ? q.purpose !== 'retention' || q.retentionReceiptId !== row.id : q.purpose !== undefined) ||
+          q.bankId !== transactionBankId(tx))
+        return '支票兌現紀錄與收款或銀行入帳不符';
+    }
+    return '';
+  }
+
+  // One read-only projection shared by cash flow, the bank and both receipt histories.
+  // Index physical row positions so even two identical imported rows remain visible.
+  function receiptReview(state) {
+    const txs = collection(state,'bankTransactions'), byRow = new Map(), issues = [];
+    const sources = [], byLink = new Map(), ars = new Map(), counts = new Map();
+    const linked = new Set(), claims = new Map(), byId = new Map(), cleared = [];
+    function index(key, value) {
+      if (!byLink.has(key)) byLink.set(key, []);
+      byLink.get(key).push(value);
+    }
+    for (const ar of collection(state,'receivables')) {
+      const id = cleanId(ar.id);
+      ars.set(id, ars.has(id) ? null : ar);
+      for (const q of collection(ar,'receivableCheques')) if (q?.status === 'cleared') cleared.push({ar,q});
+    }
+    for (const [kind, field] of [['receipt','receipts'],['retention','retentionReceipts']]) {
+      for (const row of collection(state,field)) {
+        const id = cleanId(row.id);
+        const entry = {kind,row,id,ar:ars.get(cleanId(row.receivableId)),matches:[],tickets:[]};
+        sources.push(entry);
+        byRow.set(row,entry);
+        counts.set(id,(counts.get(id)||0)+1);
+        if (id) index(kind+':'+id,entry);
+        if (row.chequeId) index('cheque:'+cleanId(row.chequeId),entry);
+        for (const ref of new Set([row.bankTransactionId,row.handoverTransactionId].map(cleanId).filter(Boolean)))
+          index('bank:'+ref,entry);
+      }
+    }
+    const absent = [];
+    for (const {ar,q} of cleared) {
+      const key = q.purpose === 'retention' ? 'retention:' : 'receipt:';
+      const found = new Set([...(byLink.get(key+cleanId(q.receiptId))||[]), ...(byLink.get('cheque:'+cleanId(q.id))||[])]);
+      const sameAr = [...found].filter(entry=>entry.ar===ar);
+      for (const entry of sameAr) entry.tickets.push(q);
+      if (!sameAr.length) absent.push({ar,q});
+    }
+    txs.forEach((tx,i) => {
+      const type = cleanId(tx.sourceType), id = cleanId(tx.id);
+      const refs = ['bank:'+id,'receipt:'+cleanId(tx.receiptId),'retention:'+cleanId(tx.retentionReceiptId)];
+      if (['receipt','receivable_receipt'].includes(type)) refs.push('receipt:'+cleanId(tx.sourceId));
+      if (type === 'retention_receipt') refs.push('retention:'+cleanId(tx.sourceId));
+      const found = new Set(refs.flatMap(key=>byLink.get(key)||[]));
+      if (found.size) linked.add(i);
+      byId.set(id,(byId.get(id)||0)+1);
+      claims.set(tx,found.size);
+      for (const entry of found) entry.matches.push(tx);
+    });
+    function flag(entry, status, reason) {
+      const {row,kind,ar,matches,tickets} = entry;
+      const dates = [row.handedOverAt || row.date, ...matches.map(t=>t.date), ...tickets.map(q=>q.clearedDate)]
+        .map(cleanId).filter(Boolean);
+      const ref = cleanId(ar?.sourceNo || row.sourceNo || matches[0]?.sourceNo || row.id);
+      const issue = {status, reason, receipt:true, ref:reconciliationSourceLabel(kind)+' '+ref,
+        date:dates[0] || '', months:[...new Set(dates.map(d=>d.slice(0,7)))]};
+      entry.issue = issue;
+      issues.push(issue);
+    }
+    for (const entry of sources) {
+      const {row,kind,id,matches,ar,tickets} = entry, tx = matches[0];
+      const pending = kind === 'receipt' && row.collectionType === 'employee_cash' && row.handoverStatus === 'pending';
+      const deduction = kind === 'receipt' && verifiedDeductionOnly(row);
+      if (counts.get(id)>1 || matches.length>1 || (tx && (byId.get(cleanId(tx.id))>1 || claims.get(tx)>1))) {
+        flag(entry,'duplicate','同一筆收款或銀行流水重複，請核對原單');
+      } else if (pending || deduction) {
+        if (tx || row.bankTransactionId || row.handoverTransactionId || row.handedOverAt || Number(row.netAmount||0)!==0)
+          flag(entry,'conflict','待繳回或全額扣款不應有銀行入帳');
+      } else if (!tx) {
+        flag(entry,row.legacy ? 'history-pending' : 'missing-bank','找不到對應的銀行入帳流水');
+      } else {
+        const reason = receiptCreditIssue(state,row,kind,tx,ar,tickets);
+        const mismatch = transactionAmount(tx) !== sourceBankAmount(row,kind);
+        if (reason || mismatch) flag(entry,mismatch ? 'mismatch' : 'conflict',reason || '收款與銀行金額不符');
+      }
+    }
+    // Older entries point directly at an AR. Do not merge genuine instalments:
+    // only flag repeated bank IDs or multiple entries for the entire legacy sum.
+    const historical = new Map(), repeated = new Map();
+    const repeatedEntry=(tx,ar)=>repeated.set(tx,{row:tx,ar,kind:'receipt',matches:[],tickets:[]});
+    txs.forEach((tx,i)=>{
+      if (linked.has(i)) return;
+      if (tx.sourceType==='receivable') {
+        const ar=ars.get(cleanId(tx.sourceId));
+        if (ar && Number(ar.legacyReceived)>0 && Number(ar.legacyReceived)===transactionAmount(tx)) {
+          if (!historical.has(ar)) historical.set(ar,[]);
+          historical.get(ar).push(tx);
+        }
+        if (cleanId(tx.id) && byId.get(cleanId(tx.id))>1) repeatedEntry(tx,ar);
+        return;
+      }
+      if (!receiptTransactionKind(tx)) return;
+      flag({row:tx,kind:receiptTransactionKind(tx),matches:[],tickets:[]},
+        'missing-source','銀行入帳找不到對應的收款紀錄');
+    });
+    for (const [ar,rows] of historical) if (rows.length>1) for (const tx of rows) repeatedEntry(tx,ar);
+    for (const entry of repeated.values()) flag(entry,'duplicate','歷史收款的銀行流水可能重複，請核對原單');
+    // A cleared cheque is independent evidence even when both links disappeared.
+    const missingCheques = [];
+    for (const {ar,q} of absent) {
+      if (txs.some(tx=>receiptTransactionKind(tx) && tx.date===q.clearedDate &&
+          ((q.id && tx.chequeId===q.id) || (q.bankTransactionId && tx.id===q.bankTransactionId)))) continue;
+      const entry = {ar,kind:q.purpose==='retention'?'retention':'receipt',row:q,matches:[],tickets:[q]};
+      flag(entry,'missing-source','已兌現支票找不到對應的收款紀錄');
+      missingCheques.push(entry);
+    }
+    return {byRow,issues,missingCheques,repeated};
+  }
+  function receiptTransactionKind(tx) {
+    if (tx.sourceType==='retention_receipt' || tx.retentionReceiptId) return 'retention';
+    if (['receipt','receivable_receipt'].includes(tx.sourceType) || tx.receiptId) return 'receipt';
+    return '';
+  }
+
+  function sourceReconciliationItem(state, row, kind, review) {
     const legacy = row?.legacy === true;
-    const matches = sourceTransactions(state, row, kind);
+    const matches = review?.matches || sourceTransactions(state, row, kind);
     const pending = kind === 'receipt' && row.collectionType === 'employee_cash' && row.handoverStatus === 'pending';
-    if (pending && !matches.length) {
+    if (pending && !matches.length && !review?.issue) {
       const context=sourceContext(state,row,kind,null),employee=collection(state,'employees').find((item)=>cleanId(item.id)===cleanId(row.collectorEmployeeId)),collector=employee?.name||row.collectorEmployeeName||'未指定員工';
       return finishReconciliationItem({id:`source:${kind}:${cleanId(row.id)}`,date:row.date||'',status:'employee-cash-pending',direction:'in',sourceKind:kind,sourceLabel:'員工現金代收',party:context.party,project:context.project,sourceNo:context.sourceNo,accountingAmount:store.receiptCashAmount?store.receiptCashAmount(row):store.num(row.cashAmount??row.amount),bankAmount:null,difference:null,description:`${collector} 代收現金，目前仍待繳回公司；這筆尚未產生銀行交易，屬正常待辦狀態。`,transactionIds:[],sourceId:cleanId(row.id),rawSourceType:'employee_cash_pending'});
     }
@@ -350,9 +517,10 @@
     const bankTotal = matches.reduce((sum, transaction) => sum + transactionAmount(transaction), 0);
     const linkMismatch = matches.length === 1 && !transactionReferencesSource(matches[0], row, kind);
     let status = 'normal';
-    const conflict = matches.length !== 1 ? '' : (pending || deduction)
+    const conflict = review || matches.length !== 1 ? '' : (pending || deduction)
       ? '這筆帳務不應有銀行流水，請先核對。' : bankConflict(state, row, kind, matches[0]);
-    if (!matches.length) status = deduction ? 'normal' : legacy ? 'history-pending' : 'missing-bank';
+    if (review?.issue) status = review.issue.status;
+    else if (!matches.length) status = deduction ? 'normal' : legacy ? 'history-pending' : 'missing-bank';
     else if (matches.length > 1) status = 'duplicate';
     else if (conflict) status = 'conflict';
     else if (linkMismatch) status = 'history-pending';
@@ -362,7 +530,8 @@
     const context = sourceContext(state, row, kind, transaction);
     return finishReconciliationItem({
       id: `source:${kind}:${cleanId(row.id)}`,
-      date: transaction?.date || row.date || '',
+      date: transaction?.date || row.handedOverAt || row.date || '',
+      reviewMonths: review?.issue?.months,
       status,
       direction: sourceDirection(kind),
       sourceKind: legacy ? 'history' : kind,
@@ -373,7 +542,7 @@
       accountingAmount: expected,
       bankAmount: matches.length ? bankTotal : null,
       difference: matches.length ? bankTotal - expected : null,
-      description: status === 'duplicate' ? reconciliationDescription(status, row, kind, matches.length)
+      description: review?.issue ? review.issue.reason : status === 'duplicate' ? reconciliationDescription(status, row, kind, matches.length)
         : conflict ? conflict : deduction ? '全額以客戶扣款沖銷，無銀行入帳。' : linkMismatch ? '銀行有這筆交易，但目前無法確認它對應哪筆帳務，請人工確認。' : employeeCashCompleted&&status==='normal' ? `${collector} 代收款已於 ${row.handedOverAt||transaction?.date||'—'} 繳回公司並完成入帳。` : reconciliationDescription(status, row, kind, matches.length, matches.length ? bankTotal - expected : null),
       transactionIds: matches.map((transactionRow) => cleanId(transactionRow.id)),
       sourceId: cleanId(row.id),
@@ -464,8 +633,8 @@
         status = 'history-normal';
         description = '這筆是舊客戶收款，收款和銀行金額對得上。';
       }
-    } else if (['receipt', 'receivable_receipt', 'retention_receipt'].includes(sourceType)) {
-      kind = sourceType === 'retention_receipt' ? 'retention' : 'receipt';
+    } else if (receiptTransactionKind(row)) {
+      kind = receiptTransactionKind(row);
       status = 'missing-source';
       description = reconciliationDescription(status, row, kind, 1);
     } else if (['payable', 'payable-payment', 'payable_payment'].includes(sourceType)) {
@@ -542,10 +711,23 @@
       ...collection(state, 'commissionSettlements').map((row) => ({ row, kind: 'commission' })),
       ...collection(state, 'salaryPayments').map((row) => ({ row, kind: 'salary' }))
     ];
-    const items = sourceRows.map(({ row, kind }) => sourceReconciliationItem(state, row, kind));
+    const review = receiptReview(state);
+    const items = sourceRows.map(({ row, kind }) => sourceReconciliationItem(state, row, kind, review.byRow.get(row)));
+    for (const {ar,row,kind,issue} of review.missingCheques) {
+      const context = sourceContext(state,{receivableId:ar.id},kind,null);
+      items.push(finishReconciliationItem({
+        id:'cheque:'+cleanId(row.id), date:row.clearedDate || '', status:issue.status, direction:'in',
+        sourceKind:kind, sourceLabel:reconciliationSourceLabel(kind), party:context.party,
+        project:context.project, sourceNo:context.sourceNo, accountingAmount:null, bankAmount:null,
+        difference:null, description:issue.reason, transactionIds:[], sourceId:'', rawSourceType:'cleared_cheque'
+      }));
+    }
     const usedTransactionIds = new Set(items.flatMap((item) => item.transactionIds).filter(Boolean));
     collection(state, 'bankTransactions').forEach((transaction) => {
-      if (!usedTransactionIds.has(cleanId(transaction.id))) items.push(unmatchedTransactionItem(state, transaction));
+      if (usedTransactionIds.has(cleanId(transaction.id))) return;
+      const item = unmatchedTransactionItem(state, transaction);
+      const duplicate = review.repeated.get(transaction)?.issue;
+      items.push(duplicate ? finishReconciliationItem({...item,status:duplicate.status,description:duplicate.reason}) : item);
     });
     items.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id)));
     const counts = Object.fromEntries(Object.keys(RECONCILIATION_STATUSES).map((status) => [status, items.filter((item) => item.status === status).length]));
@@ -678,6 +860,7 @@
 
   function renderLedger(state) {
     const view = bankMonthView(state, selectedMonth);
+    const pending = receiptReview(state).issues.filter(item=>item.months.includes(selectedMonth));
     return `<section class="commission-panel bank-month-panel">
       <div class="bank-month-toolbar" aria-label="銀行查帳月份">
         <button type="button" class="bank-month-button bank-month-prev" data-bank-month-action="previous" aria-label="上一月">← <span>上一月</span></button>
@@ -686,6 +869,7 @@
         <button type="button" class="bank-month-today" data-bank-month-action="today" ${selectedMonth === businessMonth() ? 'disabled' : ''}>回到本月</button>
       </div>
       <p class="bank-month-caption">目前查看：<strong>${esc(monthLabel(selectedMonth))}</strong></p>
+      ${pending.length ? `<div class="bank-month-warning" role="status" data-receipt-review>收款入帳待核對（${pending.length} 筆） · ${esc(pending[0].ref)} · ${esc(pending[0].reason)}。下方保留銀行原始流水，請至銀行對帳核對。</div>` : ''}
       ${view.unknownCount ? `<div class="bank-month-warning" role="status">此月份存在無法辨識的歷史交易，摘要可能不完整。</div>` : ''}
     </section>
     ${renderSummary(view)}
@@ -706,7 +890,8 @@
   function reconciliationVisibleItems(view) {
     const keyword = reconciliationFilters.keyword.trim().toLocaleLowerCase('zh-Hant');
     return view.items.filter((item) => {
-      if (reconciliationFilters.month && String(item.date || '').slice(0, 7) !== reconciliationFilters.month) return false;
+      if (reconciliationFilters.month && String(item.date || '').slice(0, 7) !== reconciliationFilters.month &&
+          !item.reviewMonths?.includes(reconciliationFilters.month)) return false;
       if (reconciliationFilters.status === 'attention' && item.statusGroup === 'normal') return false;
       if (!['all', 'attention'].includes(reconciliationFilters.status) && item.status !== reconciliationFilters.status) return false;
       if (reconciliationFilters.direction !== 'all' && item.direction !== reconciliationFilters.direction) return false;
@@ -1216,7 +1401,7 @@
   }
 
   window.addEventListener('kushe:data-updated', render);
-  window.KusheBanks = { activate, deactivate, render, payableDebitIssue };
+  window.KusheBanks = { activate, deactivate, render, payableDebitIssue, receiptReview };
 
   // P21: read-only KPI destinations; original calculations and save paths are unchanged.
 
