@@ -1205,6 +1205,14 @@
     box.setAttribute('aria-live','polite');
     const body=$('.erp-detail-body',form);
     const transfer=context.kind==='payment'||context.kind==='editPayment';
+    const invoiceWarning=transfer?document.createElement('div'):null;
+    if(invoiceWarning){
+      invoiceWarning.dataset.inputInvoiceReview='';
+      invoiceWarning.hidden=true;
+      invoiceWarning.tabIndex=-1;
+      invoiceWarning.setAttribute('role','alert');
+      body.prepend(invoiceWarning);
+    }
     const costs=transfer?null:document.createElement('div');
     if(costs){
       costs.dataset.subcontractCosts='';
@@ -1251,6 +1259,16 @@
         box.setAttribute('role','status');
         box.setAttribute('aria-live','polite');
       }
+      if(transfer){
+        const review=store.inputInvoiceReview({kind:'payment',payableId:context.payableId},data);
+        invoiceWarning.textContent=review.message;
+        invoiceWarning.hidden=!review.blocked;
+        if(review.blocked){
+          box.hidden=true;
+          $('button[type="submit"]',form).disabled=true;
+          return {blocked:true,warning:invoiceWarning};
+        }
+      }
       const result=subcontractReview(data,{...context,values});
       if(costs){
         const review=reviewCosts(data,{...context,values});
@@ -1283,10 +1301,10 @@
     refresh();
     // No remembered approval. Recheck on every attempt, including edits and Enter.
     return ()=>{
-      const {matches,number,blocked,costReview}=refresh();
+      const {matches,number,blocked,costReview,warning=box}=refresh();
       if(blocked){
-        box.focus({preventScroll:true});
-        box.scrollIntoView({block:'nearest',inline:'nearest'});
+        warning.focus({preventScroll:true});
+        warning.scrollIntoView({block:'nearest',inline:'nearest'});
         return false;
       }
       if(!matches.length && !costReview)return true;

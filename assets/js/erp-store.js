@@ -3770,14 +3770,14 @@
       &&[ ['amount',net], ['tax',tax], ['total',gross] ].every(([field,value])=>!hasOwn(row,field)||row[field]===value)
       &&inputInvoiceMatchesPayableAmount(row,payable);
   }
-  function legacyInvoicePayable(row) {
+  function legacyInvoicePayable(row, data=state) {
     const directId=String(row.sourceId||row.payableId||'').trim();
     if(directId){
       const referenceIds=[row.sourceId,row.payableId].map((value)=>String(value||'').trim()).filter(Boolean);
       if(new Set(referenceIds).size>1)return null;
-      const directMatches=state.payables.filter((item)=>String(item.id)===directId),direct=directMatches.length===1?directMatches[0]:null;
+      const directMatches=data.payables.filter((item)=>String(item.id)===directId),direct=directMatches.length===1?directMatches[0]:null;
       if(direct){
-        const invoiceVendor=normalizedMasterLabel(row.party||row.vendorName||state.vendors.find((vendor)=>String(vendor.id)===String(row.vendorId||row.vendor))?.name),payableVendor=normalizedMasterLabel(direct.vendorName||state.vendors.find((vendor)=>vendor.id===direct.vendor)?.name);
+        const invoiceVendor=normalizedMasterLabel(row.party||row.vendorName||data.vendors.find((vendor)=>String(vendor.id)===String(row.vendorId||row.vendor))?.name),payableVendor=normalizedMasterLabel(direct.vendorName||data.vendors.find((vendor)=>vendor.id===direct.vendor)?.name);
         const invoiceSourceNo=String(row.sourceNo||'').trim(),payableSourceNos=[direct.payableNo,direct.sourceNo].map((value)=>String(value||'').trim()).filter(Boolean);
         const vendorConflict=Boolean(invoiceVendor&&payableVendor&&invoiceVendor!==payableVendor),amountConflict=!inputInvoiceMatchesPayableAmount(row,direct),sourceConflict=Boolean(/^AP-/i.test(invoiceSourceNo)&&payableSourceNos.some((value)=>/^AP-/i.test(value))&&!payableSourceNos.includes(invoiceSourceNo));
         if(!vendorConflict&&!amountConflict&&!sourceConflict)return direct;
@@ -3788,7 +3788,7 @@
     if(!/進項/.test(String(row.type||''))&&row.invoiceType!=='input')return null;
     const party=normalizedMasterLabel(row.party||row.vendorName),sourceNo=String(row.sourceNo||'').trim(),amount=num(row.netAmount??row.amount);
     if(!party||!sourceNo||amount<=0)return null;
-    const matches=state.payables.filter((item)=>item.sourceType!=='material-monthly'&&normalizedMasterLabel(item.vendorName||state.vendors.find((vendor)=>vendor.id===item.vendor)?.name)===party&&[item.payableNo,item.sourceNo].some((value)=>String(value||'').trim()===sourceNo)&&num(item.amount)===amount);
+    const matches=data.payables.filter((item)=>item.sourceType!=='material-monthly'&&normalizedMasterLabel(item.vendorName||data.vendors.find((vendor)=>vendor.id===item.vendor)?.name)===party&&[item.payableNo,item.sourceNo].some((value)=>String(value||'').trim()===sourceNo)&&num(item.amount)===amount);
     return matches.length===1?matches[0]:null;
   }
   function normalizedInvoice(row) {
@@ -3815,6 +3815,102 @@
       if(!financial.valid)return {...row,financialIssue:financial.issues.join('；'),allowanceBlocked:true};
       return {...row,originalAmounts:{...financial.original},hasAllowance:financial.hasAllowance,netAmount:financial.effective.untaxed,taxAmount:financial.effective.tax,grossAmount:financial.effective.grossTotal,amount:financial.effective.untaxed,tax:financial.effective.tax,total:financial.effective.grossTotal,expectedFinancialSnapshot:financial.snapshot};
     });
+  }
+  // Compare raw purchase invoices, including old number aliases. Projected rows
+  // also contain virtual placeholders and may omit a legacy AP reference.
+  function inputInvoiceKey(value) {
+    return clean(value).normalize('NFKC').toUpperCase().replace(/[\s\u200B\uFEFF\-‐‑‒–—−]/gu,'');
+  }
+  function inputInvoiceReview(request, data=state) {
+    const payment=request.kind==='payment',id=clean(payment?request.payableId:request.sourceId);
+    const ok={blocked:false,message:''},stop=message=>({blocked:true,message});
+    const byId=new Map(),ambiguous=new Set();
+    for(const ap of data.payables){
+      const key=clean(ap.id);
+      if(byId.has(key))ambiguous.add(key);
+      byId.set(key,ap);
+    }
+    const target=byId.get(id);
+    if(!id || !target || ambiguous.has(id))return stop('無法核對進項發票的應付來源，請重新開啟原單。');
+    const key=inputInvoiceKey(request.invoiceNumber);
+    if(!payment){
+      if(invoiceStatus(request.status,request.invoiceNumber)!=='issued')return ok;
+      if(!key)return stop('已開票的進項發票必須填寫有效號碼。');
+    }
+    const distinct=values=>[...new Set(values.filter(Boolean))];
+    const refs=[],own=[],issues=[];
+    const add=(row,ap,header=false)=>{
+      const numbers=distinct([row.invoiceNumber,row.invoiceNo,header?'':row.number].map(inputInvoiceKey));
+      const status=header?row.invoiceStatus:row.status;
+      if(invoiceStatus(status,numbers[0])!=='issued')return;
+      const vendors=distinct([ap?.vendor,ap?.vendorId,row.vendorId,row.vendor].map(clean));
+      const name=normalizedMasterLabel(ap?.vendorName||row.party||row.vendorName);
+      const isTarget=ap===target;
+      if(isTarget && (vendors.length>1 || numbers.length!==1))issues.push('廠商或發票號碼不一致');
+      const sourceNo=clean(row.sourceNo);
+      if(isTarget && !header && /^AP-/i.test(sourceNo) && ap.payableNo &&
+          ![ap.payableNo,ap.sourceNo].map(clean).includes(sourceNo))issues.push('原應付單號不一致');
+      const ref={row,ap,numbers,vendors,name,header};
+      if(isTarget)own.push(ref);
+      else refs.push(ref);
+    };
+    for(const ap of data.payables){
+      if(clean(ap.invoiceNo)||clean(ap.invoiceNumber))add(ap,ap,true);
+    }
+    const editId=payment?'':clean(request.editId);
+    for(const row of data.invoices){
+      if(row.invoiceType==='output'||/銷項/.test(String(row.type||'')))continue;
+      if(row.invoiceType!=='input' && !/進項/.test(String(row.type||'')) &&
+          row.sourceType!=='payable' && !clean(row.payableId))continue;
+      if(editId && clean(row.id||row.invoiceId)===editId)continue;
+      if(invoiceStatus(row.status,[row.invoiceNumber,row.invoiceNo,row.number].map(clean).find(Boolean))!=='issued')continue;
+      const ids=distinct([row.sourceId,row.payableId].map(clean));
+      const direct=ids.length===1 && !ambiguous.has(ids[0]) && byId.get(ids[0]);
+      // Paired references include valid partial invoices. For old single links
+      // check both the saved ID and the AP inferred by the existing reader.
+      const paired=row.sourceType==='payable' && clean(row.sourceId) && clean(row.payableId);
+      const inferred=paired?null:legacyInvoicePayable(row,data);
+      if((ids.length>1 && ids.includes(id)) ||
+          (direct && inferred && direct!==inferred && (direct===target||inferred===target)))
+        issues.push('同一張發票指向不同應付單');
+      const ap=inferred||direct;
+      add(row,ap);
+    }
+    const keys=distinct(own.flatMap(ref=>ref.numbers));
+    if(!payment)keys.push(key);
+    if(!keys.length && !issues.length)return ok;
+    const vendorIds=distinct([target.vendor,target.vendorId,...own.flatMap(ref=>ref.vendors)].map(clean));
+    const vendorName=normalizedMasterLabel(target.vendorName||own.find(ref=>ref.name)?.name);
+    const conflicts=refs.filter(ref=>{
+      if(!ref.numbers.some(number=>keys.includes(number)))return false;
+      if(vendorIds.length && ref.vendors.length)return ref.vendors.some(v=>vendorIds.includes(v));
+      return !vendorName || !ref.name || vendorName===ref.name;
+    });
+    const details=({ap,row})=>{
+      const label=ap?.payableNo||ap?.sourceNo||row.sourceNo||'應付單號待核對';
+      const paid=Number(ap?.paid??0),amount=Number(ap?.amount);
+      const sum=ap && (data.payments||[]).filter(p=>clean(p.payableId)===clean(ap.id))
+        .reduce((total,p)=>total+Number(p.amount),0);
+      if(!Number.isSafeInteger(amount)||!Number.isSafeInteger(paid)||paid<0||paid>amount||sum!==paid)
+        return `${label}　已付及未付金額待核對`;
+      const money=n=>'$'+n.toLocaleString('zh-TW');
+      return `${label}　已付 ${money(paid)}　未付 ${money(amount-paid)}`;
+    };
+    if(conflicts.length){
+      const number=conflicts[0].numbers.find(n=>keys.includes(n));
+      const lines=distinct(conflicts.filter(ref=>ref.numbers.includes(number)).map(details));
+      return stop([`進項發票 ${number} 重複登錄，已暫停${payment?'付款':'儲存'}。`,
+        ...lines.slice(0,4),...(lines.length>4?[`另有 ${lines.length-4} 張應付單待核對。`]:[]),
+        '請核對廠商與原單。分期付款請沿用原應付單，合併開票請核對月結單。'].join('\n'));
+    }
+    // The same number on a header and its invoice is one reference.
+    if(own.filter(ref=>!ref.header).length>1 || new Set(keys).size>1)issues.push('應付單的進項發票紀錄不唯一');
+    if(issues.length)return stop(`進項發票來源待核對，${issues[0]}。\n${details({ap:target,row:target})}`);
+    return ok;
+  }
+  function requireInputInvoiceReview(request) {
+    const result=inputInvoiceReview(request);
+    if(result.blocked)throw new Error(result.message);
   }
   function inputInvoiceSelection(editId) {
     const key=clean(editId);
@@ -3879,6 +3975,8 @@
       if(!['未稅','含稅'].includes(taxMode)||!Number.isSafeInteger(entered)||entered!==(taxMode==='未稅'?payable.settlementNetAmount:payable.settlementGrossAmount))throw new Error('發票金額必須與已確認的月結對帳單相符');
       amounts={taxMode,netAmount:payable.settlementNetAmount,taxAmount:payable.settlementTaxAmount,grossAmount:payable.settlementGrossAmount};
     }else amounts=invoiceAmounts(values.taxMode,values.amount);
+    requireInputInvoiceReview({kind:'invoice',sourceId,invoiceNumber:number,status,editId:id});
+    if(hasOwn(row,'invoiceNo'))row.invoiceNo=number;
     if(!existing)state.invoices.unshift(row);
     Object.assign(row,{invoiceId:row.invoiceId||row.id,invoiceType:'input',type:'進項',invoiceNumber:number,number,invoiceDate:values.invoiceDate||payable.date||businessDate(new Date(now)),date:values.invoiceDate||payable.date||businessDate(new Date(now)),customerId:'',vendorId:payable.vendor||'',vendor:payable.vendor||'',projectId:payable.project||'',project:payable.project||'',party:payable.vendorName||'',projectName:payable.projectName||'',sourceType:'payable',sourceId:payable.id,payableId:payable.id,sourceNo:payable.payableNo||payable.sourceNo||'',...amounts,amount:amounts.netAmount,tax:amounts.taxAmount,total:amounts.grossAmount,status,note:String(values.note||''),updatedAt:now});
     persist(`${existing?'更新':'新增'}進項發票 ${row.sourceNo}`);return row;
@@ -5567,6 +5665,7 @@
     if (!payable) throw new Error('找不到這筆應付帳款');
     requireClosedMonthlyMaterialPayable(payable);
     requireSubcontractPaymentSource(payable, values);
+    requireInputInvoiceReview({kind:'payment',payableId:payable.id});
     payableWriteBaseline(payable);
     const amount=Math.round(num(values.amount)),fee=Math.max(0,Math.round(num(values.fee))),outstanding=Math.max(0,num(payable.amount)-num(payable.paid));
     if (amount<=0 || amount>outstanding) throw new Error('本次付款不可超過未付金額');
@@ -5612,6 +5711,7 @@
     const payableMatches=state.payables.filter((row)=>String(row.id||'')===String(payment.payableId||''));if(payableMatches.length!==1)throw new Error(payableMatches.length?'對應應付帳款不唯一，已停止修改':'找不到這筆應付帳款');const payable=payableMatches[0];
     requireClosedMonthlyMaterialPayable(payable);
     requireSubcontractPaymentSource(payable, values);
+    requireInputInvoiceReview({kind:'payment',payableId:payable.id});
     payableWriteBaseline(payable);
     values={...values,fee:values.fee===undefined?payment.fee:values.fee,feePayer:values.feePayer===undefined?payment.feePayer:values.feePayer};
     paymentIntentFingerprint('payable',{...values,payableId:payment.payableId},payment.date);
@@ -9905,7 +10005,7 @@
     };
   }
   const rawStore={ commissionCorrectionPreview, commissionCorrectionReviews, createCommissionCorrectionReview, p33Oct07CommissionRepairPreview, p33Oct07CommissionRepair, externalBillingContext, externalBillingDocumentIndex, saveExternalBillingDocument, archiveExternalBillingDocument, historicalQuotationChoices, billingDocumentState, billingDocumentLines, saveHistoricalBillingDetails, dailyDraftSnapshot, dailyDraftReview, receivableChequeRows, receivableChequeCapacity, receivableChequeSnapshot, saveReceivableCheque, cancelReceivableCheque, clearReceivableCheque, dailyBillingLinkRepairPreview, repairDailyBillingLinks, saveSystemSettings, load, masterOptions, materialVendorOptions, CUSTOMER_DEDUCTION_CATEGORIES, receiptCashAmount, receiptDeductionAmount, receiptSettlementAmount, receiptDeductions, projectCustomerDeductions, projectCustomerDeductionCost, payrollHistoryLock, payrollPaymentTruth, financialIntegrityAudit, financialIntegrityPhase2Audit, dailyLogPayrollDeleteLock, commissionBillingLink, saveCommission, deleteCommission, saveDailyBatch, dailyUnbilledEditPreview, saveDailyUnbilledItems, deleteDailyBatch, dailyManualItems, unbilledWork, dailyWorkAmount, taxValues, grossFromUntaxed, projectCommissionBasisAmounts, calculateBilling, billingCollectionDefaults, planBillingCollection, nextBillingNumber, createBilling, billingEditable, billingDeletable, updateBilling, deleteBilling, receivableAccountingDeletePreview, deleteReceivableAccounting, billingReceiptState, addReceipt, updateReceipt, deleteReceipt, completeEmployeeCashHandover, cancelEmployeeCashHandover, addRetentionReceipt, updateRetentionReceipt, deleteRetentionReceipt, nextPayableNumber, savePayable, payableDeletePreview, deletePayable, materialPayableTestCleanupPreview, cleanupMaterialPayableTestData, mergedPayableRepairPreview, repairMergedPayableHistory, addPayablePayment, updatePayablePayment, deletePayablePayment, monthlyPayrollGroups, salaryPaymentSummary, salaryPaymentPlan, employeePerformanceSummary, commissionHouseAllocations, commissionReleasePool, projectCommissionSettlementPreview, commissionSettlementLock, dailyLogCommissionSettlementLock, payrollAdjustmentSnapshot, updatePayrollAdjustments, addSalaryPayment, updateSalaryPayment, deleteSalaryPayment, addProjectCommissionSettlement, deleteProjectCommissionSettlement, updateBillingInvoice, invoiceAmounts, invoiceRows, saveInvoice, saveCustomer, customerDeletePreview, deleteCustomer, companyProjectDefaults, saveProject, projectDeletePreview, deleteProject, projectMergePreview, mergeProject, saveEmployee, employeeUsage, deleteEmployee, saveVendor, saveMaterial, deleteMaterial, materialInventorySummary, setMaterialOpeningStock, addInventoryReceipt, inventoryReceiptPayablePreview, recordInventoryReceiptPayable, saveMaterialUsage, assignMaterialUsageEmployee, deleteMaterialUsage, saveProjectCost, deleteProjectCost, quotationTotals, nextQuotationNumber, quotationPriceFor, saveQuotationPrice, saveQuotationBundle, saveQuotationUnitPreset, quotationPublicNotePresets, saveQuotationPublicNotePreset, deleteQuotationPublicNotePreset, saveQuotation, setQuotationStatus, quotationUsage, deleteQuotation, cancelQuotationConfirmation, createQuotationRevision, saveQuotationTemplate, confirmedQuotationItems, projectPricingMode, contractSources, billedContractAmount, num };
-  Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows,inputInvoiceSourceIds,customerDisplayName,confirmedBillingCustomerId});
+  Object.assign(rawStore,{billingFinancialState,receivableFinancialState,billingAllowancePreview,postBillingAllowance,reverseBillingAllowance,allowanceAccountingRows,invoiceAllowanceRows,inputInvoiceSourceIds,inputInvoiceReview,customerDisplayName,confirmedBillingCustomerId});
   Object.assign(rawStore,{commissionAgreementScopes,createCommissionAgreement,commissionFinalizationPreview,finalizeCommissionAgreements,cancelCommissionAgreement});
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});

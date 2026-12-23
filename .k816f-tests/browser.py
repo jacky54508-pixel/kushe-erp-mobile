@@ -65,7 +65,7 @@ FIXTURE = """() => {
     return value;
   }
   const data = freeze({
-    payables,payments,bankTransactions,projectCosts:[cost,other],
+    payables,payments,bankTransactions,invoices:[],projectCosts:[cost,other],
     projects:[{id:'P',name:common.projectName},{id:'Q',name:'另一案場'}],
     vendors:[{id:'V',name:common.vendorName},{id:'W',name:'另一廠商'}],
     banks:[{id:'BANK',name:'合成銀行'}],materials:[],materialUsages:[],inventoryReceipts:[]
@@ -77,6 +77,7 @@ FIXTURE = """() => {
     throw new Error('SYNTHETIC-STOP');
   };
   window.KuSheERPStore = Object.freeze({
+    inputInvoiceReview:window.KuSheERPStore.inputInvoiceReview,
     subcontractPaymentIssue:window.KuSheERPStore.subcontractPaymentIssue,
     subcontractPaymentSnapshot:window.KuSheERPStore.subcontractPaymentSnapshot,
     getState:()=>data,masterOptions:key=>data[key],num:value=>Number(value)||0,

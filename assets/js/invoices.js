@@ -37,16 +37,22 @@
     }
     const selected=payables[0]?.id||'';
     const overlay=document.createElement('div');overlay.className='erp-detail-overlay';
-    overlay.innerHTML=`<section class="erp-detail-card receipt-card invoice-editor-card" role="dialog" aria-modal="true"><header><div><span>進項發票</span><h2>${savedRow?'編輯進項發票':'新增進項發票'}</h2><p>${row?'依原應付來源登錄發票。':'選擇應付來源後，請核對帶入的計價金額。'}</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="inputInvoiceForm"><div class="erp-detail-body"><div class="receipt-form-grid"><label><span>來源應付</span><select name="sourceId" required ${row?'disabled':''}><option value="">請選擇應付來源</option>${optionRows(payables,selected,(item)=>`${item.vendorName||item.payableNo||'應付'}｜${item.payableNo||item.sourceNo||''}｜${money(item.amount)}`)}</select></label><label><span>稅額模式</span><select name="taxMode"><option value="未稅" ${row?.taxMode!=='含稅'?'selected':''}>未稅</option><option value="含稅" ${row?.taxMode==='含稅'?'selected':''}>含稅</option></select></label><label><span>計價金額</span><input name="amount" type="number" min="0" step="1" value="${esc(row?(row.taxMode==='含稅'?row.grossAmount:row.netAmount):(payables.find((item)=>item.id===selected)?.amount||0))}" required></label><label><span>發票狀態</span><select name="status"><option value="pending" ${!row||row.status==='pending'?'selected':''}>待開票</option><option value="issued" ${row?.status==='issued'?'selected':''}>已開票</option><option value="void" ${row?.status==='void'?'selected':''}>作廢</option></select></label><label><span>發票號碼</span><input name="invoiceNumber" value="${esc(row?.invoiceNumber||'')}"></label><label><span>發票日期</span><input name="invoiceDate" type="date" value="${esc(row?.invoiceDate||today())}"></label><label class="payable-note-field"><span>備註</span><input name="note" value="${esc(row?.note||'')}"></label></div><div class="billing-detail-summary"><span>未稅金額<b id="invoiceNet">$0</b></span><span>稅額<b id="invoiceTax">$0</b></span><span>含稅金額<b id="invoiceGross">$0</b></span></div><p data-monthly-invoice-note class="payable-fee-hint" hidden></p></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">儲存發票</button></footer></form></section>`;
+    overlay.innerHTML=`<section class="erp-detail-card receipt-card invoice-editor-card" role="dialog" aria-modal="true"><header><div><span>進項發票</span><h2>${savedRow?'編輯進項發票':'新增進項發票'}</h2><p>${row?'依原應付來源登錄發票。':'選擇應付來源後，請核對帶入的計價金額。'}</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="inputInvoiceForm"><div class="erp-detail-body"><div class="receipt-form-grid"><label><span>來源應付</span><select name="sourceId" required ${row?'disabled':''}><option value="">請選擇應付來源</option>${optionRows(payables,selected,(item)=>`${item.vendorName||item.payableNo||'應付'}｜${item.payableNo||item.sourceNo||''}｜${money(item.amount)}`)}</select></label><label><span>稅額模式</span><select name="taxMode"><option value="未稅" ${row?.taxMode!=='含稅'?'selected':''}>未稅</option><option value="含稅" ${row?.taxMode==='含稅'?'selected':''}>含稅</option></select></label><label><span>計價金額</span><input name="amount" type="number" min="0" step="1" value="${esc(row?(row.taxMode==='含稅'?row.grossAmount:row.netAmount):(payables.find((item)=>item.id===selected)?.amount||0))}" required></label><label><span>發票狀態</span><select name="status"><option value="pending" ${!row||row.status==='pending'?'selected':''}>待開票</option><option value="issued" ${row?.status==='issued'?'selected':''}>已開票</option><option value="void" ${row?.status==='void'?'selected':''}>作廢</option></select></label><label><span>發票號碼</span><input name="invoiceNumber" value="${esc(row?.invoiceNumber||row?.invoiceNo||row?.number||'')}"></label><label><span>發票日期</span><input name="invoiceDate" type="date" value="${esc(row?.invoiceDate||today())}"></label><label class="payable-note-field"><span>備註</span><input name="note" value="${esc(row?.note||'')}"></label></div><div class="billing-detail-summary"><span>未稅金額<b id="invoiceNet">$0</b></span><span>稅額<b id="invoiceTax">$0</b></span><span>含稅金額<b id="invoiceGross">$0</b></span></div><p data-monthly-invoice-note class="payable-fee-hint" hidden></p><div data-input-invoice-review role="alert" hidden></div></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">儲存發票</button></footer></form></section>`;
     document.body.appendChild(overlay);$$('[data-close-detail]',overlay).forEach((button)=>button.onclick=closeModal);const form=$('#inputInvoiceForm',overlay);
     const source=form.elements.sourceId,mode=form.elements.taxMode,amount=form.elements.amount;
     const note=$('[data-monthly-invoice-note]',form),submit=$('button[type="submit"]',form);
+    const warning=$('[data-input-invoice-review]',form),editId=savedRow?row.id:'';
+    let saving=false;
     const refresh=()=>{
       const payable=payables.find((item)=>String(item.id)===source.value);
       const monthly=payable?.sourceType==='material-monthly';
       amount.readOnly=monthly;
       note.hidden=true;
-      submit.disabled=!payable;
+      const review=payable && store.inputInvoiceReview({kind:'invoice',sourceId:source.value,editId,
+        invoiceNumber:form.elements.invoiceNumber.value,status:form.elements.status.value});
+      warning.textContent=review?.message||'';
+      warning.hidden=!review?.blocked;
+      submit.disabled=saving || !payable || Boolean(review?.blocked);
       let values;
       if(monthly){
         try {
@@ -82,8 +88,27 @@
     };
     mode.addEventListener('input',refresh);
     amount.addEventListener('input',refresh);
+    for(const field of [form.elements.invoiceNumber,form.elements.status]){
+      field.addEventListener('input',refresh);
+      field.addEventListener('change',refresh);
+    }
     refresh();
-    form.onsubmit=async(event)=>{event.preventDefault();const button=$('button[type="submit"]',form);button.disabled=true;try{await store.saveInvoice({...Object.fromEntries(new FormData(form).entries()),sourceId:source.value,invoiceType:'input'},row?.virtual?'':row?.id||'');closeModal();render();window.KushePhase1.toast('進項發票已儲存')}catch(error){window.KushePhase1.toast(error.message||String(error));button.disabled=false}};
+    form.onsubmit=async(event)=>{
+      event.preventDefault();
+      refresh();
+      if(submit.disabled)return;
+      saving=true;
+      submit.disabled=true;
+      try{
+        await store.saveInvoice({...Object.fromEntries(new FormData(form).entries()),sourceId:source.value,invoiceType:'input'},editId);
+      }catch(error){
+        saving=false;
+        refresh();
+        window.KushePhase1.toast(error.message||String(error));
+        return;
+      }
+      closeModal();render();window.KushePhase1.toast('進項發票已儲存');
+    };
   }
   function mobileInvoiceCard(row){
     const meta=[['日期',row.invoiceDate||''],['未稅',money(row.netAmount)],['稅額',money(row.taxAmount)],['類型',row.typeText],['來源',row.sourceText],['案場／用途',row.projectPurpose]].filter(([,value])=>value&&value!=='—');

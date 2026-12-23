@@ -1,0 +1,23 @@
+.erp-detail-body [data-input-invoice-review][hidden] { display:none !important; }
+.erp-detail-body [data-input-invoice-review]:not([hidden]) {
+  display:block;
+  grid-column:1 / -1;
+  min-width:0;
+  max-width:100%;
+  box-sizing:border-box;
+  margin:10px 0;
+  padding:12px 14px;
+  white-space:pre-line;
+  overflow-wrap:anywhere;
+  font-size:14px;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+  line-height:1.6;
+  color:#842b1c;
+  background:#fff4f1;
+  border:1px solid #e3a89b;
+  border-left:4px solid #b63720;
+  border-radius:10px;
+  scroll-margin-block:12px;
+}
+.erp-detail-body [data-input-invoice-review]:focus { outline:2px solid #135b84; outline-offset:2px; }

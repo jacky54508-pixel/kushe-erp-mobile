@@ -58,12 +58,14 @@ async function ordinaryInvoices() {
   assert.equal(edited.id, issued.id);
   assert.equal(edited.note, 'SYN-K47 EDIT');
   // Deliberately entered amounts remain editable against the same original AP.
-  const partial = await c.call('saveInvoice', entry(A, 801));
+  await rejectsUnchanged(c, entry(A, 801)); // A second AP cannot reuse B's number.
+  const separate = {invoiceNumber: 'ZZ00000048'};
+  const partial = await c.call('saveInvoice', entry(A, 801, separate));
   assert.deepEqual(ids(c, partial.id), [A]);
   const rows = record(c.call('invoiceRows'));
   assert(!rows.some(row => row.virtual && row.sourceId === A));
-  await rejectsUnchanged(c, entry(A,1000));
-  await c.call('saveInvoice', entry(A,1000), partial.id);
+  await rejectsUnchanged(c, entry(A,1000, separate));
+  await c.call('saveInvoice', entry(A,1000, separate), partial.id);
   assert.deepEqual(c.state().payables, original.payables);
   assert.deepEqual(c.state().bankTransactions, original.bankTransactions);
   assert.equal(c.prohibited.length, 0);

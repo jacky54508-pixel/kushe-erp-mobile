@@ -1,0 +1,94 @@
+name: K81.6M duplicate input invoice and payable payment guard
+on:
+  push:
+    branches: [codex/k81-6m-input-invoice-guard-20261223]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  input-invoice-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=7d537101963c7660efba7252787e6458dc2edeb4
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816m-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816m-paths"
+          .github/workflows/k816m-input-invoice-guard.yml
+          .k47-tests/input_invoice.cjs
+          .k816f-tests/browser.py
+          .k816m-tests/browser.py
+          .k816m-tests/guard.cjs
+          assets/css/input-invoice-review.css
+          assets/js/erp-store.js
+          assets/js/invoices.js
+          assets/js/payables.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          0d0e36aa2cd7c90986f409796cb68b300cb3d5b66540c733eec8a65d771ae912  .k47-tests/input_invoice.cjs
+          f496bb15807b22f66825b0429004ed76a4e2ed3e3682c6187a2b1d1143a9de82  .k816f-tests/browser.py
+          413e6e821e1334f2fe93474ea85df80fff940ef95a020b6e4572c6d2319c4a1c  .k816m-tests/browser.py
+          041d9bef6ee9bcbc8960081595b1b95b20b5b5097e3af8863d0e8775b9efd1f9  .k816m-tests/guard.cjs
+          66f3b71b1394450ed1003b0805a6693dca4a2a89ffbe1c744b84028efa5421bc  assets/css/input-invoice-review.css
+          74dabbdb352348abd7e033c688cdbf960521f79be743b86d553a71bbcd508b7d  assets/js/erp-store.js
+          055777a2c84c6fb403dc5218737aac3f4b146eb22ca6a9a0af9f92cdbc27dc2d  assets/js/invoices.js
+          c1fab4262e91f2bb1c034b48e4eff23c0027094e09c9a157defe270cce91c60b  assets/js/payables.js
+          103b9bb710e3bca9a658d7a1cf242c3a200da0f8471397cdf0541f8311670349  index.html
+          HASHES
+          git diff --exit-code "$parent" HEAD -- assets/js/{banks,cloud-sync,dashboard,projects,reports}.js .github/workflows/pages.yml
+          for f in assets/js/{erp-store,invoices,payables}.js .k816m-tests/*.cjs .k47-tests/input_invoice.cjs; do node --check "$f"; done
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce one invoice billed and paid twice in isolated K81.6K
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          old=$(mktemp -d)
+          git archive 7d537101963c7660efba7252787e6458dc2edeb4 assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
+          cd "$old"
+          node "$root/.k816m-tests/guard.cjs" --baseline
+      - name: Verify duplicate guards, installments, reversals and financial regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k816m-tests/guard.cjs .k816k-tests/cash.cjs .k816j-tests/profit.cjs .k816i-tests/costs.cjs .k816h-tests/source.cjs .k816f-tests/*.cjs .k816e-tests/*.cjs .k816c-tests/*.cjs .k816a-tests/*.cjs .k815-tests/*.cjs .k814-tests/periods.cjs .k813-tests/{payables,views,cheques,payroll,cloud}.cjs .k812{a,b,c,d}-tests/*.cjs .k811-tests/{progress,history}.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs; do
+            node "$suite"
+          done
+      - name: Verify offline desktop and mobile views with synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .k816m-tests/browser.py
+          python .k816k-tests/browser.py
+          python .k816j-tests/browser.py
+          python .k816i-tests/browser.py
+          python .k816h-tests/browser.py
+          python .k816f-tests/browser.py
+          python .k816e-tests/browser.py
+          python .k816c-tests/browser.py
+          python .k816a-tests/browser.py
+          python .k815-tests/browser.py
