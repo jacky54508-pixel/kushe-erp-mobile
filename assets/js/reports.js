@@ -75,7 +75,7 @@
       </section>
       <section class="commission-kpis reports-kpis" aria-label="本期營運總覽">
         <article data-kpi="reports.revenue" role="button" tabindex="0" aria-label="查看本期未稅營業額對應明細" aria-expanded="false"><span>本期未稅營業額</span><strong>${money(revenue)}</strong><small>${Number.isFinite(revenue)?esc(selectedMonth)+' 原請款＋本期折讓／撤銷':'請展開明細核對未稅金額'}</small></article>
-        <article class="is-success" data-kpi="reports.received" role="button" tabindex="0" aria-label="查看本期實收本金對應明細" aria-expanded="false"><span>本期實收本金</span><strong>${money(snapshot.collected)}</strong><small>依正式收款辨識</small></article>
+        <article class="${Number.isFinite(snapshot.collected)?'is-success':'is-warning'}" data-kpi="reports.received" role="button" tabindex="0" aria-label="查看本期實收本金對應明細" aria-expanded="false"><span>本期實收本金</span><strong>${money(snapshot.collected)}</strong><small>${Number.isFinite(snapshot.collected)?'依正式收款辨識':'收款明細缺漏，請展開核對原單'}</small></article>
         <article data-kpi="reports.payroll" role="button" tabindex="0" aria-label="查看本期薪資總額對應明細" aria-expanded="false"><span>本期薪資總額</span><strong>${money(payroll.total)}</strong><small>${Number.isNaN(payroll.total)?'出勤或抽成來源有疑義':payroll.count+' 組員工月份'}</small></article>
         <article class="is-warning" data-kpi="reports.unpaid" role="button" tabindex="0" aria-label="查看本期薪資未付對應明細" aria-expanded="false"><span>本期薪資未付</span><strong>${money(payroll.outstanding)}</strong><small>已付 ${money(payroll.paid)}</small></article>
         <article class="is-warning" data-kpi="reports.ar" role="button" tabindex="0" aria-label="查看目前未收帳款對應明細" aria-expanded="false"><span>目前未收帳款</span><strong>${money(snapshot.outstandingAR)}</strong><small>即時餘額，不是月底快照</small></article>
