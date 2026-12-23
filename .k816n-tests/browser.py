@@ -105,6 +105,17 @@ def project(page):
     a, b = (form.locator(f'[data-settlement-house="{key}"]') for key in ('A', 'B'))
     assert a.is_visible() and a.is_disabled() and not a.is_checked()
     assert b.is_visible() and b.is_enabled() and b.is_checked()
+    assert form.locator('.project-settlement-body').evaluate('''body => {
+      const rect = s => body.querySelector(s).getBoundingClientRect();
+      return rect('.project-settlement-houses').bottom <= rect('.project-settlement-payment').top
+        && body.scrollWidth <= body.clientWidth + 2;
+    }''')
+    b.click()
+    assert not b.is_checked() and not a.is_checked()
+    assert amount(form.locator('.project-settlement-summary strong')) == 0
+    assert form.locator('button[type=submit]').is_disabled()
+    form.locator('[data-settlement-select-all]').click()
+    assert b.is_checked() and not a.is_checked()
     assert amount(form.locator('.project-settlement-summary strong')) == 300
     assert not form.locator('.project-settlement-blockers').count()
     assert form.locator('button[type=submit]').is_enabled()

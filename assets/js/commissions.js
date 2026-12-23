@@ -451,16 +451,16 @@
     if(group.settledCount>0)return {label:'部分已發',className:'is-unsettled'};
     return {label:'待發',className:'is-unsettled'};
   }
-  function renderProjectCommissionSettlementDrawer(employeeId=filters.employee,projectId=filters.project) {
+  function renderProjectCommissionSettlementDrawer(employeeId=filters.employee,projectId=filters.project,initialSelection=true) {
     const layer=$('#commissionDrawerLayer');if(!layer)return;
     const state=store.getState(),employee=String(employeeId||''),project=String(projectId||'');
     let preview=null;try{if(employee&&project)preview=store.projectCommissionSettlementPreview(employee,project,[])}catch(_error){preview=null}
     const groups=settlementHouseGroups(preview);
     const conflicts=(preview?.availableAllocations||[]).filter(row=>row.sourceConflict);
     const availableKeys=new Set(groups.flatMap((group)=>group.selectionKeys));
-    if(!settlementSelectionKeys.size)availableKeys.forEach((key)=>settlementSelectionKeys.add(key));
+    if(initialSelection && !settlementSelectionKeys.size)availableKeys.forEach((key)=>settlementSelectionKeys.add(key));
     [...settlementSelectionKeys].forEach((key)=>{if(!availableKeys.has(key))settlementSelectionKeys.delete(key)});
-    const selected=[...settlementSelectionKeys],selectedPreview=employee&&project?store.projectCommissionSettlementPreview(employee,project,selected):null;
+    const selected=[...settlementSelectionKeys],selectedPreview=employee&&project&&selected.length?store.projectCommissionSettlementPreview(employee,project,selected):null;
     const blockers=selectedPreview?.blockers||[],total=selectedPreview?.total||0;
     settlementDrawerActive=true;layer.dataset.drawerMode='settlement';
     layer.innerHTML=`<aside class="commission-drawer project-settlement-drawer" role="dialog" aria-modal="true" aria-labelledby="projectSettlementTitle">
@@ -495,7 +495,9 @@
     $$('[data-settlement-house]',form).forEach((input)=>input.addEventListener('change',()=>{
       const group=groups.find((item)=>item.house===input.dataset.settlementHouse);if(!group)return;
       group.selectionKeys.forEach((key)=>input.checked?settlementSelectionKeys.add(key):settlementSelectionKeys.delete(key));
-      renderProjectCommissionSettlementDrawer(employee,project);
+      // An empty manual selection must stay empty. The Store's empty
+      // preview request otherwise means all available shares.
+      renderProjectCommissionSettlementDrawer(employee,project,false);
     }));
     $('[data-settlement-select-all]',form)?.addEventListener('click',()=>{settlementSelectionKeys=new Set(groups.flatMap((group)=>group.selectionKeys));renderProjectCommissionSettlementDrawer(employee,project)});
     $$('[data-settlement-close]',form).forEach((button)=>button.addEventListener('click',closeProjectCommissionSettlementDrawer));
