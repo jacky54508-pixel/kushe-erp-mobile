@@ -1022,6 +1022,35 @@
   const isSubcontract = row => subcontractCategory(row?.category) &&
     ['','manual-payable','manual','project-cost'].includes(apText(row?.sourceType));
 
+  // Check the original links independently of the draft date, amount or category.
+  // An edit with no surviving pointer could otherwise create a second payable.
+  function costEditIssue(data, {costId, originalSubcontract, values}) {
+    if(!costId)return '';
+    const rows=data.projectCosts || [], originals=rows.filter(row=>apText(row.id)===costId);
+    if(!originalSubcontract && !subcontractCategory(values.category) &&
+        !originals.some(row=>subcontractCategory(row.category)))return '';
+    if(originals.length!==1 || originals[0].id!==costId)
+      return '已暫停儲存。無法唯一辨識原外包成本，請重新開啟原單核對。';
+    const cost=originals[0], apId=apText(cost.payableId);
+    const bills=(data.payables || []).filter(row=>
+      (apId && apText(row.id)===apId) || apText(row.sourceId)===costId);
+    const bill=bills[0];
+    if(cost.createPayable || apId || bills.length){
+      if(cost.createPayable!==true || !apId || cost.payableId!==apId || bills.length!==1 ||
+          bill.id!==apId || bill.sourceType!=='project-cost' || bill.sourceId!==costId ||
+          rows.some(row=>row!==cost && apText(row.payableId)===apId) || bill.usageIds?.length ||
+          [data.materialUsages,data.inventoryReceipts].some(list=>list?.some(row=>apText(row.payableId)===apId)))
+        return '已暫停儲存。原外包成本與應付單無法一一對應，請先核對原單，避免重複建立或誤改應付。';
+    }
+    // The writer preserves legacy aliases when assigning the selected vendor/project.
+    for(const [key,label] of [['vendor','廠商'],['project','案場']]){
+      const alias=key+'Id';
+      if([cost,values.createPayable && bill].some(row=>apText(row?.[alias]) && row[alias]!==values[key]))
+        return `已暫停儲存。所選${label}與原單保留的${label}編號不符，請先核對原單。`;
+    }
+    return '';
+  }
+
   // Similar costs are leads for review, never proof that two jobs are the same.
   // An unsynchronised cost is still a cost, even when no payable exists.
   function reviewCosts(data, {kind, costId, values = {}}) {
@@ -1197,7 +1226,13 @@
     }
     function refresh(){
       const data=store.getState();
-      const issue=transfer && sourceIssue(data);
+      const values=transfer?{}:Object.fromEntries(new FormData(form));
+      if(context.kind==='cost'){
+        values.project=context.project;
+        values.createPayable=form.elements.createPayable.checked;
+      }
+      const issue=transfer ? sourceIssue(data) :
+        context.kind==='cost' && costEditIssue(data,{...context,values});
       if(issue){
         // This is a broken source, not a similar bill that can be confirmed.
         box.dataset.subcontractIssue='';
@@ -1205,13 +1240,14 @@
         box.setAttribute('aria-live','assertive');
         box.textContent=issue;
         box.hidden=false;
-        $('button[type="submit"]',form).disabled=true;
+        if(transfer)$('button[type="submit"]',form).disabled=true;
+        if(costs){costs.hidden=true;costs.replaceChildren()}
         return {blocked:true};
       }
-      const values=transfer?{}:Object.fromEntries(new FormData(form));
-      if(context.kind==='cost'){
-        values.project=context.project;
-        values.createPayable=form.elements.createPayable.checked;
+      if(!transfer && box.hasAttribute('data-subcontract-issue')){
+        delete box.dataset.subcontractIssue;
+        box.setAttribute('role','status');
+        box.setAttribute('aria-live','polite');
       }
       const result=subcontractReview(data,{...context,values});
       if(costs){
@@ -1271,7 +1307,7 @@
       return false;
     };
   }
-  window.KusheSubcontract=Object.freeze({review:subcontractReview,reviewCosts,subcontractCategory,bind:bindSubcontractReview});
+  window.KusheSubcontract=Object.freeze({review:subcontractReview,reviewCosts,costEditIssue,subcontractCategory,bind:bindSubcontractReview});
 
   function openNewPayable() {
     const state = store.getState();

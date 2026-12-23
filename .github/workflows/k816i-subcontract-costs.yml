@@ -22,7 +22,9 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           parent=b0fd72749e2a03cca3fcfb8a2cb16756c8f1b83b
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          first=004793979ea2c29ba467069238b66fc6ec81e8d3
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
           git diff --check "$parent" HEAD
           git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816i-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816i-paths"
@@ -37,11 +39,11 @@ jobs:
           PATHS
           sha256sum --check - <<'HASHES'
           db2a4240aad19a1d7a32c764e661d0426895c64db6987d87abc49bef47664674  .k816f-tests/browser.py
-          de36324c68377f25ee5da940376a81fdbdb5d98d56beffbde9bce108de0ab8d9  .k816i-tests/browser.py
-          f89503d0230f91d7c86e7735135d0c2edc3f73d1e1ddba4ea014839566043169  .k816i-tests/costs.cjs
+          5dff355540de0a5b093f40ff197ab0ee924e08249bb17e706c077d8fe6e6d11c  .k816i-tests/browser.py
+          955614565ded99d3373409fe429fcb3f41bbe318059ba5978d4561d0b77a88a1  .k816i-tests/costs.cjs
           dda9d2c0bbd6454907b6f2f3de063a1045efc04e485e3166c595cb5c4bff2208  assets/css/subcontract-review.css
-          2372e39fd979f7d2b9ef1fa3af60947fced01489aa67a7352cf6d88959cc22d2  assets/js/payables.js
-          0e6429182e51514fb584235c821ded03810e313ab22119dd39859e240b04eff9  assets/js/projects.js
+          cf98f42b8c29282450477044b3b1fc3f70e59af90c58e5469db54f2843e3fb50  assets/js/payables.js
+          43d1a340eee0fc48d4b6e4938b3926b699a876b190f8fa14419e44737f5f825d  assets/js/projects.js
           ff064c19dd1c60fab37ff7df2ffa19de9ded6a38f2ce73364417297bb648994a  index.html
           HASHES
           git diff --exit-code "$parent" HEAD -- assets/js/erp-store.js assets/js/dashboard.js assets/js/reports.js

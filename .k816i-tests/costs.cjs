@@ -38,8 +38,52 @@ async function baseline() {
   await b.call('saveProjectCost',cost().values);
   assert.equal(costs(),3000);
   assert.deepEqual(b.state().payables.map(p=>p.amount),[1500]);
-  assert.deepEqual([...a.prohibited,...b.prohibited],[]);
-  console.log('Reproduced K81.6H manual AP without cost, missed standalone cost and duplicate 1500 + 1500');
+  const damaged=b.state(), linked=damaged.projectCosts.find(row=>row.createPayable);
+  linked.payableId='';
+  damaged.payables[0].sourceId='';
+  const c=await boot(damaged);
+  const edit=cost({amount:'1700'},linked.id);
+  assert.equal(review(c.call('getState'),edit).matches.length,0);
+  await c.call('saveProjectCost',edit.values,linked.id);
+  assert.deepEqual(c.state().payables.map(p=>p.amount).sort(),[1500,1700]);
+  assert.deepEqual([...a.prohibited,...b.prohibited,...c.prohibited],[]);
+  console.log('Reproduced K81.6H manual AP without cost, duplicate 1500 + 1500, disconnected AP 1500 + 1700');
+}
+
+function edits(h,id) {
+  const {costEditIssue}=readers(h);
+  let count=0;
+  function exercise(change, expected, patch={}) {
+    const s=h.state(), c=s.projectCosts.find(row=>row.id===id), p=s.payables[0];
+    change(c,p,s);
+    const req=cost({amount:'1700',...patch},id), before=structuredClone([s,req]);
+    const issue=costEditIssue(s,req);
+    if(expected)assert.match(issue,expected);
+    else assert.equal(issue,'');
+    assert.deepEqual([s,req],before);
+    count++;
+  }
+  exercise(()=>{},null);
+  exercise(()=>{},null,{vendor:otherVendor});
+  exercise(()=>{},null,{createPayable:false});
+  for (const damage of [
+    (c,p)=>{c.payableId='';p.sourceId='';},
+    (c,p,s)=>{s.payables=[];}, c=>{c.payableId='';},
+    (c,p)=>{p.sourceId='';}, c=>{c.createPayable=false;},
+    (c,p)=>{p.sourceType='manual-payable';},
+    (c,p,s)=>{s.payables.push({...p,id:'SECOND'});},
+    (c,p,s)=>{s.projectCosts.push({...c,id:'ALSO'});},
+    (c,p,s)=>{s.materialUsages=[{payableId:p.id}];}
+  ]) exercise(damage,/一一對應/);
+  exercise((c,p,s)=>{s.projectCosts.push({...c});},/唯一辨識/);
+  exercise((c,p,s)=>{s.projectCosts=[];},/唯一辨識/);
+  exercise((c,p)=>{c.payableId='';p.sourceId='';},/一一對應/,{category:'運費',createPayable:false});
+  exercise(c=>{c.vendorId=vendor;},/廠商編號/,{vendor:otherVendor});
+  exercise((c,p)=>{p.vendorId=vendor;},/廠商編號/,{vendor:otherVendor});
+  exercise(c=>{c.projectId=second;},/案場編號/);
+  exercise(c=>{c.vendorId=vendor;},null);
+  exercise((c,p,s)=>{c.createPayable=false;c.payableId='';s.payables=[];},null);
+  console.log('PASS',count,'read-only edit checks covering saved aliases and lost, ambiguous or valid original links');
 }
 
 let checks = 0;
@@ -78,6 +122,7 @@ async function run() {
   for (const patch of [{vendor:otherVendor},{project:second},{date:'2026-12-03'},{amount:'1600'}])
     check(cost(patch),'none');
   const b=await h.call('saveProjectCost',cost().values);
+  edits(h,b.id);
   const linked=[b.id,'synced'];
   for (const req of [manual(),cost(),standalone]) check(req,'similar',single,linked);
   check(cost({},a.id),'similar',linked);

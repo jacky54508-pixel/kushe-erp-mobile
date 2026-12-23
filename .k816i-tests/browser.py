@@ -52,8 +52,13 @@ def load(page, html):
                                   sourceId:'SYNC', item:linked.description, paid:0, status:'未付款'});
       const state = Object.freeze({...ref, payables:Object.freeze([bill]), payments:Object.freeze([]),
         bankTransactions:Object.freeze([]), projectCosts:Object.freeze([linked, loose])});
-      const updated = Object.freeze({...state, projectCosts:Object.freeze([...state.projectCosts, next])});
-      window.KuSheERPStore = Object.freeze({...KuSheERPStore, getState:()=>window.arrived ? updated : state});
+      const legacy = Object.freeze({...loose, id:'LEGACY', vendorId:'V', amount:2700});
+      const updated = Object.freeze({...state, projectCosts:Object.freeze([...state.projectCosts, next, legacy])});
+      const broken = Object.freeze({...updated,
+        projectCosts:Object.freeze([Object.freeze({...linked,payableId:''}), loose, next, legacy]),
+        payables:Object.freeze([Object.freeze({...bill,sourceId:''})])});
+      window.KuSheERPStore = Object.freeze({...KuSheERPStore,
+        getState:()=>window.disconnected ? broken : window.arrived ? updated : state});
     }""")
     shared['load_forms'](page)
 
@@ -168,8 +173,37 @@ def check(browser, markup, mobile):
         assert not form.locator('[data-cost-match-id]:visible').count()
         args = submit(form, 'saveProjectCost', confirm=False)
         assert args[1] == 'NEW' and args[0]['createPayable']
+
+        def blocked(reason):
+            before = form.evaluate('f => Array.from(new FormData(f))')
+            assert form.evaluate('f => f.checkValidity()')
+            form.locator('button[type="submit"]').click()
+            issue = form.locator('[data-subcontract-issue][role="alert"]')
+            assert issue.is_visible() and reason in issue.inner_text()
+            assert issue.evaluate('el => el === document.activeElement')
+            assert form.evaluate('f => Array.from(new FormData(f))') == before
+            assert not prompts and not page.evaluate('calls.length || toasts.length')
+
+        # A changed face value must not hide a link lost after opening the form.
+        page.evaluate("KusheProjects.openCostForm('P','SYNC')")
+        fill(form, amount='1700', createPayable=True)
+        assert not form.locator('[data-subcontract-issue]').count()
+        page.evaluate('window.disconnected = true')
+        blocked('一一對應')
+        fill(form, category='運費', createPayable=False)
+        blocked('一一對應')
+        form.locator('[data-close-detail]').first.click()
+        page.evaluate('window.disconnected = false')
+
+        page.evaluate("KusheProjects.openCostForm('P','LEGACY')")
+        fill(form, vendor='W', createPayable=True)
+        blocked('廠商編號')
+        fill(form, vendor='V')
+        assert not form.locator('[data-subcontract-issue]').count()
+        args = submit(form, 'saveProjectCost', confirm=False)
+        assert args[1] == 'LEGACY' and args[0]['vendor'] == 'V'
         assert not errors and not requests and not page.evaluate('accesses.length'), (errors, requests)
-        print('PASS', width, 'manual, linked, standalone, combined dialog, recheck, edit, escaping, no writes')
+        print('PASS', width, 'manual, linked, standalone, combined dialog, recheck, edit, lost links, aliases, escaping, no writes')
 
 
 if __name__ == '__main__':
