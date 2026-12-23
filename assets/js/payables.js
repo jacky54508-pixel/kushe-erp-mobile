@@ -453,6 +453,11 @@
           flag(payment, '銀行流水缺漏、重複或對應多筆');
           continue;
         }
+        const issue = store.subcontractDebitIssue?.(state, payment, tx);
+        if (issue) {
+          flag(payment, issue);
+          continue;
+        }
         const reverse = [key(tx.sourceId), key(tx.paymentId)].filter(Boolean);
         const claimants = claims.get(tid) || [];
         const shared = claimants.some(other => other !== payment);
@@ -671,6 +676,9 @@
     requestAnimationFrame(scheduleStickyScrollbar);
   }
   async function deletePaymentAction(paymentId, payableId, reopenDesktopDetail=true) {
+    const data=store.getState(), bill=data.payables.find(row=>String(row.id)===String(payableId));
+    const issue=bill && store.subcontractLedgerIssue?.(data,bill);
+    if(issue){window.KushePhase1.toast(issue);return}
     if(!window.confirm('確定要刪除此付款紀錄嗎？銀行扣款將同步沖回。'))return;
     try{await store.deletePayablePayment(paymentId);render();if(reopenDesktopDetail)setTimeout(()=>{const state=store.getState(),view=allRows().find((row)=>row.id===payableId);if(view)toggleDetail(payableId,buildPayablePresentation(view,state))},0);window.KushePhase1.toast('付款已刪除，銀行扣款已沖回')}
     catch(error){window.KushePhase1.toast(error.message||String(error))}
@@ -1087,7 +1095,7 @@
         if(!links.length && !apId && (row.createPayable===false || row.createPayable==null))link='standalone';
         if(links.length===1 && apId && links[0].sourceType==='project-cost' &&
             links[0].id===apId && links[0].sourceId===id &&
-            store.subcontractPaymentIssue?.(data,links[0])===''){
+            store.subcontractPaymentIssue?.(data,links[0],'cost')===''){
           link='synced';
           number=apText(links[0].payableNo || links[0].number);
         }

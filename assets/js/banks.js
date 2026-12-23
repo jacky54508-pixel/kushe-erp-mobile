@@ -280,6 +280,10 @@
   }
 
   function bankConflict(state, row, kind, transaction) {
+    if (kind === 'payable') {
+      const issue = store.subcontractDebitIssue?.(state, row, transaction);
+      if (issue) return issue;
+    }
     if ((kind === 'commission' || kind === 'salary') && store.payrollTransferIssue) {
       const issue = store.payrollTransferIssue(row, transaction, kind);
       if (issue) return issue;
