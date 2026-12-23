@@ -374,9 +374,11 @@
 :is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-houses>header div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 :is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-houses [data-settlement-select-all]{flex:none;min-height:44px;white-space:nowrap}
 :is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-houses>header small{color:#66758d}
-:is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-house-list{display:grid}
-:is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-house{display:grid;grid-template-columns:auto minmax(0,1.4fr) minmax(140px,.8fr) auto;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #edf1f6;cursor:pointer}
-:is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-house:last-child{border-bottom:0}
+:is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-house-list{display:grid;grid-template-columns:minmax(0,1fr)}
+:is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-group{overflow-wrap:anywhere}
+:is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-group+.project-settlement-group{border-top:1px solid #e4ebf3}
+:is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-house{display:grid;grid-template-columns:auto minmax(0,1.4fr) minmax(140px,.8fr) auto;align-items:center;gap:12px;padding:12px 14px;cursor:pointer}
+:is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp [data-settlement-locked]{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:7px 14px 7px 42px;background:#fff8ea;color:#805014;font-size:13px}
 :is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-house.is-disabled{opacity:.62;cursor:default;background:#fafbfc}
 :is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-house input{width:18px;height:18px}
 :is(body[data-route="commissions"], body[data-route="attendance"]) #commissionsApp .project-settlement-house-main,
