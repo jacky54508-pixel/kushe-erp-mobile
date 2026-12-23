@@ -626,6 +626,9 @@
   function buildPayablePresentation(payable, state, attribution = paymentAttribution(state)) {
     const id = String(payable.id || '').trim();
     const taxPayment = attribution.historical.get(id), source = buildSourcePresentation(payable,state);
+    // Resolve before the presentation replaces project IDs with labels.
+    if (isSubcontract(payable) && payable.sourceType !== 'project-cost')
+      source.costReview = reviewCosts(state,{kind:'manual',values:payable});
     const payments = buildPaymentPresentation(payable,state,taxPayment,attribution.pending);
     const paymentMonths = [...(attribution.months.get(id) || [])].sort();
     const projectNames=source.kind==='material'?[...new Set(source.lines.map((line)=>line.projectName).filter((name)=>name&&name!=='未指定案場'))]:[];
@@ -633,7 +636,7 @@
     return {...payable,project,sourceLabel:payable.sourceNo||payable.item||payable.category,sourceTypeLabel:payableSourceLabel(payable.sourceType),paymentMonths,needsReview:attribution.pendingPayables.has(id),taxPayment,source,payments,canPay:payable.outstanding>0 && (payable.sourceType!=='material-monthly'||payable.settlementStatus==='closed')};
   }
   function detailMarkup(model) {
-    return `<tr class="payable-history-row" data-payment-detail="${esc(model.id)}"><td colspan="9"><div class="payable-expanded-content">${taxPaymentDetailsMarkup(model,model.taxPayment)}${sourceDetailsMarkup(model.source,model)}${paymentHistoryMarkup(model,model.payments)}</div></td></tr>`;
+    return `<tr class="payable-history-row" data-payment-detail="${esc(model.id)}"><td colspan="9"><div class="payable-expanded-content">${taxPaymentDetailsMarkup(model,model.taxPayment)}${sourceDetailsMarkup(model.source,model)}${savedCostReview(model.source)}${paymentHistoryMarkup(model,model.payments)}</div></td></tr>`;
   }
   function toggleDetail(id, model) {
     const main = $(`[data-expand-payable="${CSS.escape(id)}"]`);
@@ -844,7 +847,7 @@
     const source = model.source;
     if (source.kind === 'expense') {
       const line = source.lines[0];
-      return `<div class="payable-account-expense"><strong>${esc(line.item)}</strong><span>${esc(line.projectName)} · ${esc(line.source)}</span>${line.note && line.note !== '—' ? `<p>${esc(line.note)}</p>` : ''}</div>`;
+      return `<div class="payable-account-expense"><strong>${esc(line.item)}</strong><span>${esc(line.projectName)} · ${esc(line.source)}</span>${line.note && line.note !== '—' ? `<p>${esc(line.note)}</p>` : ''}</div>${savedCostReview(source)}`;
     }
     if (!source.lines.length) return `<div class="payable-source-empty"><b>現有資料未保存可展開的逐筆材料明細</b><span>${esc(source.emptyNote)}</span></div>`;
     return `<div class="payable-account-lines">${source.lines.map((line) => `<div class="payable-material-line" data-account-source="${esc(line.id)}"><div class="payable-line-description"><strong>${esc(line.materialName)}</strong><span>${esc([line.date, line.projectName, line.model].filter((value) => value && value !== '—').join(' · '))}</span></div><div class="payable-line-value"><small>數量</small><span>${esc(line.quantity)} ${esc(line.unit)}</span></div><div class="payable-line-value"><small>單價</small><span>${unitMoney(line.unitPrice)}</span></div><div class="payable-line-value"><small>小計</small><strong>${money(line.amount)}</strong></div></div>`).join('')}</div>${!source.matches ? `<p class="payable-account-warning">材料來源合計 ${money(source.sourceTotal)}，應付帳款金額 ${money(model.amount)}，現有來源資料有差異。</p>` : ''}`;
@@ -1015,8 +1018,82 @@
   // transfer date, installment amount, remaining balance or bank fee.
   const apText = value => String(value ?? '').trim();
   const apLabel = value => apText(value).normalize('NFKC').replace(/\s+/g,' ').toLocaleLowerCase('zh-Hant');
-  const isSubcontract = row => ['外包','外包/協力廠商','協力廠商'].includes(apLabel(row?.category)) &&
+  const subcontractCategory = value => ['外包','外包/協力廠商','協力廠商'].includes(apLabel(value));
+  const isSubcontract = row => subcontractCategory(row?.category) &&
     ['','manual-payable','manual','project-cost'].includes(apText(row?.sourceType));
+
+  // Similar costs are leads for review, never proof that two jobs are the same.
+  // An unsynchronised cost is still a cost, even when no payable exists.
+  function reviewCosts(data, {kind, costId, values = {}}) {
+    const none={status:'none',matches:[]};
+    if(!['manual','cost'].includes(kind) || !subcontractCategory(values.category))return none;
+    const project=apText(values.project || values.projectId), vendor=apText(values.vendor || values.vendorId);
+    const amount=Math.round(Number(values.amount)), date=apText(values.date);
+    if(!project || !date || !Number.isSafeInteger(amount) || amount<=0)return none;
+    const costs=data.projectCosts || [], bills=data.payables || [];
+    const name=(rows,id)=>id && rows?.find(row=>apText(row.id)===id)?.name;
+    const site=name(data.projects,project) || values.projectName || '';
+    const payee=name(data.vendors,vendor) || values.payeeName || values.vendorName || '';
+    const aliases=(row,key)=>[...new Set([row[key],row[key+'Id']].map(apText).filter(Boolean))];
+    const editing=kind==='cost' && apText(costId);
+    const originals=editing ? costs.filter(row=>apText(row.id)===editing) : [];
+    const matches=[];
+    for(const row of costs){
+      if(originals.length===1 && row===originals[0])continue;
+      if(apText(row.date)!==date || Number(row.amount)!==amount || !subcontractCategory(row.category))continue;
+      const sites=aliases(row,'project'), vendors=aliases(row,'vendor');
+      const oldName=apText(row.projectName || row.projectLabel);
+      if(sites.length ? !sites.includes(project) : !oldName || apLabel(oldName)!==apLabel(site))continue;
+      const vendorName=vendors.length>1 ? '廠商資料不一致' : name(data.vendors,vendors[0]) || row.vendorName || row.payeeName || '';
+      if(vendor && vendors.length ? !vendors.includes(vendor) :
+          payee && vendorName && apLabel(payee)!==apLabel(vendorName))continue;
+
+      const id=apText(row.id), apId=apText(row.payableId);
+      const links=bills.filter(b=>(apId && apText(b.id)===apId) || (id && apText(b.sourceId)===id));
+      const unique=id && costs.filter(r=>apText(r.id)===id).length===1;
+      let link='review', number='';
+      if(unique && sites.length===1 && vendors.length<=1){
+        if(!links.length && !apId && (row.createPayable===false || row.createPayable==null))link='standalone';
+        if(links.length===1 && apId && links[0].sourceType==='project-cost' &&
+            links[0].id===apId && links[0].sourceId===id &&
+            store.subcontractPaymentIssue?.(data,links[0])===''){
+          link='synced';
+          number=apText(links[0].payableNo || links[0].number);
+        }
+      }
+      matches.push({id,link,number,date,amount,vendorName,projectName:sites.length>1?'案場資料不一致':site || oldName,
+        item:apText(row.description || row.item), uncertain:!vendor || vendors.length!==1 || sites.length!==1});
+    }
+    if(!matches.length && kind==='cost')return none;
+    return {status:matches.length?'similar':'missing',matches,amount,projectName:site};
+  }
+
+  function costLinkLabel(row) {
+    if(row.link==='synced')return ('已同步應付 '+row.number).trim();
+    return row.link==='standalone'?'未同步應付':'應付關聯待核對';
+  }
+  function costGuidance(review, kind) {
+    if(kind==='cost')return '請核對施工內容。若是同一筆費用，請取消並編輯原成本，避免重複列入。';
+    const note='手動應付不會自動列入案場成本。';
+    if(kind==='detail')return note+'請先核對「材料／成本」，避免為同一筆費用再產生應付。';
+    if(review.hasBills || review.matches.some(row=>row.link!=='standalone'))
+      return note+'請先核對原成本和應付單號，同一筆費用請勿重複建單。';
+    if(review.status==='similar')return note+'若是同一筆且尚無應付，可取消後編輯原成本，勾選同步應付。';
+    return note+'若要同時列入成本，請改從案場「材料／成本」新增其他成本，勾選同步應付。';
+  }
+  function costMarkup(review, kind) {
+    const title=review.status==='missing'?'未找到同日同額的相符外包成本':`有 ${review.matches.length} 筆相似外包成本`;
+    return `<strong>${title}</strong><p>${esc(costGuidance(review,kind))}</p>`+
+      review.matches.map(row=>`<div data-cost-match-id="${esc(row.id)}">
+        <div><b>${esc(row.item || '未填說明')}</b><b>${money(row.amount)}</b></div>
+        <span>${esc(row.date)} · ${esc(row.projectName || '案場待核對')} · ${esc(row.vendorName || '未指定廠商')}</span>
+        <strong>${esc(costLinkLabel(row))}${row.uncertain?' · 請核對案場及廠商':''}</strong>
+      </div>`).join('');
+  }
+  function savedCostReview(source) {
+    const review=source.costReview;
+    return review && review.status!=='none' ? `<div data-subcontract-costs>${costMarkup(review,'detail')}</div>` : '';
+  }
 
   function subcontractReview(data, request) {
     const {kind, values = {}, costId, payableId} = request;
@@ -1034,9 +1111,9 @@
     let own = original;
     if(cost && costId) {
       // An unrelated bill cannot be exempted by a broken one-way pointer.
-      const prior = (data.projectCosts || []).find(row=>row.id===costId);
+      const prior = (data.projectCosts || []).filter(row=>row.id===costId);
       const linked = bills.filter(row=>row.sourceType==='project-cost' && row.sourceId===costId);
-      if(prior && linked.length===1 && (!prior.payableId || prior.payableId===linked[0].id))own=linked[0];
+      if(prior.length===1 && linked.length===1 && prior[0].payableId===linked[0].id)own=linked[0];
     }
     const vendorId = row => apText(row.vendor || row.vendorId);
     const projectId = row => apText(row.project || row.projectId);
@@ -1097,6 +1174,13 @@
     box.setAttribute('aria-live','polite');
     const body=$('.erp-detail-body',form);
     const transfer=context.kind==='payment'||context.kind==='editPayment';
+    const costs=transfer?null:document.createElement('div');
+    if(costs){
+      costs.dataset.subcontractCosts='';
+      costs.setAttribute('role','status');
+      costs.tabIndex=-1;
+      body.append(costs);
+    }
     if(transfer)body.prepend(box);else body.append(box);
     const amount=n=>n===null?'待核對':money(n);
     function sourceIssue(data) {
@@ -1130,6 +1214,13 @@
         values.createPayable=form.elements.createPayable.checked;
       }
       const result=subcontractReview(data,{...context,values});
+      if(costs){
+        const review=reviewCosts(data,{...context,values});
+        review.hasBills=result.matches.length>0;
+        costs.hidden=review.status==='none';
+        costs.innerHTML=costs.hidden?'':costMarkup(review,context.kind);
+        if(!costs.hidden)result.costReview=review;
+      }
       const {matches,number}=result;
       box.hidden=!matches.length;
       if(!matches.length){box.replaceChildren();return result}
@@ -1154,24 +1245,33 @@
     refresh();
     // No remembered approval. Recheck on every attempt, including edits and Enter.
     return ()=>{
-      const {matches,number,blocked}=refresh();
+      const {matches,number,blocked,costReview}=refresh();
       if(blocked){
         box.focus({preventScroll:true});
         box.scrollIntoView({block:'nearest',inline:'nearest'});
         return false;
       }
-      if(!matches.length)return true;
-      const action=context.kind==='editPayment'?'修改付款':transfer?'付款':context.costId?'儲存成本與應付':'建立應付';
+      if(!matches.length && !costReview)return true;
+      const action=context.kind==='editPayment'?'修改付款':transfer?'付款':
+        context.kind==='manual'?'只建立應付':form.elements.createPayable.checked?'儲存成本與應付':'儲存成本';
       const lines=matches.slice(0,4).map(row=>`${row.number}　原額 ${money(row.amount)}　已付 ${amount(row.paid)}　未付 ${amount(row.outstanding)}`);
       if(matches.length>4)lines.push(`另有 ${matches.length-4} 張，請返回表單核對。`);
-      const message=`外包應付待核對${number?' · 本單 '+number:''}\n${lines.join('\n')}\n\n若是同一筆費用，請按「取消」保留輸入。\n已核對原單，確定要繼續${action}嗎？`;
+      if(costReview){
+        lines.push(costGuidance(costReview,context.kind));
+        for(const row of costReview.matches.slice(0,3))
+          lines.push(`${costLinkLabel(row)} · ${money(row.amount)} · ${row.item.slice(0,36) || '未填說明'}`);
+        if(costReview.matches.length>3)lines.push(`另有 ${costReview.matches.length-3} 筆成本，請返回表單核對。`);
+      }
+      const title=costReview?'外包成本與應付待核對':'外包應付待核對';
+      const message=`${title}${number?' · 本單 '+number:''}\n${lines.join('\n')}\n\n按「取消」可保留輸入。\n已核對原單，確定要繼續${action}嗎？`;
       if(window.confirm(message))return true;
-      box.focus({preventScroll:true});
-      box.scrollIntoView({block:'nearest',inline:'nearest'});
+      const notice=matches.length?box:costs;
+      notice.focus({preventScroll:true});
+      notice.scrollIntoView({block:'nearest',inline:'nearest'});
       return false;
     };
   }
-  window.KusheSubcontract=Object.freeze({review:subcontractReview,bind:bindSubcontractReview});
+  window.KusheSubcontract=Object.freeze({review:subcontractReview,reviewCosts,subcontractCategory,bind:bindSubcontractReview});
 
   function openNewPayable() {
     const state = store.getState();

@@ -158,25 +158,27 @@ def check(browser, html, mobile):
         initial = page.evaluate(FIXTURE)
         load_forms(page)
 
-        def submit(form, method, *ids):
+        def submit(form, method, *ids, cost_only=False):
             nonlocal accept
             matches(form, *ids)
             before = form.evaluate('f => Array.from(new FormData(f))')
             assert form.evaluate('f => f.checkValidity()'), before
             button = form.locator('button[type="submit"]')
             assert not page.evaluate('calls.length') and not prompts
-            if ids:
+            if ids or cost_only:
                 accept = False
                 button.click()
                 assert len(prompts) == 1 and prompts[0][0] == 'confirm', prompts
-                assert all(s in prompts[0][1] for s in ('外包', '核對', 'AP-PAID', '已付', '未付')), prompts
+                expected = ('外包', '核對', 'AP-PAID', '已付', '未付') if ids else ('外包', '核對', '成本')
+                assert all(s in prompts[0][1] for s in expected), prompts
                 assert not page.evaluate('calls.length') and button.is_enabled()
                 assert form.evaluate('f => Array.from(new FormData(f))') == before
-                assert form.locator('[data-subcontract-review]').evaluate('el => el === document.activeElement')
+                panel = '[data-subcontract-review]' if ids else '[data-subcontract-costs]'
+                assert form.locator(panel).evaluate('el => el === document.activeElement')
                 matches(form, *ids)
             accept = True
             button.click()
-            assert len(prompts) == (2 if ids else 0), prompts
+            assert len(prompts) == (2 if ids or cost_only else 0), prompts
             assert not prompts or prompts[0] == prompts[1]
             calls = page.evaluate('calls.splice(0)')
             assert len(calls) == 1 and calls[0]['method'] == method, calls
@@ -201,7 +203,7 @@ def check(browser, html, mobile):
             matches(form, 'M', 'L')
             draft = {**values, **change}
             fill(form, **draft)
-            args = submit(form, 'savePayable', *([] if change else ['M', 'L']))
+            args = submit(form, 'savePayable', *([] if change else ['M', 'L']), cost_only=change.get('projectId') == 'Q')
             assert draft.items() <= args[0].items(), args
 
         # Cross-check against the original AP date and face value, excluding the current AP.
@@ -231,7 +233,7 @@ def check(browser, html, mobile):
             draft = dict(date=values['date'], vendor='V', category='外包', description=values['item'],
                          amount='1500', createPayable=create, note='保留這筆成本')
             fill(form, **draft)
-            args = submit(form, 'saveProjectCost', *(['M', 'L'] if create else []))
+            args = submit(form, 'saveProjectCost', *(['M', 'L'] if create else []), cost_only=not create)
             assert args[0]['project'] == 'P' and draft.items() <= args[0].items() and args[1] == '', args
         page.evaluate("KusheProjects.openCostForm('P','EDIT')")
         form = page.locator('#projectCostForm')
