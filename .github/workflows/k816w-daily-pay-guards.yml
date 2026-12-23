@@ -1,0 +1,121 @@
+name: K81.6W daily commission payments and duplicate labor review
+on:
+  push:
+    branches: [codex/k81-6w-daily-pay-guards-20261223]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  daily-pay-guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=be29615cd21055c5b4733c4bbbcbd1301e2d3b3e
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816w-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816w-paths"
+          .github/workflows/k816w-daily-pay-guards.yml
+          .k816w-tests/browser.py
+          .k816w-tests/controls.cjs
+          .k816w-tests/views.cjs
+          assets/js/commissions.js
+          assets/js/dashboard.js
+          assets/js/erp-store.js
+          assets/js/payroll-print.js
+          assets/js/payroll.js
+          assets/js/projects.js
+          assets/js/reports.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          c2b4e24f24917abfd399d8f8aa58736021ad707585178c70b36710a5a01bb4fc  .k816w-tests/browser.py
+          b41d9628003a81fed33d3ebfafe9ef6c64ed215d4d617887cf68d96d4dbca992  .k816w-tests/controls.cjs
+          9a4b7711b6d1db3ec5adf154049529cc2883a3eefa01ae79aefd214cb45431b9  .k816w-tests/views.cjs
+          6e9e1a3da8db9bb7b6da7a0afa4c2aa52dc1e5d92289b27a3ec9114f7919b67a  assets/js/commissions.js
+          4053a046e70ebaf95b61c5a16094ff79b4ee27232ddae09895bbc6529bcfcea9  assets/js/dashboard.js
+          9115d69a85b08108d68e7f9108f551717795efc888f62e71b835636cf16d8202  assets/js/erp-store.js
+          b88d57ae4b88974d7cd411bb41b729054e0a99d5292f10cfc64ce32afdc41659  assets/js/payroll-print.js
+          0480526372a9c7573c57a6d45d9a6b580d03e260ef67467e6aa37e7eec057b4e  assets/js/payroll.js
+          101c4db51c69cf8998b333f14ffaedae9a3c0f333350af8d295fad685023bc98  assets/js/projects.js
+          080b879b6afdeb6db94b94ba0f987e5fcadda5b3651f496e562a94680aa564cb  assets/js/reports.js
+          5e67cb125d98717064b19f6da82061f005d906e93601983654a8304598f52ce3  index.html
+          HASHES
+          for f in assets/js/{commissions,dashboard,erp-store,payroll-print,payroll,projects,reports}.js .k816w-tests/*.cjs; do node --check "$f"; done
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Guard daily allocations, employee identity, payroll, printing and project totals
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .k816w-tests/controls.cjs
+          node .k816w-tests/views.cjs
+      - name: Check daily payment controls and reports offline on desktop and mobile
+        run: python .k816w-tests/browser.py
+      - name: Verify synthetic receipts, retention, cross-month cheques and handovers
+        run: node .k816u-tests/receipts.cjs
+      - name: Check monthly cash, ledger alerts and reconciliation on desktop and mobile offline
+        run: python .k816u-tests/browser.py
+      - name: Verify date and status rejection, concurrent checks, split review and tax by month
+        run: node .k816t-tests/guard.cjs
+      - name: Check invoice alerts, cancellation and confirmation on desktop and mobile offline
+        run: python .k816t-tests/browser.py
+      - name: Cross-month wages, statement integrity and bank evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .k816r-tests/review.cjs
+          node .k816r-tests/cash.cjs
+          node .k816r-tests/print.cjs
+      - name: Offline desktop and mobile reports, bank records and print preview
+        run: python .k816r-tests/browser.py
+      - name: Verify bank debits, actual pay, mixed eligibility, reversals and evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .k816p-tests/verify.cjs
+      - name: Verify settlement inputs, monthly shares and transfer history on desktop and mobile
+        run: python .k816p-tests/browser.py
+      - name: Verify wages, settlements, evidence, reversals and financial regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k816n-tests/{payroll,months,evidence}.cjs .k816m-tests/guard.cjs .k816k-tests/cash.cjs .k816j-tests/profit.cjs .k816i-tests/costs.cjs .k816h-tests/source.cjs .k816f-tests/*.cjs .k816e-tests/*.cjs .k816c-tests/*.cjs .k816a-tests/*.cjs .k815-tests/*.cjs .k814-tests/periods.cjs .k813-tests/{payables,views,cheques,payroll,cloud}.cjs .k812{a,b,c,d}-tests/*.cjs .k811-tests/{progress,history}.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs; do
+            node "$suite"
+          done
+      - name: Verify offline desktop and mobile views with synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .k816n-tests/browser.py
+          python .k816m-tests/browser.py
+          python .k816k-tests/browser.py
+          python .k816j-tests/browser.py
+          python .k816i-tests/browser.py
+          python .k816h-tests/browser.py
+          python .k816f-tests/browser.py
+          python .k816e-tests/browser.py
+          python .k816c-tests/browser.py
+          python .k816a-tests/browser.py
+          python .k815-tests/browser.py
