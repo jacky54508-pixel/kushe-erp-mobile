@@ -19,12 +19,12 @@
   }
   const payrollNeedsReview = row => Boolean(row.commissionReviews?.length);
   function payrollSummary(month) {
-    const rows = store.monthlyPayrollGroups().filter((row) => String(row.month || '') === month);
-    const pending = rows.some(payrollNeedsReview);
+    const rows = store.monthlyPayrollGroups(month).filter((row) => String(row.month || '') === month);
+    const pending = rows.some(payrollNeedsReview), paymentReview = rows.some(row => row.paymentReview);
     return {
       total: pending ? NaN : sum(rows, 'total'),
-      paid: sum(rows, 'paid'),
-      outstanding: pending ? NaN : sum(rows, 'outstanding'),
+      paid: paymentReview ? NaN : sum(rows, 'paid'),
+      outstanding: pending || paymentReview ? NaN : sum(rows, 'outstanding'),
       count: rows.length
     };
   }
@@ -121,15 +121,16 @@
     if(action==='ar')return window.KusheKpi.model('ar.open');
     if(action==='ap')return window.KusheKpi.model('ap.open');
     if (action==='payroll' || action==='unpaid') {
-      const groups = store.monthlyPayrollGroups().filter(row => String(row.month||'')===selectedMonth
-        && (action!=='unpaid' || payrollNeedsReview(row) || row.outstanding>0));
+      const groups = store.monthlyPayrollGroups(selectedMonth).filter(row => String(row.month||'')===selectedMonth
+        && (action!=='unpaid' || payrollNeedsReview(row) || row.paymentReview || row.outstanding>0));
       const rows = groups.map(row => {
         const pending = payrollNeedsReview(row);
-        return {id:row.key,cells:[row.month,row.employeeName,money(pending?NaN:row.total),money(row.paid),money(pending?NaN:row.outstanding)]};
+        return {id:row.key,cells:[row.month,row.employeeName,money(pending?NaN:row.total),money(row.paymentReview?NaN:row.paid),money(pending||row.paymentReview?NaN:row.outstanding)]};
       });
-      const scope = groups.some(payrollNeedsReview)
-        ? '同一員工的請款抽成來源重複，薪資總額與未付金額待核對。已付金額維持原紀錄。'
-        : '按同一員工／月份彙整，與本期薪資字卡相同；不付款、不修改歷史。';
+      const scope = [
+        groups.some(payrollNeedsReview) && '請款抽成來源重複的月份，薪資總額與未付金額待核對。',
+        groups.some(row=>row.paymentReview) && '付款資料不完整或不一致，已付與未付待核對。請比對原單、各月分攤及銀行流水，避免重複付款。'
+      ].filter(Boolean).join('') || '按員工與薪資月份彙整，與本期薪資字卡相同。';
       return {title:selectedMonth+' '+(action==='unpaid'?'未付薪資':'薪資彙總'),scope,columns:['月份','員工','薪資總額','已付','未付'],rows};
     }
     if(action==='revenue')return {title:selectedMonth+' 未稅營業額來源',scope:'原請款依請款月份列示，折讓及撤銷依核定日期另列。缺少未稅金額或欄位不一致時請核對原單。',columns:['日期','請款單','客戶','案場','來源','未稅金額'],rows:[...data.billings.filter(r=>monthOf(r.date)===selectedMonth).map(r=>({id:r.id,cells:[r.date,r.number,store.customerDisplayName?.(r,r.customerName||'',data)??r.customerName,r.projectName,'原請款',money(window.KusheProjectFinance?.untaxed?.(r)??NaN)]})),...(store.allowanceAccountingRows?.(data)||[]).filter(r=>monthOf(r.date)===selectedMonth).map(r=>({id:r.id,cells:[r.date,r.billingNo,store.customerDisplayName?.(r,'—',data)??(data.customers.find(c=>String(c.id)===String(r.customerId))?.name||'—'),data.projects.find(p=>String(p.id)===String(r.projectId))?.name||'—',r.eventType==='reverse'?'折讓撤銷':'正式折讓',money(r.untaxed)]}))]};return null;

@@ -426,9 +426,9 @@
     if (transactions.length) return sum(transactions, (row) => row.amount);
     return sum(data.receivables.filter((row) => inMonth(row, month, ['receiptDate'])), paidAR);
   }
-  function dashboardPayrollGroups(data) {
+  function dashboardPayrollGroups(data, reviewMonth) {
     const store=window.KuSheERPStore;
-    return typeof store?.monthlyPayrollGroups==='function'&&store.getState?.()===data?store.monthlyPayrollGroups():null;
+    return typeof store?.monthlyPayrollGroups==='function'&&store.getState?.()===data?store.monthlyPayrollGroups(reviewMonth):null;
   }
   function paidPayrollFallback(data, month, countedSalary) {
     const grouped=dashboardPayrollGroups(data),payments=data.salaryPayments||[],transactions=data.bankTransactions||[],seen=new Set();
@@ -462,6 +462,65 @@
     });
     return total;
   }
+  // Reconcile each transfer once, regardless of how many wage months it covers.
+  // A missing transfer cannot be replaced by a payroll summary or other activity.
+  function reviewPayrollCash(data, byId, report, unavailable) {
+    const verify = window.KuSheERPStore?.payrollTransferIssue;
+    const linkedDebits = new Set(), payrollRefs = new Map();
+    for (const row of data.payroll || []) {
+      const ref = text(row.paymentTransactionId);
+      if (ref && row.payDate) payrollRefs.set(ref, row.payDate);
+    }
+    function inspect(rows, kind, label, sourceType, alias, version) {
+      const bySource = new Map(), candidates = new Set(), matched = new Set();
+      for (const tx of data.bankTransactions) {
+        const typed = text(tx.sourceType) === sourceType;
+        if (!typed && !text(tx[alias])) continue;
+        candidates.add(tx);
+        const keys = new Set([typed && tx.sourceId, tx[alias]].filter(Boolean).map(text));
+        for (const key of keys) {
+          if (!bySource.has(key)) bySource.set(key, []);
+          bySource.get(key).push(tx);
+        }
+      }
+      for (const row of rows || []) {
+        const id = text(row.id), ref = text(row.bankTransactionId);
+        const linked = new Set(id ? bySource.get(id) : []);
+        if (ref) {
+          linkedDebits.add(ref);
+          for (const tx of byId.get(ref) || []) linked.add(tx);
+        }
+        for (const tx of linked) matched.add(tx);
+        const modern = Number(row[version]) === 2;
+        // Historical wages without a bank reference retain their original fallback.
+        if (!modern && !ref && !linked.size) continue;
+        const [tx] = linked;
+        const reason = linked.size !== 1 || byId.get(text(tx.id))?.length !== 1
+          ? '找不到唯一的銀行扣款流水'
+          : modern ? (verify ? verify(row, tx, kind) : unavailable) : '';
+        if (reason) {
+          // Use only the matching bank reference if both dates are missing.
+          const date = businessDateValue(row.date) ||
+            (![...linked].some(item => businessDateValue(item.date)) && payrollRefs.get(ref)) || '';
+          report(null, {date, sourceNo:label + ' ' + (id || ref)}, [...linked], reason, true);
+        }
+      }
+      for (const tx of candidates) {
+        if (matched.has(tx)) continue;
+        // Old salary debits could point directly to a payroll row.
+        if (kind === 'salary' && !text(tx[alias]) && (data.payroll || []).some(row =>
+          text(row.id) && text(row.id) === text(tx.sourceId))) continue;
+        const date = businessDateValue(tx.date) || payrollRefs.get(text(tx.id));
+        report(null, {date, sourceNo:label + ' ' + text(tx.id)}, [], '銀行流水找不到對應的付款明細', true);
+      }
+    }
+    inspect(data.salaryPayments, 'salary', '薪資付款', 'salary_payment', 'salaryPaymentId', 'paymentAllocationVersion');
+    inspect(data.commissionSettlements, 'commission', '案場抽成', 'project_commission_settlement', 'commissionSettlementId', 'allocationVersion');
+    for (const [ref,date] of payrollRefs) {
+      if (!linkedDebits.has(ref) && !byId.has(ref))
+        report(null, {date, sourceNo:'薪資扣款 ' + ref}, [], '薪資指定的銀行流水缺漏', true);
+    }
+  }
   // Check the whole snapshot once. Filtering to the selected month first hides
   // missing debits when other activity exists, and hides cross-month conflicts.
   function cashEvidence(data) {
@@ -473,7 +532,7 @@
       if (!byId.has(id)) byId.set(id, []);
       byId.get(id).push(tx);
     }
-    function report(ap, row, linked, reason) {
+    function report(ap, row, linked, reason, payroll = false) {
       const ref = text(ap?.payableNo || ap?.sourceNo || row.sourceNo || row.payableId || row.id) || '付款單號不明';
       // A missing first payment date must not taint the last installment's month.
       const dates = [row.date, ...linked.map(tx => tx.date)].map(businessDateValue).filter(Boolean);
@@ -482,12 +541,13 @@
       for (const key of months) {
         if (!key) continue;
         if (!issues.has(key)) issues.set(key, []);
-        issues.get(key).push({ref, date, reason, payableId:text(ap?.id || row.payableId)});
+        issues.get(key).push({ref, date, reason, payroll, payableId:text(ap?.id || row.payableId)});
       }
     }
     const attribution = window.KushePayables?.paymentAttribution?.(data);
     const verify = window.KusheBanks?.payableDebitIssue;
     const unavailable = '核對功能未載入，請重新整理頁面';
+    reviewPayrollCash(data, byId, report, unavailable);
     for (const [id, truth] of attribution?.historical || []) {
       detailed.add(id);
       claimed.add(truth.bankTransaction);
@@ -659,14 +719,15 @@
     });
     // Paid history may retain several rows for one employee/month. Use the Store's
     // source-based view so those snapshots are never added together as new wages.
-    const payrollGroups=dashboardPayrollGroups(data);
+    const payrollGroups=dashboardPayrollGroups(data, month);
     const payrollRows = (payrollGroups||data.payroll).filter((row) => text(row.month) === month);
     const payrollReview = payrollRows.filter(row => row.commissionReviews?.length);
-    const duePayroll = payrollRows.filter(row => !row.commissionReviews?.length &&
+    const paymentReview = payrollRows.filter(row => row.paymentReview);
+    const duePayroll = payrollRows.filter(row => !row.commissionReviews?.length && !row.paymentReview &&
       (payrollGroups ? number(row.outstanding)>0 : payrollPaidAmount(data,row)<number(row.total)));
     const payrollTotal = payrollReview.length ? NaN : sum(payrollRows, (row) => row.total);
-    const payrollPaid = sum(payrollRows, (row) => payrollGroups?row.paid:payrollPaidAmount(data,row));
-    const payrollOpen = payrollReview.length ? NaN : payrollGroups?sum(payrollRows,(row)=>Math.max(0,number(row.outstanding))):Math.max(0,payrollTotal-payrollPaid);
+    const payrollPaid = paymentReview.length ? NaN : sum(payrollRows, (row) => payrollGroups?row.paid:payrollPaidAmount(data,row));
+    const payrollOpen = payrollReview.length || paymentReview.length ? NaN : payrollGroups?sum(payrollRows,(row)=>Math.max(0,number(row.outstanding))):Math.max(0,payrollTotal-payrollPaid);
     const unbilledWork=unbilledWorkSummary(data);
     const retentionOutstanding=row=>{const f=effectiveBilling(row);return f?.valid===false?NaN:f?.settlement?.retentionOutstanding??Math.max(0,number(row.retention)-number(row.retentionReceived))};
     const retentionBillings=data.billings.filter(row=>retentionOutstanding(row)>0);
@@ -688,7 +749,8 @@
       { type: '逾期應付', count: overduePayables.length, amount: sum(overduePayables, (row) => Math.max(0, apAmount(row) - paidAP(row))), module: 'payables', tone: 'red', icon: 'circle-alert' },
       { type: '待開發票', count: missingInvoices.length, amount: missingInvoiceAmount, module: 'invoices', tone: 'blue', icon: 'receipt' },
       ...(payrollReview.length ? [{ type:'薪資抽成待核對', count:payrollReview.length, countLabel:payrollReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
-      { type: '薪資待結算', count: duePayroll.length, amount: payrollReview.length ? sum(duePayroll,row=>row.outstanding) : payrollOpen, module: 'payroll', tone: 'violet', icon: 'wallet' }
+      ...(paymentReview.length ? [{ type:'薪資付款待核對', count:paymentReview.length, countLabel:paymentReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
+      { type: '薪資待結算', count: duePayroll.length, amount: payrollReview.length || paymentReview.length ? sum(duePayroll,row=>row.outstanding) : payrollOpen, module: 'payroll', tone: 'violet', icon: 'wallet' }
     ].filter((row) => row.count || row.amount);
 
     return {
@@ -731,7 +793,8 @@
           ${items.length > 1 ? `<details><summary>另有 ${items.length-1} 筆待核對</summary>
             <ul>${items.slice(1).map(row => `<li>${line(row)}</li>`).join('')}</ul></details>` : ''}
           <p>請比對付款明細與銀行流水。核對前暫不顯示本月淨額與增減幅度。</p></div>
-        <div><button type="button" data-module="payables">查應付帳款</button>
+        <div>${items.some(row=>row.payroll) ? '<button type="button" data-module="payroll">查薪資</button>' : ''}
+          ${items.some(row=>!row.payroll) ? '<button type="button" data-module="payables">查應付帳款</button>' : ''}
           <button type="button" data-module="banks">查銀行流水</button></div></div>`;
     }
     const sources = $('#principalSources');
