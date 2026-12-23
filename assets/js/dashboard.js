@@ -462,7 +462,105 @@
     });
     return total;
   }
-  function monthCash(data, month) {
+  // Check the whole snapshot once. Filtering to the selected month first hides
+  // missing debits when other activity exists, and hides cross-month conflicts.
+  function cashEvidence(data) {
+    const issues = new Map(), detailed = new Set(), claimed = new Set();
+    const apById = new Map(data.payables.map(ap => [text(ap.id), ap]));
+    const byId = new Map();
+    for (const tx of data.bankTransactions) {
+      const id = text(tx.id);
+      if (!byId.has(id)) byId.set(id, []);
+      byId.get(id).push(tx);
+    }
+    function report(ap, row, linked, reason) {
+      const ref = text(ap?.payableNo || ap?.sourceNo || row.sourceNo || row.payableId || row.id) || '付款單號不明';
+      // A missing first payment date must not taint the last installment's month.
+      const dates = [row.date, ...linked.map(tx => tx.date)].map(businessDateValue).filter(Boolean);
+      const date = dates[0] || text(ap?.payDate || ap?.date);
+      const months = new Set((dates.length ? dates : [date]).map(d => d.slice(0, 7)));
+      for (const key of months) {
+        if (!key) continue;
+        if (!issues.has(key)) issues.set(key, []);
+        issues.get(key).push({ref, date, reason, payableId:text(ap?.id || row.payableId)});
+      }
+    }
+    const attribution = window.KushePayables?.paymentAttribution?.(data);
+    const verify = window.KusheBanks?.payableDebitIssue;
+    const unavailable = '核對功能未載入，請重新整理頁面';
+    for (const [id, truth] of attribution?.historical || []) {
+      detailed.add(id);
+      claimed.add(truth.bankTransaction);
+    }
+    for (const [item, reason] of attribution?.pending || []) {
+      if (item.truth) {
+        detailed.add(item.payableId);
+        claimed.add(item.truth.bankTransaction);
+        report(apById.get(item.payableId), item, [], reason);
+      }
+    }
+    const legacyRefs = new Map(), principal = new Map();
+    for (const payment of data.payments || []) {
+      const id = text(payment.payableId), ap = apById.get(id);
+      if (/payroll|salary/i.test(ap?.sourceType || '')) continue;
+      if (payment.legacy === true || /^legacy-/i.test(text(payment.id))) {
+        legacyRefs.set(id, payment);
+        continue;
+      }
+      detailed.add(id);
+      principal.set(id, (principal.get(id) || 0) + number(payment.amount));
+      const linked = [...(attribution?.debits.get(payment) || [])];
+      for (const tx of linked) claimed.add(tx);
+      const reason = !attribution || !verify ? unavailable : attribution.pending.get(payment) ||
+        (linked.length !== 1 ? '找不到唯一的銀行扣款流水' : verify(data, payment, linked[0]));
+      if (reason) report(ap, payment, linked, reason);
+    }
+    // A legacy AP without any bank reference may still use the original
+    // summary fallback. Never subtract a linked debit again on the header date.
+    function checkLegacy(ap, legacy, linked, refCount = 1) {
+      const id = text(ap.id);
+      detailed.add(id);
+      const row = legacy || {date:ap.payDate || ap.date, id};
+      const source = {...(legacy || {bankId:ap.bankId}), payableId:id, legacy:true, date:''};
+      const reason = refCount !== 1 || linked.length !== 1 || claimed.has(linked[0])
+        ? '歷史付款指定的銀行流水缺漏或重複'
+        : verify ? verify(data, source, linked[0]) : unavailable;
+      for (const tx of linked) claimed.add(tx);
+      if (reason) report(ap, row, linked, reason);
+    }
+    for (const ap of data.payables) {
+      const id = text(ap.id);
+      if (attribution?.historical.has(id) || /payroll|salary/i.test(ap.sourceType || '') || !paidAP(ap)) continue;
+      const legacy = legacyRefs.get(id);
+      if (principal.has(id) && !legacy) continue;
+      const refs = new Set([legacy?.bankTransactionId, ap.paymentTransactionId, ap.bankTransactionId].map(text).filter(Boolean));
+      if (!refs.size) continue;
+      const linked = [...refs].flatMap(ref => byId.get(ref) || []);
+      checkLegacy(ap, legacy, linked, refs.size);
+    }
+    for (const tx of data.bankTransactions) {
+      if (claimed.has(tx)) continue;
+      const type = text(tx.sourceType);
+      const id = text(tx.sourceId);
+      if (type === 'payable' && apById.has(id)) {
+        checkLegacy(apById.get(id), legacyRefs.get(id), [tx]);
+      } else if (['payable','payable_payment','payable-payment'].includes(type) ||
+                 (!type && text(tx.paymentId)) || (type === 'payment' && (text(tx.paymentId) || text(tx.payableId)))) {
+        report(apById.get(text(tx.payableId)), tx, [], '銀行流水找不到對應的付款明細');
+      }
+    }
+    // When both records disappear the AP header can disprove completeness.
+    // It cannot supply a debit amount or replace the missing installment.
+    for (const [id, total] of principal) {
+      const ap = apById.get(id);
+      if (!ap?.payDate || legacyRefs.has(id) || paidAP(ap) <= total) continue;
+      if (!issues.get(monthOf(ap, ['payDate']))?.some(item => item.payableId === id))
+        report(ap, {date:ap.payDate, id}, [], '累計已付金額高於付款明細合計，請核對付款紀錄');
+    }
+    return {issues, detailed};
+  }
+  function monthCash(data, month, evidence) {
+    if (evidence.issues.has(month)) return NaN;
     const rows = data.bankTransactions.filter((row) => inMonth(row, month));
     if (rows.length) return sum(rows, row => {
       const direction = text(row.direction).toLowerCase();
@@ -487,7 +585,7 @@
         &&!(data.payments||[]).some(row=>row.payableId===ap.id&&row.legacy!==true);
     };
     const paidPayables = sum(data.payables.filter((row) => inMonth(row, month, ['payDate', 'date'])
-      && paidAP(row) > 0 && !mirrorsSalary(row)), paidAP);
+      && !evidence.detailed.has(text(row.id)) && paidAP(row) > 0 && !mirrorsSalary(row)), paidAP);
     return monthCollections(data, month) - paidPayables - paidPayroll;
   }
   function bankTotal(data) { return sum(data.banks, (row) => text(row.balance) ? number(row.balance) : number(row.openingBalance) + number(row.income) - number(row.expense)); }
@@ -574,7 +672,11 @@
     const retentionBillings=data.billings.filter(row=>retentionOutstanding(row)>0);
     const retentionOpen=sum(retentionBillings,retentionOutstanding);
     const financialIssues=financialReceivables.filter(row=>row.financial?.valid===false);
+    const evidence = cashEvidence(data);
+    const cashIssues = evidence.issues.get(month) || [];
+    const cash = monthCash(data, month, evidence);
     const attentions = [
+      { type:'淨現金流待核對', count:cashIssues.length, amount:NaN, module:'banks', tone:'red', icon:'circle-alert' },
       ...(finance.unassigned.length ? [{type:'案場歸屬待核對', count:finance.unassigned.length, amount:NaN, module:'projects', tone:'red', icon:'circle-alert'}] : []),
       ...(financialIssues.length?[{type:'折讓／應收待核對',count:financialIssues.length,amount:0,module:'receivables',tone:'red',icon:'circle-alert'}]:[]),
       ...(window.KusheCheques?.attentionItems(data)||[]),
@@ -590,14 +692,15 @@
     ].filter((row) => row.count || row.amount);
 
     return {
-      data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP, cash: monthCash(data, month),
+      data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP,
+      cash, cashIssues,
       deltas: {
         bank: { text: '即時', className: 'neutral' }, revenue: delta(verifiedRevenue, monthRevenue(data, prev)),
         collected: delta(collected, collectionPrincipalForMonth(data, prev)),
         // Current balances span all dates. There is no historical closing snapshot.
         ar: { text: financialIssues.length ? '待核對' : `${nf.format(openAR.length)} 筆未結清`, className: 'neutral' },
         ap: { text: `${nf.format(openAP.length)} 筆未結清`, className: 'neutral' },
-        cash: delta(monthCash(data, month), monthCash(data, prev))
+        cash: delta(cash, monthCash(data, prev, evidence))
       }, structureTotal, structurePaid, structureOpen,
       collectionRate: Number.isNaN(structureTotal)?NaN:structureTotal ? structurePaid / structureTotal * 100 : 0,
       recoveryRate: Number.isNaN(allAR)?NaN:allAR ? Math.min(100, allReceived / allAR * 100) : 0,
@@ -617,6 +720,20 @@
     ];
     const scopes = { bank: '資料狀態', ar: '全部月份', ap: '全部月份' };
     $('#kpiGrid').innerHTML = cards.map(([label, value, key, module, tone, icon]) => `<button class="kpi-card tone-${tone}" type="button" data-module="${module}"><div class="kpi-top"><span class="kpi-icon"><i data-icon="${icon}"></i></span><div><span class="kpi-label">${escapeHtml(label)}</span><strong class="kpi-value">${money(value)}</strong></div></div><div class="kpi-meta"><span>${scopes[key] || '較上月'}</span><em class="${vm.deltas[key].className}">${vm.deltas[key].text}</em></div></button>`).join('');
+    const review = $('#cashFlowReview');
+    if (review) {
+      const items = vm.cashIssues || [];
+      const line = item => escapeHtml([item.date, item.ref, item.reason].filter(Boolean).join(' · '));
+      review.hidden = !items.length;
+      review.innerHTML = !items.length ? '' : `<div data-cash-review role="status">
+        <div><strong>${escapeHtml(vm.month)} 淨現金流待核對</strong>
+          <p>${line(items[0])}</p>
+          ${items.length > 1 ? `<details><summary>另有 ${items.length-1} 筆待核對</summary>
+            <ul>${items.slice(1).map(row => `<li>${line(row)}</li>`).join('')}</ul></details>` : ''}
+          <p>請比對付款明細與銀行流水。核對前暫不顯示本月淨額與增減幅度。</p></div>
+        <div><button type="button" data-module="payables">查應付帳款</button>
+          <button type="button" data-module="banks">查銀行流水</button></div></div>`;
+    }
     const sources = $('#principalSources');
     if (sources) {
       sources.querySelector('h2').textContent = `${vm.month} 已收本金來源`;

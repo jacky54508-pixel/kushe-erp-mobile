@@ -302,6 +302,36 @@
     return '';
   }
 
+  // The dashboard needs the actual debit, not just the principal credited to AP.
+  // The caller already resolved a unique source and transaction on this snapshot.
+  function payableDebitIssue(state, payment, transaction) {
+    const conflict = bankConflict(state, payment, 'payable', transaction);
+    if (conflict) return conflict;
+    if (payment.legacy) {
+      const type = cleanId(transaction.sourceType), id = cleanId(payment.payableId);
+      if ((type && !['payable','payable-payment','payable_payment','payment'].includes(type)) ||
+          (cleanId(transaction.payableId) && cleanId(transaction.payableId) !== id) ||
+          (cleanId(transaction.sourceId) && ![id, cleanId(payment.id)].includes(cleanId(transaction.sourceId))))
+        return '歷史銀行流水與原應付單不符';
+      const debit = transactionAmount(transaction);
+      return !cleanId(transaction.date) || debit <= 0 ||
+        [payment.actualDebit, transaction.actualDebit].some(n => n != null && Number(n) !== debit)
+        ? '歷史銀行流水日期或實扣金額待確認' : '';
+    }
+    if (!cleanId(payment.date) || !cleanId(transaction.date))
+      return '付款或銀行流水缺少日期';
+    const amount = Number(payment.amount), fee = Number(payment.fee ?? 0);
+    const payer = payment.feePayer || transaction.feePayer;
+    const debit = amount + (payer === 'company' ? fee : 0);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(fee) || fee < 0 ||
+        (fee && !['company','recipient'].includes(payer)) || (payer === 'recipient' && fee > amount) ||
+        !Number.isSafeInteger(debit) || sourceBankAmount(payment, 'payable') !== debit ||
+        transactionAmount(transaction) !== debit ||
+        (transaction.actualDebit != null && Number(transaction.actualDebit) !== debit))
+      return '付款本金、手續費與銀行實扣金額不符';
+    return '';
+  }
+
   function sourceReconciliationItem(state, row, kind) {
     const legacy = row?.legacy === true;
     const matches = sourceTransactions(state, row, kind);
@@ -1182,7 +1212,7 @@
   }
 
   window.addEventListener('kushe:data-updated', render);
-  window.KusheBanks = { activate, deactivate, render };
+  window.KusheBanks = { activate, deactivate, render, payableDebitIssue };
 
   // P21: read-only KPI destinations; original calculations and save paths are unchanged.
 

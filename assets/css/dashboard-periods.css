@@ -1,5 +1,37 @@
 /* Keep selected-month collections separate from balances across all dates. */
 @media screen {
+  #cashFlowReview [data-cash-review] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    margin: 0 0 18px;
+    padding: 14px 16px;
+    border: 1px solid #ebcf9c;
+    border-radius: var(--k35-radius);
+    background: #fff9ef;
+    color: #74420b;
+    font-size: .875rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  #cashFlowReview [data-cash-review] > div:first-child { flex: 1 1 410px; min-width: 0; }
+  #cashFlowReview [data-cash-review] > div:last-child { display: flex; flex-wrap: wrap; gap: 8px; }
+  #cashFlowReview p, #cashFlowReview ul { margin: 3px 0 0; }
+  #cashFlowReview summary { cursor: pointer; text-decoration: underline; }
+  #cashFlowReview button {
+    border: 1px solid #cfac73;
+    border-radius: 8px;
+    padding: 8px 12px;
+    min-height: 44px;
+    color: inherit;
+    background: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #cashFlowReview button:is(:hover, :focus-visible) { background: #fff0cf; }
   #dashboard #principalSources {
     display: flex;
     align-items: center;

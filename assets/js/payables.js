@@ -419,12 +419,12 @@
     const formal = payments.filter(p => p.legacy !== true && !/^legacy-/i.test(key(p.id)));
     const formalPayables = new Set(formal.map(p => key(p.payableId)));
     const rows = [], review = [], months = new Map(), historical = new Map();
-    const pending = new Set(), pendingPayables = new Set();
+    const pending = new Map(), pendingPayables = new Set(), debits = new Map();
     function flag(payment, reason) {
       const payableId = key(payment.payableId);
       const list = byPayable.get(payableId);
       const ap = list?.length === 1 ? list[0] : null;
-      pending.add(payment);
+      pending.set(payment, reason);
       pendingPayables.add(payableId);
       review.push({date:payment.date, payableId, vendor:ap?.vendorName, number:ap?.payableNo || ap?.sourceNo || '應付單待確認', reason});
     }
@@ -436,13 +436,15 @@
     for (const payment of formal) {
       const id = key(payment.id), payableId = key(payment.payableId), ref = key(payment.bankTransactionId);
       const amount = Math.max(0, store.num(payment.amount));
+      // Keep all candidate dates, even for rejected links. A conflict can span months.
+      const linked = new Set([...(byDebit.get(ref) || []), ...(bySource.get(id) || []), ...(byAlias.get(id) || [])]);
+      debits.set(payment, linked);
       if (byPayable.get(payableId)?.length !== 1 || byPayment.get(id)?.length !== 1) {
         flag(payment, '付款或應付單編號缺漏、重複');
         continue;
       }
       const ap = byPayable.get(payableId)[0];
       if (/payroll|salary/i.test(ap.sourceType || '')) continue;
-      const linked = new Set([...(byDebit.get(ref) || []), ...(bySource.get(id) || []), ...(byAlias.get(id) || [])]);
       // Preserve older standalone payments with no bank reference in either direction.
       if (ref || linked.size) {
         const [tx] = linked;
@@ -487,7 +489,7 @@
       historical.set(payableId, truth);
       accept({id,date,payableId,amount:truth.netAmount,kind:'已核對歷史付款'});
     }
-    return {rows, review, months, historical, pending, pendingPayables};
+    return {rows, review, months, historical, pending, pendingPayables, debits};
   }
 
   function paymentReviewMarkup(entries) {
@@ -1473,7 +1475,7 @@
     if (document.body.dataset.route !== 'payables') hideStickyScrollbar();
   }
   window.addEventListener('kushe:data-updated', () => { if (active) render(); });
-  window.KushePayables = {activate,deactivate,render,historicalTaxPaymentTruth};
+  window.KushePayables = {activate,deactivate,render,historicalTaxPaymentTruth,paymentAttribution};
 
   function kpiMonthlyPaymentRows(state, month, attribution = paymentAttribution(state)) {
     return attribution.rows.filter(row => monthOf(row.date) === month);
