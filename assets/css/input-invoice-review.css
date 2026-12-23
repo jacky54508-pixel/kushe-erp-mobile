@@ -1,5 +1,5 @@
-.erp-detail-body [data-input-invoice-review][hidden] { display:none !important; }
-.erp-detail-body [data-input-invoice-review]:not([hidden]) {
+.erp-detail-body :is([data-input-invoice-review],[data-output-invoice-review])[hidden] { display:none !important; }
+.erp-detail-body :is([data-input-invoice-review],[data-output-invoice-review]):not([hidden]) {
   display:block;
   grid-column:1 / -1;
   min-width:0;
@@ -20,4 +20,4 @@
   border-radius:10px;
   scroll-margin-block:12px;
 }
-.erp-detail-body [data-input-invoice-review]:focus { outline:2px solid #135b84; outline-offset:2px; }
+.erp-detail-body :is([data-input-invoice-review],[data-output-invoice-review]):focus { outline:2px solid #135b84; outline-offset:2px; }

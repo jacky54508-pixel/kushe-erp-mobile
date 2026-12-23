@@ -22,11 +22,48 @@
     const overlay=document.createElement('div');overlay.className='erp-detail-overlay';
     if(options.fromGroup===true)overlay.style.zIndex='2450';
     const closeCurrent=()=>{overlay.remove();try{options.onClosed?.()}catch(error){window.KushePhase1?.toast(error.message||'請重新開啟發票對照')}};
-    overlay.innerHTML=`<section class="erp-detail-card receipt-card invoice-editor-card" role="dialog" aria-modal="true"><header><div><span>銷項發票</span><h2>${esc(row.sourceNo||'請款單')}</h2><p>${esc(row.party||'—')}｜${esc(row.projectName||'—')}</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="outputInvoiceForm"><div class="erp-detail-body"><div class="billing-detail-summary"><span>未稅金額<b>${money(row.netAmount)}</b></span><span>稅額<b>${money(row.taxAmount)}</b></span><span>含稅金額<b>${money(row.grossAmount)}</b></span></div><div class="receipt-form-grid"><label><span>發票狀態</span><select name="status"><option value="pending" ${row.status==='pending'?'selected':''}>待開票</option><option value="issued" ${row.status==='issued'?'selected':''}>已開票</option><option value="void" ${row.status==='void'?'selected':''}>作廢</option></select></label><label><span>發票號碼</span><input name="invoiceNumber" value="${esc(row.invoiceNumber)}"></label><label><span>發票日期</span><input name="invoiceDate" type="date" value="${esc(row.invoiceDate||today())}"></label><label class="payable-note-field"><span>備註</span><input name="note" value="${esc(row.note||'')}"></label></div></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">儲存發票</button></footer></form></section>`;
+    overlay.innerHTML=`<section class="erp-detail-card receipt-card invoice-editor-card" role="dialog" aria-modal="true"><header><div><span>銷項發票</span><h2>${esc(row.sourceNo||'請款單')}</h2><p>${esc(row.party||'—')}｜${esc(row.projectName||'—')}</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="outputInvoiceForm"><div class="erp-detail-body"><div class="billing-detail-summary"><span>未稅金額<b>${money(row.netAmount)}</b></span><span>稅額<b>${money(row.taxAmount)}</b></span><span>含稅金額<b>${money(row.grossAmount)}</b></span></div><div class="receipt-form-grid"><label><span>發票狀態</span><select name="status"><option value="pending" ${row.status==='pending'?'selected':''}>待開票</option><option value="issued" ${row.status==='issued'?'selected':''}>已開票</option><option value="void" ${row.status==='void'?'selected':''}>作廢</option></select></label><label><span>發票號碼</span><input name="invoiceNumber" value="${esc(row.invoiceNumber)}"></label><label><span>發票日期</span><input name="invoiceDate" type="date" value="${esc(row.invoiceDate||today())}"></label><label class="payable-note-field"><span>備註</span><input name="note" value="${esc(row.note||'')}"></label></div><div data-output-invoice-review role="alert" hidden></div></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">儲存發票</button></footer></form></section>`;
     document.body.appendChild(overlay);overlay.querySelectorAll('[data-close-detail]').forEach((button)=>button.onclick=closeCurrent);
     const invoiceForm=$('#outputInvoiceForm',overlay);if(financial?.hasAllowanceHistory){$('.erp-detail-body',invoiceForm).insertAdjacentHTML('afterbegin',window.KusheBillingAllowance?.summary(financial,row.status==='pending'?'原請款與待開票金額依據':'原票與折讓對照')||'');const note=document.createElement('p');note.className='allowance-note';note.textContent=row.status==='pending'?'本次將依上方有效未稅與稅額開票；這些開票前折讓不會在發票報表再次扣除。':'已開原票保留；正式折讓與撤銷另外列示。';$('.billing-detail-summary',invoiceForm).after(note);$('[name="status"] option[value="void"]',invoiceForm).disabled=true}
     if(invoiceLocked||financial?.valid===false){$$('input,select,button[type="submit"]',invoiceForm).forEach(input=>input.disabled=true);const note=document.createElement('p');note.className='allowance-error';note.textContent=invoiceLocked?'此已開原票已有折讓紀錄，原票資料保留。請由議價／折讓紀錄處理後續調整。':(financial.issues||[]).map(x=>typeof x==='string'?x:x.message||x.code).join('；');$('.erp-detail-body',invoiceForm).append(note)}
-    $('#outputInvoiceForm',overlay).onsubmit=async(event)=>{event.preventDefault();const button=$('button[type="submit"]',event.currentTarget);button.disabled=true;try{const values=Object.fromEntries(new FormData(event.currentTarget).entries());await store.saveInvoice({...values,invoiceType:'output',sourceId:row.sourceId,billingId:row.sourceId,...(financial?.hasAllowanceHistory?{expectedFinancialSnapshot}:{})},row.virtual?'':row.id);closeCurrent();render();window.KushePhase1.toast('銷項發票已更新');try{options.onSaved?.(row.sourceId)}catch(error){window.KushePhase1?.toast('已儲存原發票，合併視窗請重新開啟核對')}}catch(error){window.KushePhase1.toast(error.message||String(error));button.disabled=false}};
+    if(invoiceLocked||financial?.valid===false)return;
+    const warning=$('[data-output-invoice-review]',invoiceForm),submit=$('button[type="submit"]',invoiceForm);
+    let saving=false;
+    const refresh=()=>{
+      const values={...Object.fromEntries(new FormData(invoiceForm).entries()),
+        invoiceType:'output',sourceId:row.sourceId,billingId:row.sourceId};
+      const review=store.invoiceEntryReview(values);
+      const lockedSplit=Boolean(financial?.hasAllowanceHistory && review.confirmation);
+      warning.textContent=lockedSplit?'已有折讓紀錄，請先核對重複的發票號碼。':review.message;
+      warning.hidden=!warning.textContent;
+      submit.disabled=saving || review.blocked || lockedSplit;
+      return {values,review};
+    };
+    invoiceForm.addEventListener('input',refresh);
+    invoiceForm.addEventListener('change',refresh);
+    refresh();
+    invoiceForm.onsubmit=async event=>{
+      event.preventDefault();
+      const {values,review}=refresh();
+      if(submit.disabled)return;
+      if(review.confirmation){
+        if(!window.confirm(review.message+'\n確認為同一張發票分攤，並儲存本筆銷項金額？'))return;
+        values.confirmedInvoiceSplit=review.confirmation;
+      }
+      if(financial?.hasAllowanceHistory)values.expectedFinancialSnapshot=expectedFinancialSnapshot;
+      saving=true;
+      submit.disabled=true;
+      try{
+        await store.saveInvoice(values,row.virtual?'':row.id);
+      }catch(error){
+        saving=false;
+        refresh();
+        window.KushePhase1.toast(error.message||String(error));
+        return;
+      }
+      closeCurrent();render();window.KushePhase1.toast('銷項發票已更新');
+      try{options.onSaved?.(row.sourceId)}catch(error){window.KushePhase1?.toast('已儲存原發票，合併視窗請重新開啟核對')}
+    };
   }
   function openInput(row=null){
     const state=store.getState(),savedRow=Boolean(row && !row.virtual);
@@ -49,7 +86,7 @@
       amount.readOnly=monthly;
       note.hidden=true;
       const review=payable && store.inputInvoiceReview({kind:'invoice',sourceId:source.value,editId,
-        invoiceNumber:form.elements.invoiceNumber.value,status:form.elements.status.value});
+        invoiceNumber:form.elements.invoiceNumber.value,invoiceDate:form.elements.invoiceDate.value,status:form.elements.status.value});
       warning.textContent=review?.message||'';
       warning.hidden=!review?.blocked;
       submit.disabled=saving || !payable || Boolean(review?.blocked);
@@ -88,7 +125,7 @@
     };
     mode.addEventListener('input',refresh);
     amount.addEventListener('input',refresh);
-    for(const field of [form.elements.invoiceNumber,form.elements.status]){
+    for(const field of [form.elements.invoiceNumber,form.elements.status,form.elements.invoiceDate]){
       field.addEventListener('input',refresh);
       field.addEventListener('change',refresh);
     }
