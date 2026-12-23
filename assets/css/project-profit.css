@@ -1,0 +1,94 @@
+/* Cumulative figures stay outside the horizontally scrolling project tables. */
+.project-profit-total {
+  padding: 12px 16px;
+  border-bottom: 1px solid #dce6ef;
+  background: #f5f9fc;
+  color: #435d73;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.project-profit-total > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.project-profit-total > div + div { margin-top: 4px; }
+.project-profit-total strong { font-size: 20px; color: #153858; }
+.project-profit-total strong.positive { color: #087856; }
+.project-profit-total strong.negative { color: #ad382b; }
+#appShell [data-profit-review],
+#appShell .project-profit-total b {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #fff1d8;
+  color: #814504;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 650;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#appShell [data-profit-review] { margin-top: 4px; }
+#projectsView [data-profit-checks] {
+  margin-top: 12px;
+  border-top: 1px solid #dce6ef;
+  padding-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#projectsView [data-profit-checks] ul {
+  margin: 6px 0 0;
+  padding-inline-start: 1.3em;
+  max-height: 13rem;
+  overflow: auto;
+}
+#projectsView [data-profit-checks] li + li { margin-top: 6px; }
+#projectsView [data-profit-checks] p { margin-top: 7px; color: #425a70; font-size: 13px; }
+#projectsView [data-profit-list] {
+  margin-block: 12px;
+  padding: 11px 14px;
+  border: 1px solid #e4c690;
+  border-radius: 9px;
+  background: #fffbf2;
+  color: #774207;
+  font-size: 14px;
+}
+#projectsView [data-profit-list] summary { font-weight: 650; cursor: pointer; }
+#projectsView [data-profit-list] ul { margin: 8px 0 0; list-style: none; padding: 0; max-height: 16rem; overflow: auto; }
+#projectsView [data-profit-list] button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-top: 1px solid #e7d8c4;
+  background: transparent;
+  font: inherit;
+  color: #234d71;
+  cursor: pointer;
+}
+#projectsView [data-profit-list] button b { flex-shrink: 0; }
+#projectsView [data-profit-list] button:is(:hover,:focus-visible) { background: #f1f6fb; }
+#projectsView .project-kpis [data-profit-total] small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .project-profit-total { padding: 10px 12px; }
+  .project-profit-total > div { gap: 4px 8px; }
+  .project-profit-total strong { font-size: 18px; }
+}

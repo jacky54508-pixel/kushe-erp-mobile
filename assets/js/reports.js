@@ -41,10 +41,12 @@
     return Array.isArray(snapshot?.reportProjects) ? snapshot.reportProjects : [];
   }
   function projectDesktop(rows) {
-    return rows.map((row) => `<tr><td><b>${esc(row.name)}</b><small>${esc(row.customer || '—')}</small></td><td class="num">${money(row.billed)}</td><td class="num">${money(row.material)}</td><td class="num">${money(row.labor)}</td><td class="num">${money(row.other)}</td><td class="num">${money(row.customerDeduction)}</td><td class="num"><b>${money(row.totalCost)}</b></td><td class="num"><b class="${!Number.isFinite(row.profit) ? '' : row.profit < 0 ? 'negative' : 'positive'}">${money(row.profit)}</b></td><td class="num">${row.margin===null?'尚未請款':Number.isFinite(row.margin)?row.margin.toFixed(1)+'%':'待核對'}</td></tr>`).join('') || '<tr><td colspan="9" class="billing-empty">目前沒有可彙整的案場財務資料。</td></tr>';
+    const {projectMoney,marginLabel,profitBadge} = window.KusheProjectFinance;
+    return rows.map((row) => `<tr><td><b>${esc(row.name)}</b><small>${esc(row.customer || '—')}</small>${profitBadge(row)}</td><td class="num">${projectMoney(row.billed)}</td><td class="num">${projectMoney(row.material)}</td><td class="num">${projectMoney(row.labor)}</td><td class="num">${projectMoney(row.other)}</td><td class="num">${projectMoney(row.customerDeduction)}</td><td class="num"><b>${projectMoney(row.totalCost)}</b></td><td class="num"><b class="${!Number.isFinite(row.profit) ? '' : row.profit < 0 ? 'negative' : 'positive'}">${projectMoney(row.profit)}</b></td><td class="num">${marginLabel(row)}</td></tr>`).join('') || '<tr><td colspan="9" class="billing-empty">目前沒有可彙整的案場財務資料。</td></tr>';
   }
   function projectMobile(rows) {
-    return rows.map((row) => `<article class="reports-project-card"><header><div><span>案場</span><h3>${esc(row.name)}</h3><p>${esc(row.customer || '—')}</p></div><strong class="${!Number.isFinite(row.profit) ? '' : row.profit < 0 ? 'negative' : 'positive'}">${money(row.profit)}</strong></header><dl><div><dt>未稅請款</dt><dd>${money(row.billed)}</dd></div><div><dt>材料</dt><dd>${money(row.material)}</dd></div><div><dt>人工／抽成</dt><dd>${money(row.labor)}</dd></div><div><dt>其他成本</dt><dd>${money(row.other)}</dd></div><div><dt>客戶扣款</dt><dd>${money(row.customerDeduction)}</dd></div><div><dt>總成本</dt><dd>${money(row.totalCost)}</dd></div></dl><footer><span>毛利率</span><b>${row.margin===null?'尚未請款':Number.isFinite(row.margin)?row.margin.toFixed(1)+'%':'待核對'}</b></footer></article>`).join('') || '<p class="reports-empty">目前沒有可彙整的案場財務資料。</p>';
+    const {projectMoney,marginLabel,profitBadge} = window.KusheProjectFinance;
+    return rows.map((row) => `<article class="reports-project-card"><header><div><span>案場</span><h3>${esc(row.name)}</h3><p>${esc(row.customer || '—')}</p>${profitBadge(row)}</div><strong class="${!Number.isFinite(row.profit) ? '' : row.profit < 0 ? 'negative' : 'positive'}">${projectMoney(row.profit)}</strong></header><dl><div><dt>未稅請款</dt><dd>${projectMoney(row.billed)}</dd></div><div><dt>材料</dt><dd>${projectMoney(row.material)}</dd></div><div><dt>人工／抽成</dt><dd>${projectMoney(row.labor)}</dd></div><div><dt>其他成本</dt><dd>${projectMoney(row.other)}</dd></div><div><dt>客戶扣款</dt><dd>${projectMoney(row.customerDeduction)}</dd></div><div><dt>總成本</dt><dd>${projectMoney(row.totalCost)}</dd></div></dl><footer><span>毛利率</span><b>${marginLabel(row)}</b></footer></article>`).join('') || '<p class="reports-empty">目前沒有可彙整的案場財務資料。</p>';
   }
   function invoiceCards(summary) {
     const card = (title, value, key) => `<article${window.KusheKpi.attrs('reports.'+key,title)}><span>${title}</span><strong>${money(value)}</strong></article>`;
@@ -59,7 +61,7 @@
     const host = $('#reportsApp');
     if (!host) return;
     const snapshot = window.KusheDashboard?.readSnapshot?.(selectedMonth);
-    if (!snapshot) {
+    if (!snapshot || !window.KusheProjectFinance?.profitStrip) {
       host.innerHTML = '<section class="commission-panel reports-error"><h2>統計報表暫時無法讀取</h2><p>找不到首頁營運快照來源，未進行任何資料寫入。</p></section>';
       return;
     }
@@ -80,7 +82,8 @@
         <article class="is-warning" data-kpi="reports.ap" role="button" tabindex="0" aria-label="查看目前未付帳款對應明細" aria-expanded="false"><span>目前未付帳款</span><strong>${money(snapshot.outstandingAP)}</strong><small>即時餘額，不是月底快照</small></article>
       </section>
       <section class="commission-panel reports-section">
-        <header class="reports-section-head"><div><h2>案場累計毛利</h2><p>依累計有效未稅請款（含正式折讓）與即時成本計算，與首頁一致。</p></div><span>累計／即時</span></header>
+        <header class="reports-section-head"><div><h2>案場累計毛利</h2><p>未稅請款已計入正式折讓。毛利按案場累計，不隨報表月份切換。</p></div><span>累計／即時</span></header>
+        ${window.KusheProjectFinance.profitStrip(snapshot.profitTotals)}
         ${pending?`<p role="status">有 ${pending} 筆案場歸屬待核對。請至「客戶／案場」查看原單。</p>`:''}
         <div class="commission-table-wrap reports-project-desktop"><table class="commission-table reports-project-table"><thead><tr><th>案場／客戶</th><th class="num">未稅請款</th><th class="num">材料</th><th class="num">人工／抽成</th><th class="num">其他成本</th><th class="num">客戶扣款</th><th class="num">總成本</th><th class="num">毛利</th><th class="num">毛利率</th></tr></thead><tbody>${projectDesktop(projects)}</tbody></table></div>
         <div class="reports-project-mobile">${projectMobile(projects)}</div>

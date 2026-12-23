@@ -1,0 +1,92 @@
+name: K81.6J cumulative project profit and review flags
+on:
+  push:
+    branches: [codex/k81-6j-profit-views-20261223]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  project-profit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=47f58c3f8033307088228c66aa5d28f304f9df72
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k816j-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k816j-paths"
+          .github/workflows/k816j-profit-views.yml
+          .k816c-tests/browser.py
+          .k816c-tests/profit.cjs
+          .k816j-tests/browser.py
+          .k816j-tests/profit.cjs
+          assets/css/project-profit.css
+          assets/js/dashboard.js
+          assets/js/projects.js
+          assets/js/reports.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          ff8b2211985c180eb6dab4d4259a3bc113d7bef862278320db4f4f3031ac6d56  .k816c-tests/browser.py
+          18ef1bd1eb18356a053efc2fb8ce7150be7ad2de60e07e756a4f72b4704257bc  .k816c-tests/profit.cjs
+          0efce144d3bddc777882bb7e2feec7a9c4f269c0956fa37050c2fc9dfbc4424c  .k816j-tests/browser.py
+          6c0559e97b77e3c7bf155d6d05734b09b187ea9100f9d29165e86af64111766c  .k816j-tests/profit.cjs
+          8537c989353b3f9e4c3a151e65cc82320c5f4d3454cf966f64fbdd73ced07a31  assets/css/project-profit.css
+          a83ff4408358df6b1b7b2c3629d970d160e1b0c28cd57c0f40f15d280b2945b1  assets/js/dashboard.js
+          a6e09f41fd8654b4f38096da6b747f102f63889872428e65716c5f87feb8d90f  assets/js/projects.js
+          8e7b63a300c4a4d8316e08d05609bfadb197939b242e41a9c1fecbe29f88b58e  assets/js/reports.js
+          e3fdd956f4aa7df75ceacc97a8a974ef37192d130d189bb07278ddf9d73314ac  index.html
+          HASHES
+          git diff --exit-code "$parent" HEAD -- assets/js/{erp-store,payables,cloud-sync,banks}.js .github/workflows/pages.yml
+          for f in assets/js/{dashboard,projects,reports}.js .k816j-tests/*.cjs .k816c-tests/profit.cjs; do node --check "$f"; done
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce missing review flags and rounding differences in isolated K81.6I
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          old=$(mktemp -d)
+          git archive 47f58c3f8033307088228c66aa5d28f304f9df72 assets/js .k46-tests .p41-k28-tests .p41-k30-tests .p41-k31-tests | tar -x -C "$old"
+          cd "$old"
+          node "$root/.k816j-tests/profit.cjs" --baseline
+      - name: Verify cumulative margins, cross-month views, payment integrity and financial regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k816j-tests/profit.cjs .k816i-tests/costs.cjs .k816h-tests/source.cjs .k816f-tests/*.cjs .k816e-tests/*.cjs .k816c-tests/*.cjs .k816a-tests/*.cjs .k815-tests/*.cjs .k814-tests/periods.cjs .k813-tests/{payables,views,cheques,payroll,cloud}.cjs .k811-tests/{progress,history}.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs; do
+            node "$suite"
+          done
+      - name: Verify offline desktop and mobile views with synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .k816j-tests/browser.py
+          python .k816i-tests/browser.py
+          python .k816h-tests/browser.py
+          python .k816f-tests/browser.py
+          python .k816e-tests/browser.py
+          python .k816c-tests/browser.py
+          python .k816a-tests/browser.py
+          python .k815-tests/browser.py
