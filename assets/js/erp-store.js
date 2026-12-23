@@ -5705,6 +5705,10 @@
       if(hasAccountingValue(tx,key)&&strictReceiptMoney(tx[key],'銀行付款明細')!==value)
         throw new Error(ledger.label+'的本金、實扣或手續費與銀行流水不符');
     }
+    if(ledger===payableLedger){
+      const issue=subcontractDebitIssue(state,payment,tx);
+      if(issue)throw new Error(issue);
+    }
     return {transaction:tx,bank,amount,actualDebit:amount};
   }
   function payableWriteBaseline(payable) {
@@ -5737,12 +5741,73 @@
   const isSubcontractCategory = row => ['外包','外包/協力廠商','協力廠商'].includes(clean(row.category).normalize('NFKC'));
   // A short-lived form token only. Never write it to the payment or bank ledger.
   function subcontractPaymentSnapshot(bill) {
-    return bill.sourceType === 'project-cost' && isSubcontractCategory(bill)
-      ? JSON.stringify([bill.id, bill.sourceId, bill.vendor, bill.project, bill.date, bill.amount, bill.paid]) : '';
+    return isSubcontractCategory(bill)
+      ? JSON.stringify([bill.id, bill.sourceType, bill.sourceId, bill.vendor, bill.project, bill.date,
+          bill.amount, bill.paid, bill.payableNo || bill.sourceNo || '']) : '';
   }
-  // The dialog reads a published snapshot. The two debit writers repeat this
-  // check on the transaction draft. A reversal still uses the original ledger.
-  function subcontractPaymentIssue(data, payable) {
+  // Compare only the current instalment on read. A separate, healthy month
+  // must not inherit this debit's warning. Names may change and are not IDs.
+  function subcontractDebitIssue(data, payment, tx) {
+    const id=clean(payment.payableId);
+    if(!id)return '';
+    const bills=(data.payables||[]).filter(row=>clean(row.id)===id);
+    if(!bills.some(isSubcontractCategory))return '';
+    const warn=label=>'外包付款已暫停。'+label+'，請核對應付單、付款紀錄和銀行流水。';
+    if(bills.length!==1)return warn('應付單無法唯一辨識');
+    const bill=bills[0], modern=Boolean(payment.requestFingerprint);
+    const number=clean(bill.payableNo)||clean(bill.sourceNo);
+    const explicit=(row,field,value)=>clean(row[field]) && clean(row[field])!==value;
+    if(explicit(tx,'payableId',id) || (modern && !clean(tx.payableId)))return warn('應付單編號不符或缺漏');
+    const pid=clean(payment.id), direct=payment.legacy && tx.sourceType==='payable';
+    if(explicit(tx,'paymentId',pid) || explicit(tx,'sourceId',direct?id:pid) ||
+        explicit(payment,'bankTransactionId',clean(tx.id)) ||
+        (modern && (!pid || !clean(tx.sourceId) || !['payable-payment','payable_payment'].includes(tx.sourceType))))
+      return warn('付款與銀行流水的來源編號不符或缺漏');
+    if([payment,tx].some(row=>explicit(row,'sourceNo',number)||explicit(row,'payableNo',number)) ||
+        (modern && number && !clean(tx.sourceNo)))return warn('來源單號不符或缺漏');
+    for(const [field,label] of [['vendor','廠商'],['project','案場']]){
+      const alias=field+'Id', expected=clean(bill[field])||clean(bill[alias]);
+      if([bill,payment,tx].some(row=>explicit(row,field,expected)||explicit(row,alias,expected)) ||
+          (modern && expected && !clean(tx[field])))return warn(label+'編號不符或缺漏');
+    }
+    // Old direct AP entries do not necessarily have a fee breakdown.
+    if(payment.legacy)return '';
+    const amount=Number(payment.amount), fee=Number(payment.fee??0);
+    const debit=amount+((payment.feePayer||tx.feePayer)==='company'?fee:0);
+    const differs=(row,field,value)=>hasAccountingValue(row,field)&&Number(row[field])!==value;
+    if(differs(tx,'payableAmount',amount)||differs(tx,'fee',fee)||
+        (payment.feePayer&&tx.feePayer&&payment.feePayer!==tx.feePayer)||
+        differs(payment,'actualDebit',debit)||differs(tx,'actualDebit',debit)||differs(tx,'amount',debit))
+      return warn('本金、手續費或實扣金額不符');
+    return '';
+  }
+  // The payment dialog checks every earlier instalment, before any write.
+  // The Store repeats this against the live draft and verifyDebit checks
+  // each matched transaction again, including reversals and idempotent retries.
+  function subcontractLedgerIssue(data,bill) {
+    if(!isSubcontractCategory(bill))return '';
+    const id=clean(bill.id);
+    for(const payment of data.payments||[]){
+      if(clean(payment.payableId)!==id)continue;
+      const ref=clean(payment.bankTransactionId), pid=clean(payment.id);
+      const matches=(data.bankTransactions||[]).filter(tx=>
+        (ref && clean(tx.id)===ref) || (pid && (clean(tx.paymentId)===pid || clean(tx.sourceId)===pid)) ||
+        (payment.legacy && tx.sourceType==='payable' && clean(tx.sourceId)===id));
+      if(!matches.length&&!ref&&!payment.requestFingerprint)continue;
+      if(matches.length!==1 || (ref && clean(matches[0].id)!==ref))
+        return '外包付款已暫停。銀行流水缺漏、重複或對應不明，請核對付款紀錄。';
+      const issue=subcontractDebitIssue(data,payment,matches[0]);
+      if(issue)return issue;
+    }
+    return '';
+  }
+  function subcontractPaymentIssue(data, payable, scope) {
+    const issue=subcontractCostIssue(data,payable);
+    if(issue || scope==='cost')return issue;
+    return subcontractLedgerIssue(data,payable);
+  }
+  // Cost attribution is independent of whether the bank debit can be verified.
+  function subcontractCostIssue(data, payable) {
     const id = clean(payable.id), source = clean(payable.sourceId);
     const costs = (data.projectCosts || []).filter(row =>
       (id && clean(row.payableId) === id) || (source && clean(row.id) === source));
@@ -10361,7 +10426,7 @@
   rawStore.commissionSourceReviews=commissionSourceReviews;
   rawStore.dailyAttendanceReviews=dailyAttendanceReviews;
   rawStore.dailyWagePreview=dailyWagePreview;
-  Object.assign(rawStore,{subcontractPaymentIssue,subcontractPaymentSnapshot});
+  Object.assign(rawStore,{subcontractPaymentIssue,subcontractPaymentSnapshot,subcontractDebitIssue,subcontractLedgerIssue});
   rawStore.manualCommissionBillingAmounts=manualCommissionBillingAmounts;
   Object.assign(rawStore,{billingInvoicePreview,billingRetentionKind});
   rawStore.materialUsageInventoryPreview=materialUsageInventoryPreview;

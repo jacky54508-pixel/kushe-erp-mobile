@@ -96,7 +96,7 @@
         const bill = links[0];
         const valid = cost.createPayable===true && ap && links.length===1 && billIds.get(ap)?.length===1 &&
           bill.id===ap && bill.sourceType==='project-cost' && group.bills.has(bill) &&
-          window.KuSheERPStore?.subcontractPaymentIssue?.(data,bill)==='';
+          window.KuSheERPStore?.subcontractPaymentIssue?.(data,bill,'cost')==='';
         if (!valid) warn(group,'link',cost,'外包成本與應付單的關聯或內容不一致，請核對原單。');
         for (const linked of links) checked.add(linked);
       }
