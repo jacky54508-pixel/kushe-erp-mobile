@@ -38,7 +38,7 @@ async function view(h,m=month){
  const homeRows=flatten(dash,[1,8,9]);
  const asText=rows=>Array.from(rows,x=>simplify(x).map(fmt));
  assert.deepEqual(reportRows,asText(s.reportProjects),'report desktop');
- assert.deepEqual(homeRows,asText(s.projects).map(r=>r.map(x=>x.replace('-$','$-'))),'dashboard');
+ assert.deepEqual(homeRows,asText(s.projects),'dashboard');
  for(const x of s.reportProjects)assert(html.includes(fmt(x.profit)+'</strong></header>'),'report mobile');
  for(const row of projects){
   const html=p.projectDesktopRows([row.presentation]);assert.deepEqual(flatten(html,[4,7,8]),asText([row]),'project desktop');assert(p.projectMobileCards([row.presentation]).includes(fmt(row.profit)),'project mobile');

@@ -110,7 +110,7 @@ def verify(page, mobile, case):
 
         page.evaluate("showView('projects')")
         project = page.locator('.project-mobile-card' if mobile else '.project-master-table tbody tr').filter(has_text=customer)
-        columns = (['dt:text-is("已請款") + dd', 'dt:text-is("總成本") + dd', '.project-mobile-profit strong']
+        columns = (['dt:text-is("未稅請款") + dd', 'dt:text-is("總成本") + dd', '.project-mobile-profit strong']
                    if mobile else ['td:nth-child(5)', 'td:nth-child(8)', 'td:nth-child(9) b'])
         actual = fields(project, columns)
         assert project.is_visible() and actual == expected, (case, key, 'projects', actual)

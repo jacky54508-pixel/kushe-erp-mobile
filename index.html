@@ -101,6 +101,7 @@
   <link rel="stylesheet" href="assets/css/sync-status-k80.css?v=k80-sync-20261220-1">
   <link rel="stylesheet" href="assets/css/dashboard-periods.css?v=k81-4-periods-20261221-2">
   <link rel="stylesheet" href="assets/css/daily-wage-review.css?v=k81-6e-daily-wage-20261222-1">
+  <link rel="stylesheet" href="assets/css/project-profit.css?v=k81-6j-profit-20261223-1">
   <link rel="stylesheet" href="assets/css/subcontract-review.css?v=k81-6i-costs-20261223-1">
 </head>
 <body>
@@ -271,8 +272,9 @@
 
         <section class="middle-grid">
           <article class="panel projects-panel">
-            <header class="panel-header"><h2>案場經營狀況 TOP 6</h2><button class="text-button" type="button" data-module="projects">查看全部</button></header>
-            <div class="table-wrap"><table class="project-table"><thead><tr><th>案場名稱</th><th>合約／請款金額</th><th>已沖銷應收</th><th>未沖銷應收</th><th>材料成本</th><th>人工成本</th><th>其他成本</th><th>客戶扣款</th><th>總成本</th><th>毛利</th><th>毛利率</th><th>狀態</th></tr></thead><tbody id="projectRows"></tbody></table></div>
+            <header class="panel-header"><h2>累計未稅請款前 6 名</h2><button class="text-button" type="button" data-module="projects">查看全部</button></header>
+            <div id="dashboardProfit"></div>
+            <div class="table-wrap"><table class="project-table"><thead><tr><th>案場名稱</th><th>未稅請款</th><th>已沖銷應收</th><th>未沖銷應收</th><th>材料成本</th><th>人工／抽成</th><th>其他成本</th><th>客戶扣款</th><th>總成本</th><th>毛利</th><th>毛利率</th><th>狀態</th></tr></thead><tbody id="projectRows"></tbody></table></div>
           </article>
           <article class="panel attention-panel">
             <header class="panel-header"><h2>需要處理</h2><button class="text-button" type="button" id="viewAllAttention">查看全部</button></header>
@@ -473,7 +475,7 @@
   <!-- K33 RETENTION SCRIPTS BEGIN -->
   <script src="assets/js/retention-claims.js?v=k81-2b-retention-cheques-20261221-1"></script>
   <!-- K33 RETENTION SCRIPTS END -->
-  <script src="assets/js/dashboard.js?v=k81-6c-project-profit-20261222-1"></script>
+  <script src="assets/js/dashboard.js?v=k81-6j-profit-20261223-1"></script>
   <script src="assets/js/commission-settlement-print.js?v=p23-display-order-2"></script>
   <script src="assets/js/payment-calendar-k50.js?v=k69-homepage-20261217-1"></script>
   <script src="assets/js/payment-reality-k57.js?v=k81-2b-retention-cheques-20261221-1"></script>
@@ -508,7 +510,7 @@
   <script src="assets/js/invoices.js?v=k47-invoice-material-1"></script>
   <script src="assets/js/project-history-k36.js?v=k81-2b-retention-cheques-20261221-1"></script>
   <script src="assets/js/project-history-view-k36.js?v=k36-1"></script>
-  <script src="assets/js/projects.js?v=k81-6i-costs-20261223-1"></script>
+  <script src="assets/js/projects.js?v=k81-6j-profit-20261223-1"></script>
   <script src="assets/js/table-scroll.js?v=20260809-global1"></script>
   <script src="assets/js/billing-adjustment-print.js?v=k63-customer-name-20261211"></script>
   <script src="assets/js/billing-print.js?v=k63-customer-name-20261211"></script>
@@ -530,7 +532,7 @@
   <script src="assets/js/receivable-finance-ui-k3444.js?v=k34-4-4-1"></script>
   <script src="assets/js/billing.js?v=k81-2d-installments-20261221-1"></script>
   <script src="assets/js/quotations.js?v=k63-customer-name-20261211"></script>
-  <script src="assets/js/reports.js?v=k81-6c-project-profit-20261222-1"></script>
+  <script src="assets/js/reports.js?v=k81-6j-profit-20261223-1"></script>
   <script src="assets/js/settings.js?v=k80-sync-20261220-1"></script>
   <script src="assets/js/employee-shell.js?v=k38-data-safety-20261202-1"></script>
   <!-- K40 LIST ACTIONS BEGIN -->
