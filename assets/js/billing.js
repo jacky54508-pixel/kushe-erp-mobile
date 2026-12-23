@@ -835,26 +835,43 @@
   function receivablePaymentHistory(state,id){return (state.receipts||[]).filter(item=>item.receivableId===id).sort((a,b)=>String(b.date).localeCompare(String(a.date)))}
   function receivableRetentionHistory(state,id){return (state.retentionReceipts||[]).filter(item=>item.receivableId===id).sort((a,b)=>String(b.date).localeCompare(String(a.date)))}
   const receivableHistoryPresentations=new Map();
-  function buildPaymentPresentation(history,state){
+  let historyReview, historyState;
+  function buildPaymentPresentation(history,state,review){
     return history.map(receipt=>{
       const bank=state.banks.find(item=>item.id===(receipt.bankAccountId||receipt.bankId));
       const deductions=store.receiptDeductions(receipt).map(item=>({category:item.category,amount:money(item.amount),note:item.note||''}));
       const deductionText=deductions.map(item=>item.category+' '+item.amount+(item.note?' · '+item.note:'')).join('、')||'—';
-      const employeeCash=receipt.collectionType==='employee_cash',collector=state.employees.find(item=>String(item.id)===String(receipt.collectorEmployeeId||'')),bankOrCollector=employeeCash?((collector?.name||receipt.collectorEmployeeName||'未指定員工')+'｜待繳回'):bank?.name||bank?.bank||bank?.account||(store.receiptCashAmount(receipt)>0?'—':'無銀行入帳');
-      return {id:receipt.id,deductions,values:[receipt.date||'—',money(store.receiptCashAmount(receipt)),deductionText,money(store.receiptSettlementAmount(receipt)),bankOrCollector,money(employeeCash?0:receiptDisplayNet(receipt)),receipt.note||'—']};
+      const issue=review?.byRow.get(receipt)?.issue;
+      const pending=receipt.collectionType==='employee_cash' && employeeCashStatus(receipt)==='pending';
+      const collector=state.employees.find(item=>String(item.id)===String(receipt.collectorEmployeeId||''));
+      const bankOrCollector=pending ? (collector?.name||receipt.collectorEmployeeName||'未指定員工')+'｜待繳回'
+        : bank?.name||bank?.bank||bank?.account||(store.receiptCashAmount(receipt)>0?'—':'無銀行入帳');
+      const label=issue ? bankOrCollector+' · '+issue.reason
+        : receipt.handedOverAt ? bankOrCollector+' · '+receipt.handedOverAt+' 已繳回' : bankOrCollector;
+      return {id:receipt.id,deductions,values:[receipt.date||'—',money(store.receiptCashAmount(receipt)),
+        deductionText,money(store.receiptSettlementAmount(receipt)),label,
+        issue?'待核對':money(pending?0:receiptDisplayNet(receipt)),receipt.note||'—']};
     });
   }
-  function buildRetentionPresentation(history,state){
+  function buildRetentionPresentation(history,state,review){
     return history.map(receipt=>{
       const bank=state.banks.find(item=>item.id===(receipt.bankAccountId||receipt.bankId));
-      return {id:receipt.retentionReceiptId||receipt.id,chequeId:receipt.chequeId,chequeNumber:receipt.chequeNumber,values:[receipt.date||'—',money(receipt.amount),bank?.name||bank?.bank||bank?.account||'未指定',receipt.paymentMethod||'銀行轉帳',money(receipt.fee),receipt.note||'—']};
+      const issue=review?.byRow.get(receipt)?.issue;
+      const label=(bank?.name||bank?.bank||bank?.account||'未指定')+(issue?' · 入帳待核對 · '+issue.reason:'');
+      return {id:receipt.retentionReceiptId||receipt.id,chequeId:receipt.chequeId,chequeNumber:receipt.chequeNumber,values:[receipt.date||'—',money(receipt.amount),label,receipt.paymentMethod||'銀行轉帳',money(receipt.fee),receipt.note||'—']};
     });
   }
   function receivableHistoryPresentation(state,id){
     const key=String(id);
+    if(historyState!==state){
+      historyState=state;
+      receivableHistoryPresentations.clear();
+      historyReview=window.KusheBanks?.receiptReview?.(state);
+    }
     if(receivableHistoryPresentations.has(key))return receivableHistoryPresentations.get(key);
     const history=receivablePaymentHistory(state,id),retentionHistory=receivableRetentionHistory(state,id);
-    const presentation={history,payments:buildPaymentPresentation(history,state),retentions:buildRetentionPresentation(retentionHistory,state)};
+    const presentation={history,payments:buildPaymentPresentation(history,state,historyReview),
+      retentions:buildRetentionPresentation(retentionHistory,state,historyReview)};
     receivableHistoryPresentations.set(key,presentation);
     return presentation;
   }
@@ -926,6 +943,7 @@
   renderReceivables=function(){
     receivableHouseExpanded.clear();receivableSourceExpanded.clear();
     receivableHistoryPresentations.clear();
+    historyState=historyReview=null;
     const result=renderReceivablesBeforeMobilePilot();if(!receivableActive)return result;
     const app=$('#receivablesApp'),panel=$('.commission-filters',app),list=$('.billing-list-panel',app),state=store.getState();
     if(!panel||!list)return result;
@@ -1179,7 +1197,8 @@
   function kpiArRows(action,options={}) {
     const data=store.getState(),month=options.month||monthOf(today());
     if(action==='cash'){
-      const cells=(row,type)=>{const ar=data.receivables.find(x=>x.id===row.receivableId)||{},cash=type==='保留款收回'?store.num(row.amount):store.receiptCashAmount(row);return {id:row.id,cells:[row.date,ar.sourceNo,store.customerDisplayName?.(row,ar.customerName||'',data)??ar.customerName,ar.projectName,type,money(row.amount),money(cash),money(type==='保留款收回'?0:store.receiptDeductionAmount(row)),row.collectionType==='employee_cash'&&employeeCashStatus(row)==='pending'?'待繳回（未入銀行）':money(receiptDisplayNet(row))]}};
+      const review=window.KusheBanks?.receiptReview?.(data);
+      const cells=(row,type)=>{const ar=data.receivables.find(x=>x.id===row.receivableId)||{},cash=type==='保留款收回'?store.num(row.amount):store.receiptCashAmount(row);return {id:row.id,cells:[row.date,ar.sourceNo,store.customerDisplayName?.(row,ar.customerName||'',data)??ar.customerName,ar.projectName,type,money(row.amount),money(cash),money(type==='保留款收回'?0:store.receiptDeductionAmount(row)),review?.byRow.get(row)?.issue?'入帳待核對':row.collectionType==='employee_cash'&&employeeCashStatus(row)==='pending'?'待繳回（未入銀行）':money(receiptDisplayNet(row))]}};
       return {title:month+' 收款來源明細',scope:'依收款日期月份，列出現行字卡計入的一般收款、保留款及已核對歷史本金；客戶扣款、員工代收與銀行入帳不混為同一欄。',columns:['收款日期','請款單','客戶','案場','來源','字卡計入金額','實際現金','客戶扣款','銀行入帳／狀態'],rows:[...data.receipts.filter(r=>monthOf(r.date)===month).map(r=>cells(r,r.collectionType==='employee_cash'?'員工代收':'一般收款')),...(data.retentionReceipts||[]).filter(r=>monthOf(r.date)===month).map(r=>cells(r,'保留款收回')),...kpiLegacyReceiptRows(data,month)]};
     }
     const tests={total:()=>true,open:r=>r.outstanding>0,overdue:r=>r.overdue,retention:r=>r.retentionOutstanding>0};
