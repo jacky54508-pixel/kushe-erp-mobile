@@ -280,6 +280,10 @@
   }
 
   function bankConflict(state, row, kind, transaction) {
+    if ((kind === 'commission' || kind === 'salary') && store.payrollTransferIssue) {
+      const issue = store.payrollTransferIssue(row, transaction, kind);
+      if (issue) return issue;
+    }
     const direction = transactionDirection(transaction);
     const type = cleanId(transaction.type).toLowerCase();
     const typed = ['收入','in','income'].includes(type) ? 'in' : ['支出','out','expense'].includes(type) ? 'out' : '';

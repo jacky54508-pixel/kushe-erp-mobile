@@ -5909,6 +5909,90 @@
     const settlements=linked.map((row)=>commissionSettlementForCommissionId(row.id)).filter(Boolean);
     return {locked:settlements.length>0,commissionIds:linked.filter((row)=>commissionSettlementForCommissionId(row.id)).map((row)=>String(row.id)),settlementIds:[...new Set(settlements.map((row)=>String(row.id)))]};
   }
+  // Current transfers carry both the settlement principal and the bank debit.
+  // Verify the complete transfer once, never against a single month's share.
+  function payrollTransferIssue(row,tx,kind) {
+    const project=kind==='commission';
+    if(!row || (!project && kind!=='salary'))return '付款來源待核對';
+    const version=Number(project?row.allocationVersion:row.paymentAllocationVersion);
+    if(version!==2){
+      const detailed=project?row.selectionKeys || row.allocations?.some?.(r=>r?.allocationKey):row.requestFingerprint;
+      return detailed?'付款分配版本待核對':'';
+    }
+    const alias=project?'commissionSettlementId':'salaryPaymentId';
+    const type=project?'project_commission_settlement':'salary_payment';
+    const sources=project?state.commissionSettlements:state.salaryPayments;
+    const id=row.id,bank=row.bankId;
+    if(!id || !tx?.id || !bank || row.bankTransactionId!==tx.id || tx[alias]!==id ||
+        tx.sourceId!==id || tx.sourceType!==type || !row.date || tx.date!==row.date ||
+        tx.type!=='支出' || tx.direction!=='out' || tx.bankId!==bank ||
+        row.bankAccountId!==bank || tx.bankAccountId!==bank ||
+        state.banks.filter(b=>b.id===bank).length!==1 ||
+        sources.filter(s=>s.id===id).length!==1 ||
+        state.bankTransactions.filter(t=>t.id===tx.id || t[alias]===id || t.sourceId===id).length!==1 ||
+        ['salaryPayments','commissionSettlements','receipts','retentionReceipts','payments']
+          .some(k=>(state[k]||[]).some(s=>s.bankTransactionId===tx.id && (state[k]!==sources || s.id!==id))))
+      return '付款原單與銀行流水的來源、日期或帳戶無法唯一核對';
+    const {amount,fee,feePayer,actualDebit}=row;
+    const net=amount-(feePayer==='recipient'?fee:0);
+    // Historical salary rows predate the optional employee-net field. A
+    // recorded value must always match, even on those pre-replay rows.
+    const historicalNet=!project && !row.requestFingerprint && !row.idempotencyKey &&
+      row.employee && row.month && !Object.hasOwn(tx,'employeeNetAmount');
+    if(![amount,fee,actualDebit,net].every(v=>Number.isSafeInteger(v)&&v>=0) || amount===0 ||
+        !['company','recipient'].includes(feePayer) || actualDebit!==net+fee ||
+        tx.salaryAmount!==amount || (!historicalNet && tx.employeeNetAmount!==net) || tx.fee!==fee ||
+        tx.feePayer!==feePayer || tx.actualDebit!==actualDebit || tx.amount!==actualDebit)
+      return '付款本金、手續費、員工實收或銀行實扣缺漏或不符';
+    const wages=project?[]:state.payroll.filter(p=>p.id===row.payrollId);
+    const employee=project?row.employeeId:wages.length===1 && payrollEmployeeId(wages[0]);
+    if(!employee || tx.employee!==employee || [row.employee,row.employeeId,tx.employeeId].some(v=>v&&v!==employee))
+      return '付款員工與原單不符';
+    if(!project){
+      if(tx.commissionSettlementId || tx.payrollId!==row.payrollId || tx.month!==wages[0].month ||
+          (row.month && row.month!==tx.month) || wages[0].employeeId && wages[0].employeeId!==employee)
+        return '薪資來源或歸屬月份不符';
+      return '';
+    }
+    if(tx.salaryPaymentId || tx.payrollId || !row.projectId || tx.project!==row.projectId ||
+        tx.projectId!==row.projectId || row.project && row.project!==row.projectId)
+      return '抽成案場或原單不符';
+    const invalid='抽成結算的戶別、月份或分攤金額無法核對';
+    if(!Array.isArray(row.allocations)||!row.allocations.length)return invalid;
+    const keys=new Set(),ids=new Set(),months=new Set();
+    let sum=0;
+    for(const part of row.allocations){
+      if(!part?.allocationKey || keys.has(part.allocationKey) || !Number.isSafeInteger(part.amount) ||
+          part.amount<=0 || !part.month || part.month!==monthOf(part.date))return invalid;
+      const matches=state.commissions.filter(c=>c.id===part.commissionId);
+      if(matches.length!==1 || (matches[0].employee||matches[0].employeeId)!==employee ||
+          (matches[0].project||matches[0].projectId)!==row.projectId)return invalid;
+      const allocation=commissionHouseAllocations(matches[0]).find(a=>a.allocationKey===part.allocationKey);
+      if(!allocation || allocation.house!==part.house || allocation.amount!==part.amount ||
+          allocation.untaxedAmount!==part.untaxedAmount || allocation.date!==part.date ||
+          allocation.month!==part.month)return invalid;
+      keys.add(part.allocationKey); ids.add(part.commissionId); months.add(part.month);
+      sum+=part.amount;
+    }
+    const same=(a,set)=>Array.isArray(a)&&a.length===set.size&&new Set(a).size===a.length&&a.every(key=>set.has(key));
+    if(sum!==amount || !same(row.selectionKeys,keys) || !same(row.sourceCommissionIds,ids) ||
+        state.payroll.some(p=>p.paymentTransactionId===tx.id &&
+          (payrollEmployeeId(p)!==employee || !months.has(p.month))))return invalid;
+    return '';
+  }
+
+  // A payroll pointer also protects historical records against edits. Keep
+  // that evidence intact, but do not present an orphan debit as monthly pay.
+  function payrollPaymentNeedsReview(group) {
+    if(group.missingBankPaymentIds.length || group.missingProjectSettlementIds.length)return true;
+    if(!payrollContinuationEvidence(group,group.employeeId,group.month).valid)return true;
+    for(const payment of group.explicitPayments){
+      const tx=state.bankTransactions.find(t=>t.id===payment.bankTransactionId);
+      if(payrollTransferIssue(payment,tx,'salary'))return true;
+    }
+    return group.verifiedLegacyTransactions.some(t=>t.salaryPaymentId ||
+      t.sourceType==='salary_payment' && !group.recordIds.includes(t.sourceId));
+  }
   // A payroll summary can point at the only debit in a month. That pointer
   // remains evidence for edit locks. For payment eligibility alone, exclude
   // a mirror only after verifying the settlement, debit and each paid share.
@@ -5934,7 +6018,8 @@
         if(recorded.has(settlement.id))continue;
         if(commissionSettlementSourceIds(settlement).some(id=>monthSources.has(id)))return invalid;
         if(clean(settlement.employeeId||settlement.employee)!==employee)continue;
-        if((settlement.allocations||[]).some(share=>share.month===month||monthOf(share.date)===month))return invalid;
+        if(Array.isArray(settlement.allocations) &&
+            settlement.allocations.some(share=>share && (share.month===month||monthOf(share.date)===month)))return invalid;
         if(Array.isArray(settlement.selectionKeys) && settlement.selectionKeys.some(key=>{
           try{return monthSources.has(JSON.parse(key)[0])}catch(_){return false}
         }))return invalid;
@@ -5969,7 +6054,7 @@
         tx=projectDebitPlan(settlement).transaction;
         rejectReversedPayment(projectLedger,settlement.idempotencyKey);
       }catch(_){return invalid}
-      if(!tx.employee || !tx.project || tx.commissionSettlementId!==settlement.id ||
+      if(payrollTransferIssue(settlement,tx,'commission') || !tx.employee || !tx.project || tx.commissionSettlementId!==settlement.id ||
           tx.payrollId || tx.salaryPaymentId || verified.has(tx.id))return invalid;
       const keys=new Set(),sources=new Set(),months=new Set();
       let total=0,monthly=0;
@@ -6083,7 +6168,7 @@
     const projectSettlementHistory=[],projectSettlementTransactions=[],missingProjectSettlementIds=[];
     (state.commissionSettlements||[]).forEach((settlement)=>{
       if(String(settlement.employeeId||settlement.employee||'')!==employeeId)return;
-      const amount=(Array.isArray(settlement.allocations)?settlement.allocations:[]).filter((row)=>String(row.month||monthOf(row.date))===month).reduce((sum,row)=>sum+Math.max(0,num(row.amount)),0);
+      const amount=(Array.isArray(settlement.allocations)?settlement.allocations:[]).filter((row)=>row && String(row.month||monthOf(row.date))===month).reduce((sum,row)=>sum+Math.max(0,num(row.amount)),0);
       if(amount<=0)return;
       const settlementId=String(settlement.id||''),transactionId=String(settlement.bankTransactionId||''),matches=(state.bankTransactions||[]).filter((row)=>String(row.id||'')===transactionId||(String(row.sourceType||'')==='project_commission_settlement'&&String(row.sourceId||'')===settlementId));
       if(!settlementId||matches.length!==1){missingProjectSettlementIds.push(settlementId||'unknown');return}
@@ -6131,7 +6216,7 @@
     salaryAdjustmentFields.forEach(([field,label,direction])=>{const record=sorted.find((row)=>num(row[field])!==0),value=num(record?.[field]);if(!value)return;const fieldNote=field==='other'?record.otherNote:field==='deduction'?record.deductionNote:'',content=['other','deduction'].includes(field)?String(fieldNote||'').trim()||String(record.payrollAdjustmentNote||'').trim()||label:record.payrollAdjustmentNote||label;push(`adjustment:${field}`,{id:`${record.id}-${field}`,date:record.updatedAt?.slice(0,10)||'',type:label,projectId:'',projectName:'—',content,quantity:0,quantityLabel:'',rate:0,rateLabel:'',amount:direction==='扣項'?-Math.abs(value):Math.abs(value),sourceType:'payroll-adjustment',sourceId:record.id})});
     return rows.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.type).localeCompare(String(b.type),'zh-Hant'));
   }
-  function monthlyPayrollGroups() {
+  function monthlyPayrollGroups(reviewMonth) {
     const groups=new Map(),reviews=commissionSourceReviewMap();
     state.payroll.forEach((row)=>{const employeeId=payrollEmployeeId(row),month=String(row.month||''),key=`${employeeId}__${month}`;if(!groups.has(key))groups.set(key,{key,id:key,employeeId,month,records:[]});groups.get(key).records.push(row)});
     return [...groups.values()].map((group)=>{
@@ -6141,7 +6226,11 @@
       const adjustments=Object.fromEntries(salaryAdjustmentFields.map(([field])=>[field,num(records.find((row)=>num(row[field])!==0)?.[field])])),payrollAdjustmentNote=String(records.find((row)=>String(row.payrollAdjustmentNote||'').trim())?.payrollAdjustmentNote||''),otherNote=String(records.find((row)=>String(row.otherNote||'').trim())?.otherNote||''),deductionNote=String(records.find((row)=>String(row.deductionNote||'').trim())?.deductionNote||'');
       const commissionReviews=sources.filter(source=>source.sourceConflict).map(source=>source.review);
       const view={...group,commissionReviews,recordIds:records.map((row)=>row.id),primaryPayrollId:primary.id,employee:group.employeeId,employeeName:employee?.name||primary.employeeName||'—',total,baseSalary,commission,sourceFuel,fuel:sourceFuel+adjustments.manualFuel,...adjustments,payrollAdjustmentNote,otherNote,deductionNote,sources};
-      const summary=salaryPaymentSummary(view);return {...view,...summary,status:summary.status};
+      const result={...view,...salaryPaymentSummary(view)};
+      // Only the requested reporting month needs a reviewed projection.
+      if(reviewMonth===group.month && payrollPaymentNeedsReview(result))
+        return {...result,paymentReview:true,paid:null,outstanding:null,status:'付款待核對'};
+      return result;
     }).sort((a,b)=>String(b.month).localeCompare(String(a.month))||String(a.employeeName).localeCompare(String(b.employeeName),'zh-Hant'));
   }
   function salaryPaymentSummary(payroll) {
@@ -6172,7 +6261,10 @@
         ||(num(payment.commissionAmount)>0)!==Boolean(keys.length)){
         block('SALARY_ALLOCATION_INVALID','既有薪資付款的日薪／抽成分配不一致，已停止新增付款；請先核對來源。');
       }
-      try{salaryPaymentDeletionPlan(payment)}catch(_){
+      try{
+        const {transaction}=salaryPaymentDeletionPlan(payment);
+        if(payrollTransferIssue(payment,transaction,'salary'))block('SALARY_PAYMENT_EVIDENCE_INVALID','既有付款與銀行明細未能核對，請先核對原單。');
+      }catch(_){
         block('SALARY_PAYMENT_EVIDENCE_INVALID','既有薪資付款無法唯一核對銀行帳戶與扣款，已停止新增付款；請先核對，勿重複付款。');
       }
     }
@@ -10116,6 +10208,7 @@
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
+  rawStore.payrollTransferIssue=payrollTransferIssue;
   rawStore.commissionSourceReviews=commissionSourceReviews;
   rawStore.dailyWagePreview=dailyWagePreview;
   Object.assign(rawStore,{subcontractPaymentIssue,subcontractPaymentSnapshot});
