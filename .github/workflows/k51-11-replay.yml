@@ -1,0 +1,48 @@
+name: K51.11 replay original dialog focus and Escape failures
+on:
+  push:
+    branches: [codex/k51-1-finance-sync-readonly-audit]
+    paths:
+      - '.k51-11-tests/**'
+      - '.github/workflows/k51-11-replay.yml'
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify K51 audit-only diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 53afe54dc22b7bfadf9124f18220bb9711704c28...HEAD > /tmp/k5111-files
+          if grep -vE '^(\.k51-[0-9]+-(audit|tests)/|\.github/workflows/k51-[0-9]+[^/]*\.yml)' /tmp/k5111-files; then
+            echo "::error::Unapproved business file changed"
+            exit 1
+          fi
+      - name: Install isolated chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Run original keyboard sequence with synthetic data
+        run: python .k51-11-tests/replay_original_sequence.py "$RUNNER_TEMP/k51-11"
+      - name: Preserve all diagnostic outputs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k51-11-original-sequence-evidence
+          path: ${{ runner.temp }}/k51-11/
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 14

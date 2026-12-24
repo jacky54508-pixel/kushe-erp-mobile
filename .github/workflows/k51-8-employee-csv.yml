@@ -1,0 +1,43 @@
+name: K51.8 isolated employee response and CSV formula safety
+on:
+  push:
+    branches: [codex/k51-1-finance-sync-readonly-audit]
+    paths:
+      - '.k51-8-audit/**'
+      - '.github/workflows/k51-8-employee-csv.yml'
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Ensure only K51 audit and CI additions
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 53afe54dc22b7bfadf9124f18220bb9711704c28...HEAD > /tmp/k51-audit-files
+          cat /tmp/k51-audit-files
+          if grep -vE '^(\.k51-[0-9]+-(audit|tests)/|\.github/workflows/k51-[0-9]+[^/]*\.yml)' /tmp/k51-audit-files; then
+            echo "::error::Found non-audit modification"
+            exit 1
+          fi
+      - name: Run original K38 employee race and CSV exact-source test assertions
+        run: node .k38-tests/security_modules.js --root . --output "$RUNNER_TEMP/k51-8-result.json"
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k51-8-employee-csv-evidence
+          path: ${{ runner.temp }}/k51-8-result.json
+          if-no-files-found: warn
+          retention-days: 14

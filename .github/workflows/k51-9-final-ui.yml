@@ -1,0 +1,69 @@
+name: K51.9 isolated complete ERP interface search PDF audit
+on:
+  push:
+    branches: [codex/k51-1-finance-sync-readonly-audit]
+    paths:
+      - '.k51-9-tests/**'
+      - '.github/workflows/k51-9-final-ui.yml'
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [interface, search, ui-observation, pdf-adjusted, pdf-dense, pdf-quotations, pdf-assets]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Guard exact audit-only diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 53afe54dc22b7bfadf9124f18220bb9711704c28...HEAD > /tmp/k51-diff
+          cat /tmp/k51-diff
+          if grep -vE '^(\.k51-[0-9]+-(audit|tests)/|\.github/workflows/k51-[0-9]+[^/]*\.yml)' /tmp/k51-diff; then
+            echo "::error::ERP business code changed in audit candidate"
+            exit 1
+          fi
+      - name: Prepare pinned browsers and PDF test utilities
+        run: |
+          python -m pip install playwright==1.57.0 pypdf==5.9.0 Pillow==11.3.0
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk poppler-utils
+      - name: Run actual ERP module UI tests with only synthetic fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/k51-9"
+          case "${{ matrix.suite }}" in
+            interface)
+              python .p41-k35-tests/interface_acceptance.py --output "$RUNNER_TEMP/k51-9/interface" ;;
+            search)
+              python .k42-tests/search_ui.py --mode candidate --output "$RUNNER_TEMP/k51-9/search" ;;
+            ui-observation)
+              python .k51-9-tests/ui_probe.py --output "$RUNNER_TEMP/k51-9/ui-observation" ;;
+            pdf-*)
+              suite="${{ matrix.suite }}"
+              suite="${suite#pdf-}"
+              python .p41-k32-tests/acceptance_successor.py --suite "$suite" --output "$RUNNER_TEMP/k51-9/pdf-$suite" ;;
+          esac
+      - name: Preserve PASS/FAIL evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k51-9-${{ matrix.suite }}-evidence
+          path: ${{ runner.temp }}/k51-9/
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 14
