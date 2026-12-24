@@ -85,6 +85,12 @@
   function buildView(group) {
     if (!group) return null;
     const employeeId = text(group.employeeId || group.employee);
+    const current = window.KuSheERPStore?.monthlyPayrollGroups?.(text(group.month))
+      ?.find(row => row.employeeId === employeeId && row.month === text(group.month));
+    if (group.paymentEvidenceIssue || current?.paymentEvidenceIssue) {
+      window.KushePhase1?.toast?.('薪資付款待核對，請確認付款明細後再產生薪資單。');
+      return null;
+    }
     if (group.attendanceReviews?.length || window.KuSheERPStore?.dailyAttendanceReviews?.().some(row =>
         row.employeeId === employeeId && row.month === text(group.month))) {
       window.KushePhase1?.toast?.('出勤重複或人員不符，請先核對再產生薪資單。');
