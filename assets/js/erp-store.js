@@ -2980,6 +2980,7 @@
     if(truth.integrity!=='explicit'||truth.verifiedLegacyTransactions.length||truth.projectSettlementHistory.length||!payments.length||payments.length!==truth.explicitPayments.length||payments.some(row=>Number(row.paymentAllocationVersion)!==2))return reject('既有付款尚缺可核對的日薪與抽成分配');
     const group=monthlyPayrollGroups().find(row=>row.employeeId===employee&&row.month===month);
     if(!group||!group.sources.length)return reject('既有薪資來源不完整');
+    if(group.paymentEvidenceIssue)return reject(group.paymentEvidenceIssue);
     if(records.some(row=>!amountOK(row.total))||!financialAuditMoneyEqual(num(truth.total),num(group.total)))return reject('原薪資摘要與完整月份來源金額不一致');
     const sourceRows=[...(state.attendance||[]).filter(row=>text(row.employee||row.employeeId)===employee&&monthOf(row.date)===month).map(row=>({row,type:'attendance'})),...(state.commissions||[]).filter(row=>text(row.employee||row.employeeId)===employee&&monthOf(row.date)===month&&row.status==='已列入薪資').map(row=>({row,type:'commission'}))];
     const sourceKeys=new Set();
@@ -5704,7 +5705,10 @@
       // If a committed record was later edited, never acknowledge a stale original request.
       if(stored!==requestFingerprint||existing.requestFingerprint&&existing.requestFingerprint!==stored)throw storeError('相同付款／收款識別碼的內容不同，已停止重送。請先核對既有紀錄，勿直接再次付款。','IDEMPOTENCY_CONFLICT');
       if(kind==='payable')payablePaymentMutationPlan(existing);
-      else if(kind==='salary')salaryPaymentDeletionPlan(existing);
+      else if(kind==='salary'){
+        requireSalaryEvidence(state.payroll.find(p=>p.id===existing.payrollId));
+        salaryPaymentDeletionPlan(existing);
+      }
       else retentionMutationPlan(existing);
     }
     return {existing,requestFingerprint,date};
@@ -6142,9 +6146,123 @@
     const settlements=linked.map((row)=>commissionSettlementForCommissionId(row.id)).filter(Boolean);
     return {locked:settlements.length>0,commissionIds:linked.filter((row)=>commissionSettlementForCommissionId(row.id)).map((row)=>String(row.id)),settlementIds:[...new Set(settlements.map((row)=>String(row.id)))]};
   }
+  // Salary selections identify a particular employee, earning month and share.
+  // Recompute from the original source. Equal amounts alone cannot identify a share.
+  function salaryAllocationIssue(payment, employee, month, reviews) {
+    const invalid='薪資付款的日薪與抽成分配不一致，請核對付款明細。';
+    const sourceIssue='已付抽成的員工、月份、戶別或金額不符，請核對原始抽成與付款明細。';
+    const keys=payment.commissionSelectionKeys;
+    if(!Array.isArray(keys) || new Set(keys).size!==keys.length ||
+        ![payment.amount,payment.baseAmount,payment.commissionAmount].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+        payment.amount<=0 || payment.baseAmount+payment.commissionAmount!==payment.amount ||
+        Boolean(keys.length)!==Boolean(payment.commissionAmount))return invalid;
+    // Older allocations have no stored request. When present it must agree,
+    // including when two different houses have the exact same commission.
+    if(payment.requestFingerprint){
+      const mismatch='付款紀錄與原始付款請求不符，請核對原付款及抽成戶別。';
+      try{
+        if(payment.requestFingerprint!==paymentIntentFingerprint('salary',payment))return mismatch;
+      }catch(_){return mismatch}
+    }
+    let total=0;
+    for(const key of keys){
+      if(typeof key!=='string'||!key||key!==key.trim())return sourceIssue;
+      let part;
+      try{part=JSON.parse(key)}catch(_){return sourceIssue}
+      if(!Array.isArray(part)||part.length!==2||!part[0])return sourceIssue;
+      const matches=state.commissions.filter(c=>String(c.id)===part[0]),source=matches[0];
+      if(matches.length!==1 || source.status!=='已列入薪資' || monthOf(source.date)!==month ||
+          clean(source.employee||source.employeeId)!==employee || source.employeeId && source.employeeId!==employee ||
+          (reviews||commissionSourceReviewMap()).has(source))return sourceIssue;
+      if(source.sourceType==='daily-log'){
+        const logs=state.dailyLogs.filter(log=>log.id===source.sourceId),log=logs[0];
+        if(!source.sourceId || logs.length!==1 || log.date!==source.date ||
+            clean(log.employee||log.employeeId)!==employee || log.employeeId && log.employeeId!==employee ||
+            clean(log.project||log.projectId)!==clean(source.project||source.projectId) ||
+            !Array.isArray(log.items) || !log.items.length)return sourceIssue;
+      }
+      const share=commissionHouseAllocations(source).find(a=>a.allocationKey===key);
+      if(!share || !Number.isSafeInteger(share.amount) || share.amount<=0)return sourceIssue;
+      const claims=state.salaryPayments.filter(row=>salaryPaymentCommissionKeys(row).includes(key));
+      if(claims.length!==1 || claims[0].id!==payment.id ||
+          state.commissionSettlements.some(row=>settlementUsesWholeCommission(row,part[0]) ||
+            settlementAllocationKeys(row).has(key) || Array.isArray(row.selectionKeys)&&row.selectionKeys.includes(key)))
+        return '同一戶別抽成有多筆付款紀錄，請核對薪資和案場結算。';
+      total+=share.amount;
+    }
+    return total===payment.commissionAmount?'':sourceIssue;
+  }
+
+  // A saved paid amount can disprove completeness, but is never a payment.
+  // A paid-month append can legitimately leave multiple earlier summaries.
+  function salaryHistoryPrincipal(truth) {
+    return truth.history.reduce((sum,row)=>sum+Math.max(0,num(row.amount)),0);
+  }
+  function salarySummaryExceedsHistory(truth,records) {
+    const paid=salaryHistoryPrincipal(truth);
+    return records.some(row=>num(row.paidAmount)>paid);
+  }
+  // A foreign payment can claim even a previously unpaid share. The month
+  // owning that share must not silently mark it settled.
+  function foreignSalaryClaim(truth,records) {
+    if(!records.length)return false;
+    const employee=payrollEmployeeId(records[0]),month=records[0].month;
+    const ids=new Set(state.commissions.filter(c=>clean(c.employee||c.employeeId)===employee &&
+      monthOf(c.date)===month && c.status==='已列入薪資').map(c=>String(c.id)));
+    if(!ids.size)return false;
+    const local=new Set(truth.explicitPayments);
+    return state.salaryPayments.some(payment=>!local.has(payment) &&
+      salaryPaymentCommissionKeys(payment).some(key=>{
+        try{
+          const part=JSON.parse(key);
+          return Array.isArray(part)&&ids.has(part[0]);
+        }catch(_){return false}
+      }));
+  }
+  function salaryEvidenceIssue(truth, records, reviews) {
+    if(salarySummaryExceedsHistory(truth,records))
+      return '薪資摘要的已付金額高於付款明細合計，請核對各期付款和銀行流水。';
+    if(foreignSalaryClaim(truth,records))return '本月抽成出現在其他員工或月份的付款中，請核對員工、月份及戶別。';
+    for(const payment of truth.explicitPayments){
+      if(Number(payment.paymentAllocationVersion)!==2){
+        if(payment.requestFingerprint)return '薪資付款缺少原有的分配資料，請核對付款明細。';
+        continue;
+      }
+      const tx=state.bankTransactions.find(t=>t.id===payment.bankTransactionId);
+      const issue=payrollTransferIssue(payment,tx,'salary',reviews);
+      if(issue)return issue;
+    }
+    return '';
+  }
+  function requireSalaryEvidence(payroll, reduction=0, removedDebit='') {
+    if(!payroll)throw new Error('找不到原薪資紀錄，請先核對。');
+    const truth=payrollPaymentTruth(payroll),records=payrollGroupRows(payroll);
+    const issue=salaryEvidenceIssue(truth,records);
+    if(issue)throw new Error('薪資付款待核對。'+issue);
+    // Reversals update only their own summary. Never strand a different
+    // historical summary or rewrite its amount or bank pointer to make it fit.
+    if(reduction>0){
+      const remaining=salaryHistoryPrincipal(truth)-reduction;
+      if(records.some(r=>r!==payroll && (num(r.paidAmount)>remaining ||
+          removedDebit && r.paymentTransactionId===removedDebit)))
+        throw new Error('此操作會使同月其他薪資摘要與付款明細不符，請先核對各期付款。');
+    }
+  }
+  function requireSettlementSalaryEvidence(settlement,reversing=false) {
+    const employee=clean(settlement.employeeId||settlement.employee),months=new Map();
+    for(const share of settlement.allocations||[]){
+      const month=share?.month||monthOf(share?.date);
+      if(month)months.set(month,(months.get(month)||0)+num(share.amount));
+    }
+    for(const [month,amount] of months){
+      const payroll=state.payroll.find(row=>payrollEmployeeId(row)===employee&&row.month===month);
+      if(payroll)requireSalaryEvidence(payroll,reversing?amount:0,settlement.bankTransactionId);
+    }
+  }
+
   // Current transfers carry both the settlement principal and the bank debit.
   // Verify the complete transfer once, never against a single month's share.
-  function payrollTransferIssue(row,tx,kind) {
+  function payrollTransferIssue(row,tx,kind,reviews) {
     const project=kind==='commission';
     if(!row || (!project && kind!=='salary'))return '付款來源待核對';
     const version=Number(project?row.allocationVersion:row.paymentAllocationVersion);
@@ -6185,7 +6303,7 @@
       if(tx.commissionSettlementId || tx.payrollId!==row.payrollId || tx.month!==wages[0].month ||
           (row.month && row.month!==tx.month) || wages[0].employeeId && wages[0].employeeId!==employee)
         return '薪資來源或歸屬月份不符';
-      return '';
+      return salaryAllocationIssue(row,employee,wages[0].month,reviews);
     }
     if(tx.salaryPaymentId || tx.payrollId || !row.projectId || tx.project!==row.projectId ||
         tx.projectId!==row.projectId || row.project && row.project!==row.projectId)
@@ -6219,10 +6337,8 @@
   function payrollPaymentNeedsReview(group) {
     if(group.missingBankPaymentIds.length || group.missingProjectSettlementIds.length)return true;
     if(!payrollContinuationEvidence(group,group.employeeId,group.month).valid)return true;
-    for(const payment of group.explicitPayments){
-      const tx=state.bankTransactions.find(t=>t.id===payment.bankTransactionId);
-      if(payrollTransferIssue(payment,tx,'salary'))return true;
-    }
+    // The projection already checked each salary transfer and its allocation.
+    if(group.paymentEvidenceIssue)return true;
     return group.verifiedLegacyTransactions.some(t=>t.salaryPaymentId ||
       t.sourceType==='salary_payment' && !group.recordIds.includes(t.sourceId));
   }
@@ -6238,8 +6354,7 @@
     // The transfer date can be in a later month. Never use it to assign an
     // orphan debit to a payroll. A higher saved paid amount needs review.
     const records=state.payroll.filter(row=>truth.recordIds.includes(row.id));
-    if(records.some(row=>num(row.paidAmount)>truth.paid) &&
-        state.bankTransactions.some(tx=>projectMirror(tx)&&[tx.employee,tx.employeeId].includes(employee)))return invalid;
+    if(salarySummaryExceedsHistory(truth,records)||foreignSalaryClaim(truth,records))return invalid;
     // A lost allocation must not free its house a second time, including
     // after a second payment has cleared the payroll's single-debit pointer.
     const settlements=state.commissionSettlements||[];
@@ -6460,9 +6575,16 @@
     return rows.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.type).localeCompare(String(b.type),'zh-Hant'));
   }
   function monthlyPayrollGroups(reviewMonth) {
+    return payrollGroupsForReference(reviewMonth);
+  }
+  // The form requests one plan per employee. Keep global conflict detection
+  // but avoid rechecking every other month's transfers for each row.
+  function payrollGroupsForReference(reviewMonth,reference) {
     const groups=new Map(),reviews=commissionSourceReviewMap(),attendance=dailyAttendanceReviews();
     state.payroll.forEach((row)=>{const employeeId=payrollEmployeeId(row),month=String(row.month||''),key=`${employeeId}__${month}`;if(!groups.has(key))groups.set(key,{key,id:key,employeeId,month,records:[]});groups.get(key).records.push(row)});
-    return [...groups.values()].map((group)=>{
+    const selected=[...groups.values()].filter(group=>!reference||group.key===reference||
+      group.records.some(row=>String(row.id)===reference));
+    return selected.map((group)=>{
       const records=[...group.records].sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||''))),primary=records[0],employee=state.employees.find((row)=>String(row.id)===group.employeeId);
       const commissionReviews=[];
       const attendanceReviews=attendance.filter(item=>item.employeeId===group.employeeId&&item.month===group.month);
@@ -6471,6 +6593,7 @@
       const adjustments=Object.fromEntries(salaryAdjustmentFields.map(([field])=>[field,num(records.find((row)=>num(row[field])!==0)?.[field])])),payrollAdjustmentNote=String(records.find((row)=>String(row.payrollAdjustmentNote||'').trim())?.payrollAdjustmentNote||''),otherNote=String(records.find((row)=>String(row.otherNote||'').trim())?.otherNote||''),deductionNote=String(records.find((row)=>String(row.deductionNote||'').trim())?.deductionNote||'');
       const view={...group,commissionReviews,attendanceReviews,recordIds:records.map((row)=>row.id),primaryPayrollId:primary.id,employee:group.employeeId,employeeName:employee?.name||primary.employeeName||'—',total,baseSalary,commission,sourceFuel,fuel:sourceFuel+adjustments.manualFuel,...adjustments,payrollAdjustmentNote,otherNote,deductionNote,sources};
       const result={...view,...salaryPaymentSummary(view)};
+      result.paymentEvidenceIssue=salaryEvidenceIssue(result,records,reviews);
       // Only the requested reporting month needs a reviewed projection.
       if(reviewMonth===group.month && payrollPaymentNeedsReview(result))
         return {...result,paymentReview:true,paid:null,outstanding:null,status:'付款待核對'};
@@ -6481,7 +6604,7 @@
     return payrollPaymentTruth(payroll);
   }
   function salaryPaymentPlan(payrollReference, selectionKeys=[], options={}) {
-    const reference=String(payrollReference||''),groups=monthlyPayrollGroups(),group=groups.find((row)=>row.key===reference||row.recordIds.some((id)=>String(id)===reference));
+    const reference=String(payrollReference||''),group=reference&&payrollGroupsForReference(undefined,reference)[0];
     if(!group)throw new Error('找不到薪資月份或員工');
     const employeeId=String(group.employeeId||''),month=String(group.month||''),excludePaymentId=String(options.excludePaymentId||''),requested=[...new Set((Array.isArray(selectionKeys)?selectionKeys:[]).map((value)=>String(value||'').trim()).filter(Boolean))];
     const nonCommissionTotal=Math.max(0,Math.round(group.sources.filter((source)=>source.type!=='抽成').reduce((sum,source)=>sum+num(source.amount),0)));
@@ -6498,19 +6621,15 @@
     if(group.attendanceReviews.length){
       block('ATTENDANCE_SOURCE_CONFLICT','出勤重複或人員不符，請先核對該員工當月的點工明細。');
     }
+    if(group.paymentEvidenceIssue)block('SALARY_PAYMENT_EVIDENCE_INVALID','薪資付款待核對。'+group.paymentEvidenceIssue);
     if(!evidence.valid||group.missingBankPaymentIds?.length){
       block('SALARY_PAYMENT_EVIDENCE_INVALID','此月份有未能核對的薪資付款證據，已停止新增付款；請先核對付款紀錄與銀行流水，不要直接刪除舊帳。');
     }
     for(const payment of allocatedPayments){
-      const values=[payment.amount,payment.baseAmount,payment.commissionAmount],keys=salaryPaymentCommissionKeys(payment);
-      if(values.some((value)=>value===null||value===''||typeof value==='boolean'||!Number.isFinite(Number(value))||Number(value)<0)
-        ||num(payment.amount)<=0||!financialAuditMoneyEqual(num(payment.baseAmount)+num(payment.commissionAmount),num(payment.amount))
-        ||(num(payment.commissionAmount)>0)!==Boolean(keys.length)){
-        block('SALARY_ALLOCATION_INVALID','既有薪資付款的日薪／抽成分配不一致，已停止新增付款；請先核對來源。');
-      }
+      // The group check covers the recorded shares and transfer. Also require
+      // the current account and reversal ledger to balance before paying more.
       try{
-        const {transaction}=salaryPaymentDeletionPlan(payment);
-        if(payrollTransferIssue(payment,transaction,'salary'))block('SALARY_PAYMENT_EVIDENCE_INVALID','既有付款與銀行明細未能核對，請先核對原單。');
+        salaryPaymentDeletionPlan(payment);
       }catch(_){
         block('SALARY_PAYMENT_EVIDENCE_INVALID','既有薪資付款無法唯一核對銀行帳戶與扣款，已停止新增付款；請先核對，勿重複付款。');
       }
@@ -6569,6 +6688,7 @@
     if(!group){const divider=reference.lastIndexOf('__');if(divider>0){employeeId=reference.slice(0,divider);month=reference.slice(divider+2)}}
     if(!employeeId||!/^\d{4}-\d{2}$/.test(month))throw new Error('找不到薪資月份或員工');
     const records=state.payroll.filter((row)=>payrollEmployeeId(row)===employeeId&&String(row.month||'')===month),truth=payrollPaymentTruth({employee:employeeId,month,recordIds:records.map((row)=>row.id),total:Math.max(0,...records.map((row)=>num(row.total)))});
+    if(group?.paymentEvidenceIssue)throw new Error('薪資付款待核對。'+group.paymentEvidenceIssue);
     if(truth.paid>0||truth.hasVerifiedPayment)throw new Error('此月份已有薪資付款，請先刪除／沖回薪資付款後再調整薪資。');
     const normalized=Object.fromEntries(salaryAdjustmentFields.map(([field,label])=>[field,payrollAdjustmentAmount(values[field],label)])),payrollAdjustmentNote=String(values.adjustmentNote??values.payrollAdjustmentNote??'').trim(),otherNote=String(values.otherNote??records.find((row)=>String(row.otherNote||'').trim())?.otherNote??'').trim(),deductionNote=String(values.deductionNote??records.find((row)=>String(row.deductionNote||'').trim())?.deductionNote??'').trim();
     const requestedBases=values.projectCommissionBases&&typeof values.projectCommissionBases==='object'&&!Array.isArray(values.projectCommissionBases)?values.projectCommissionBases:{};
@@ -6661,6 +6781,7 @@
   }
   async function updateSalaryPayment(id, values={}) {
     requireStoreTransactionDraft();const payment=state.salaryPayments.find((row)=>row.id===id);if(!payment)throw new Error('找不到薪資付款紀錄');if(Number(payment.paymentAllocationVersion)===2)throw new Error('新版來源式薪資付款不可直接修改；請刪除後重新建立，避免日薪／抽成來源失配。');const payroll=state.payroll.find((row)=>row.id===payment.payrollId);if(!payroll)throw new Error('找不到薪資紀錄');const summary=salaryPaymentSummary(payroll),otherPaid=summary.history.filter((row)=>row!==payment).reduce((sum,row)=>sum+num(row.amount),0),amount=Math.round(num(values.amount));if(amount>num(payment.amount))throw new Error('舊式薪資付款不可增加金額；如需新增付款請使用新版來源式付款。');const fee=values.fee===undefined?num(payment.fee):Math.max(0,Math.round(num(values.fee))),feePayer=(values.feePayer===undefined?payment.feePayer:values.feePayer)==='recipient'?'recipient':'company',actualDebit=feePayer==='company'?amount+fee:amount,bankId=String(values.bankAccountId||values.bankId||'');if(amount<=0||otherPaid+amount>summary.total)throw new Error('本次付款不可超過未付薪資');if(feePayer==='recipient'&&fee>amount)throw new Error('員工負擔的手續費不可高於本次付款');if(!state.banks.some((row)=>row.id===bankId))throw new Error('請選擇薪資付款銀行帳戶');
+    requireSalaryEvidence(payroll,num(payment.amount)-amount);
     const plan=salaryPaymentDeletionPlan(payment);
     const date=actualPostingDate(values.date,'付款日期',payment.date??'');
     paymentIntentFingerprint('salary',{...values,date,payrollId:payment.payrollId,
@@ -6669,7 +6790,9 @@
     const now=new Date().toISOString();Object.assign(payment,{date,amount,fee,feePayer,actualDebit,bankId,bankAccountId:bankId,paymentMethod:values.paymentMethod||payment.paymentMethod||'銀行轉帳',note:values.note===undefined?payment.note:String(values.note||''),updatedAt:now});syncSalaryBankTransaction(payment,payroll,now,plan.transaction);syncSalarySummary(payroll,now);persist(`修改薪資付款 ${payroll.month||''}`);return payment;
   }
   async function deleteSalaryPayment(id) {
-    requireStoreTransactionDraft();const payment=state.salaryPayments.find((row)=>row.id===id);if(!payment)throw new Error('找不到薪資付款紀錄');const payroll=state.payroll.find((row)=>row.id===payment.payrollId);if(!payroll)throw new Error('找不到薪資紀錄');const plan=salaryPaymentDeletionPlan(payment),snapshot=JSON.parse(JSON.stringify(state)),now=new Date().toISOString();
+    requireStoreTransactionDraft();const payment=state.salaryPayments.find((row)=>row.id===id);if(!payment)throw new Error('找不到薪資付款紀錄');const payroll=state.payroll.find((row)=>row.id===payment.payrollId);if(!payroll)throw new Error('找不到薪資紀錄');
+    requireSalaryEvidence(payroll,num(payment.amount),payment.bankTransactionId);
+    const plan=salaryPaymentDeletionPlan(payment),snapshot=JSON.parse(JSON.stringify(state)),now=new Date().toISOString();
     try {
       rememberReversal(payment,now,salaryLedger);
       adjustBankExpense(plan.bank,-plan.actualDebit,now);state.bankTransactions=state.bankTransactions.filter((row)=>row!==plan.transaction);state.salaryPayments=state.salaryPayments.filter((row)=>row!==payment);syncSalarySummary(payroll,now);persist(`刪除薪資付款 ${payroll.month||''}`);return true;
@@ -6708,6 +6831,7 @@
       if(prior.length!==1||old.employeeId!==employeeId||JSON.stringify(keys)!==JSON.stringify(requestedSelectionKeys)||
         paymentIntentFingerprint('project',old)!==intent||hasAccountingValue(values,'amount')&&strictReceiptMoney(values.amount,'抽成付款')!==old.amount)
         throw storeError('相同抽成付款識別碼的內容不一致，請先核對原付款','IDEMPOTENCY_CONFLICT');
+      requireSettlementSalaryEvidence(old);
       projectDebitPlan(old);
       return old;
     }
@@ -6740,6 +6864,7 @@
   async function deleteProjectCommissionSettlement(id) {
     requireStoreTransactionDraft();
     const settlement=(state.commissionSettlements||[]).find((row)=>String(row.id)===String(id||''));if(!settlement)throw new Error('找不到案場抽成結算紀錄');
+    requireSettlementSalaryEvidence(settlement,true);
     const settlementId=String(settlement.id),{transaction,bank}=projectDebitPlan(settlement);
     const months=[...new Set((settlement.allocations||[]).map((row)=>String(row.month||monthOf(row.date))).filter(Boolean))],now=new Date().toISOString();
     rememberReversal(settlement,now,projectLedger);

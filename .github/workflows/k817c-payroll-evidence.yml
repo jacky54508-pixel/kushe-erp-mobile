@@ -1,0 +1,89 @@
+name: K81.7C payroll and commission payment evidence
+on:
+  push:
+    branches: [codex/k81-7c-payroll-evidence-20261224]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  payroll-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=fa131d6d97e532b52f57f991ba1bb7cf2c580b15
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817c-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817c-paths"
+          .github/workflows/k817c-payroll-evidence.yml
+          .k817c-tests/browser.py
+          .k817c-tests/history.cjs
+          .k817c-tests/verify.cjs
+          .k817c-tests/views.cjs
+          assets/js/erp-store.js
+          assets/js/payroll-print.js
+          assets/js/payroll.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          b309c0c7a435695c5dfdb546ee998a615fc1979df45e854d8981e9315c93a2ff  .k817c-tests/browser.py
+          304d174d5bedc34befb734d0cc1f6e56b469080ee4a5262bcf831934847baafe  .k817c-tests/history.cjs
+          a13fdb03bdaaac908160d27677f99c59c1d38fef8a9829a986889313dcb6c35c  .k817c-tests/verify.cjs
+          36099587a1d5d818604a27d24289c062e371aa34f2358754f6ba9bd8ab50bb2a  .k817c-tests/views.cjs
+          2e1d40c182fa2dd7b36b53a911f06b48f5715241be094f10520395e7cc1af05c  assets/js/erp-store.js
+          3586016466e32830651b6993485b130c63c6ec38ba8916c07e66d2663e088cbd  assets/js/payroll-print.js
+          3ab828c5eb716e125ef27dd889220f806125a3fc96a9a3873b429b635cc772c1  assets/js/payroll.js
+          5bd5c3f5f4aa54323f348c371b39cfd098b9de93a748709a7b80c23856f55ad4  index.html
+          HASHES
+          for f in assets/js/{erp-store,payroll,payroll-print}.js .k817c-tests/*.cjs; do node --check "$f"; done
+          mkdir "$RUNNER_TEMP/k817c-parent"
+          git archive "$parent" assets/js/erp-store.js .k46-tests/store_fixture.cjs .p41-k31-tests/fixture.py .p41-k30-tests/k30_fixture.py .p41-k28-tests/{k28_browser_store,k28_fixture}.py | tar -x -C "$RUNNER_TEMP/k817c-parent"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce the four previous failures in a separate synthetic fixture
+        working-directory: ${{ runner.temp }}/k817c-parent
+        run: node "$GITHUB_WORKSPACE/.k817c-tests/verify.cjs" --baseline
+      - name: Check installments, allocations, reports, bank links, pay slips and safe reversals
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .k817c-tests/verify.cjs
+          node .k817c-tests/history.cjs
+          node .k817c-tests/views.cjs
+      - name: Test payroll controls at 1440 and 390 pixels in offline Chromium
+        run: python .k817c-tests/browser.py
+      - name: Run previous in-memory regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k81[1-6]*-tests/*.cjs .k817a-tests/dates.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs .k50-tests/payment_calendar_store.cjs; do
+            node "$suite"
+          done
+      - name: Recheck posting dates, wages, cross-month settlements, reports and printing
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k817a-tests/browser.py .k816{w,r,p,n,a}-tests/browser.py; do
+            python "$suite"
+          done

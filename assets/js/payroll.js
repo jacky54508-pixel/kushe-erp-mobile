@@ -18,10 +18,14 @@
   function groupFor(reference){return groups().find((group)=>group.key===reference||group.recordIds.some((id)=>String(id)===String(reference)))}
   function performanceMap(month){return new Map((store.employeePerformanceSummary?.(month)||[]).map((row)=>[String(row.employeeId),row]))}
   const needsSourceReview=group=>Boolean(group.commissionReviews?.length||group.attendanceReviews?.length);
-  const sourceWarning=group=>group.attendanceReviews?.length?'出勤待核對':'抽成待核對';
+  const sourceWarning=group=>group.paymentEvidenceIssue?'付款待核對':group.attendanceReviews?.length?'出勤待核對':'抽成待核對';
+  const payableFigure=(group,value)=>group.paymentEvidenceIssue?'待核對':money(value);
   const salaryFigure=(group,value)=>needsSourceReview(group)?'待核對':money(value);
   function sourceReviewMarkup(group){
-    if(!needsSourceReview(group))return '';
+    const evidence=group.paymentEvidenceIssue
+      ? `<section class="payroll-transfer-review" data-payroll-evidence-review role="status"><h3>付款待核對</h3><p>${esc(group.paymentEvidenceIssue)}</p><p>原紀錄保留。核對前暫停付款、調整、刪除及輸出薪資單。</p></section>`
+      : '';
+    if(!needsSourceReview(group))return evidence;
     const work=group.attendanceReviews||[],commissions=group.commissionReviews||[];
     const items=[...work,...commissions].map(row=>{
       const isWork=row.attendanceId!==undefined;
@@ -32,7 +36,7 @@
       return `<li ${isWork?'data-attendance-id':'data-commission-id'}="${esc(row.attendanceId??row.commissionId)}">${esc(label)} <b>${money(row.amount)}</b></li>`;
     });
     const title=work.length?(commissions.length?'出勤及抽成來源待核對':'出勤重複或人員不符，待核對'):commissions.some(row=>row.sourceType==='daily-log')?'施工抽成重複或人員不符，待核對':'同來源抽成重複，待核對';
-    return `<section class="project-settlement-blockers" data-commission-review><h3>${title}</h3><p>以下保留每筆原始金額。請核對施工、請款與已付款紀錄。</p><ol style="padding-inline-start:1.5em;white-space:normal;overflow-wrap:anywhere">${items.join('')}</ol></section>`;
+    return evidence+`<section class="project-settlement-blockers" data-commission-review><h3>${title}</h3><p>以下保留每筆原始金額。請核對施工、請款與已付款紀錄。</p><ol style="padding-inline-start:1.5em;white-space:normal;overflow-wrap:anywhere">${items.join('')}</ol></section>`;
   }
   // Keep the Store plan intact. Disputed sources are shown separately from commissions waiting for release.
   function displayPlan(plan){
@@ -55,8 +59,9 @@
       lockedCommission:store.num(plan.lockedCommission),
       settledCommission:store.num(plan.settledCommission),
       currentPayable:store.num(plan.currentPayable),
-      paymentBlocked:!plan.allowed,
+      paymentBlocked:Boolean(group.paymentEvidenceIssue)||!plan.allowed,
       paymentBlockers:plan.blockers||[],
+      paymentEvidenceIssue:group.paymentEvidenceIssue,
       releaseRows,unlockedRows,lockedRows,settledRows
     };
   }
@@ -76,7 +81,9 @@
     return {customer,project,house,billing:billing||'—'};
   }
   function releaseDisplayRows(insight){
-    const rows=[...(insight?.releaseRows||[])];
+    // Keep each source visible, but do not label a disputed allocation as paid or available.
+    const rows=(insight?.releaseRows||[]).map(row=>insight.paymentEvidenceIssue
+      ? {...row,sourceConflict:true,settled:false,releaseStatus:'付款待核對'} : row);
     if(!window.KusheDisplaySort)return rows;
     return rows.map((row,originalIndex)=>({row,originalIndex,source:releaseSourceLabel(row)})).sort((a,b)=>
       window.KusheDisplaySort.compareText(a.source.customer,b.source.customer)||
@@ -117,6 +124,7 @@
   }
   function openAdjustments(groupKey){
     const group=groupFor(groupKey);if(!group)return;const truth=store.payrollPaymentTruth(group);
+    if(group.paymentEvidenceIssue)return window.KushePhase1.toast(group.paymentEvidenceIssue);
     if(truth.paid>0||truth.hasVerifiedPayment)return window.KushePhase1.toast('此月份已有薪資付款，已鎖定調整；請先核對付款紀錄。');
     if(!store.payrollAdjustmentSnapshot)return window.KushePhase1.toast('薪資程式版本未完整載入，請先重新整理後再操作。');
     const expectedAdjustmentSnapshot=store.payrollAdjustmentSnapshot(group.key);
@@ -174,6 +182,7 @@
   function openPayment(groupKey,paymentId=''){
     const state=store.getState(),payment=state.salaryPayments.find((row)=>row.id===paymentId),group=groupFor(payment?.payrollId||groupKey);
     if(!group)return;
+    if(group.paymentEvidenceIssue)return window.KushePhase1.toast(group.paymentEvidenceIssue);
     if(payment){
       if(Number(payment.paymentAllocationVersion)===2)return window.KushePhase1.toast('新版來源式付款如需修改，請刪除後重新建立。');
       const token='salary-edit-'+payment.id+'-'+Date.now(),overlay=document.createElement('div');overlay.className='erp-detail-overlay';overlay.innerHTML=legacyPaymentForm(group,payment,state,token);document.body.appendChild(overlay);$$('[data-close-detail]',overlay).forEach((button)=>button.onclick=closeModal);
@@ -224,7 +233,8 @@
       '<span>員工實收 <b>'+money(tx.employeeNetAmount)+'</b></span>'+
       '<span>銀行實扣 <b>'+money(actualDebit)+'</b></span>'+split+'</div>';
   }
-  function paymentHistoryActions(payment){
+  function paymentHistoryActions(payment,group){
+    if(group.paymentEvidenceIssue)return '<span class="commission-status is-warning">待核對（唯讀）</span>';
     if(payment.readOnly)return '<span class="commission-status is-settled">歷史付款（唯讀）</span>';
     const edit=Number(payment.paymentAllocationVersion)===2
       ? '<span class="commission-status is-settled">來源式付款</span>'
@@ -255,7 +265,7 @@
           : '<td class="num">'+money(payment.fee)+'</td><td class="num">'+money(payment.actualDebit??payment.amount)+'</td>';
       return '<tr><td>'+esc(payment.date||'—')+'</td><td class="num">'+(payment.projectSettlement?'<small>本月分攤</small> ':'')+(orphan?'待核對':money(payment.amount))+'</td>'+
         '<td>'+esc(bankName(payment.bankAccountId||payment.bankId,state))+'</td><td>'+esc(payment.paymentMethod||'銀行轉帳')+'</td>'+
-        debit+'<td>'+esc(payment.note||'—')+'</td><td>'+paymentHistoryActions(payment)+'</td></tr>';
+        debit+'<td>'+esc(payment.note||'—')+'</td><td>'+paymentHistoryActions(payment,group)+'</td></tr>';
     });
     return notice+'<table><thead><tr><th>付款日期</th><th class="num">'+(hasProject?'本月計入':'本次付款')+'</th><th>銀行帳戶</th><th>付款方式</th>'+
       headings+'<th>備註</th><th>操作</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>';
@@ -263,9 +273,10 @@
   function payrollGroupActions(group,presentation){
     const context=esc(`${group.employeeName} ${group.month}`),lockedReason='此月份已有付款紀錄，薪資調整已鎖定；請先核對付款紀錄。';
     const adjustment=presentation.adjustmentLocked?`<button class="payroll-action-secondary" type="button" disabled title="${lockedReason}" aria-label="${context} 薪資調整已鎖定">調整</button>`:`<button class="payroll-action-secondary" type="button" data-salary-adjust="${esc(group.key)}" aria-label="${context} 薪資調整">調整</button>`;
-    const reason=needsSourceReview(group)?sourceWarning(group)+'，請展開明細':presentation.statusLabel==='付款鎖定'?'付款來源待核對，暫不可付款':presentation.waitingPayment?presentation.paymentReason:presentation.statusLabel==='已付款'?'此月份目前沒有可付餘額':'目前沒有可付款金額';
+    const review=group.paymentEvidenceIssue||needsSourceReview(group);
+    const reason=review?sourceWarning(group)+'，請展開明細':presentation.statusLabel==='付款鎖定'?'付款來源待核對，暫不可付款':presentation.waitingPayment?presentation.paymentReason:presentation.statusLabel==='已付款'?'此月份目前沒有可付餘額':'目前沒有可付款金額';
     const payment=presentation.canPay?`<button class="commission-primary payroll-action-pay" type="button" data-salary-pay="${esc(group.key)}" aria-label="${context} 開啟付款確認">付款</button>`:`<button class="payroll-action-pay" type="button" disabled title="${reason}" aria-label="${context} ${reason}">付款</button>`;
-    const pdf=needsSourceReview(group)
+    const pdf=review
       ?`<button class="payroll-action-secondary" type="button" data-salary-pdf-blocked disabled title="${sourceWarning(group)}，暫停輸出薪資單" aria-label="${context} ${sourceWarning(group)}，暫停輸出薪資單">薪資單</button>`
       :`<button class="payroll-action-secondary" type="button" data-salary-pdf="${esc(group.key)}" aria-label="${context} 薪資單 PDF" title="查看／列印薪資單 PDF">薪資單</button>`;
     return `<span class="payroll-action-slot">${payment}</span><span class="payroll-action-slot">${adjustment}</span><span class="payroll-action-slot">${pdf}</span>`;
@@ -292,12 +303,12 @@
       else fields.push(['手續費',money(payment.fee)],['實際扣款',money(payment.actualDebit??payment.amount)]);
       fields.push(['備註',esc(payment.note||'—')]);
       return '<article class="payroll-payment-card">'+payrollMobileFields(fields)+
-        '<div class="payroll-mobile-actions" aria-label="操作">'+paymentHistoryActions(payment)+'</div></article>';
+        '<div class="payroll-mobile-actions" aria-label="操作">'+paymentHistoryActions(payment,group)+'</div></article>';
     });
     return notice+'<div class="payroll-payment-list">'+cards.join('')+'</div>';
   }
   function payrollMobileCards(rows,presentations,state,insights){
-    return '<div class="payroll-mobile-list">'+(rows.map((group)=>{const presentation=presentations.get(group),insight=insights.get(group);return '<article class="payroll-mobile-card"><header><div><p>'+esc(group.month||'—')+'</p>'+payrollDetailButton(group,presentation)+'<h2>'+esc(group.employeeName)+'</h2>'+(group.history.length?'<span class="receipt-count-badge">'+group.history.length+' 次付款</span>':'')+'</div><span class="commission-status '+presentation.statusClass+'">'+esc(presentation.statusLabel)+'</span></header>'+payrollMobileFields([['本月業績',money(insight.performance)],['日薪／點工可付',money(insight.dayWagePayable)],['可發抽成',money(insight.unlockedCommission)],['尚未符合付款條件',money(insight.lockedCommission)],['目前可付款',money(insight.currentPayable)]])+'<div class="payroll-mobile-actions payroll-primary-actions">'+payrollGroupActions(group,presentation)+'</div>'+(presentation.open?'<section class="payroll-mobile-detail">'+sourceReviewMarkup(group)+'<h3>可發抽成／約定狀態</h3>'+releaseMobileCards(insight)+'<h3>薪資來源明細</h3>'+sourceMobileCards(group)+'<h3>薪資付款紀錄</h3>'+paymentMobileCards(group,state,insight)+'</section>':'')+'</article>'}).join('')||'<p class="billing-empty">目前沒有薪資紀錄。</p>')+'</div>';
+    return '<div class="payroll-mobile-list">'+(rows.map((group)=>{const presentation=presentations.get(group),insight=insights.get(group);return '<article class="payroll-mobile-card"><header><div><p>'+esc(group.month||'—')+'</p>'+payrollDetailButton(group,presentation)+'<h2>'+esc(group.employeeName)+'</h2>'+(group.history.length?'<span class="receipt-count-badge">'+group.history.length+' 次付款</span>':'')+'</div><span class="commission-status '+presentation.statusClass+'">'+esc(presentation.statusLabel)+'</span></header>'+payrollMobileFields([['本月業績',money(insight.performance)],['日薪／點工可付',payableFigure(group,insight.dayWagePayable)],['可發抽成',payableFigure(group,insight.unlockedCommission)],['尚未符合付款條件',payableFigure(group,insight.lockedCommission)],['目前可付款',payableFigure(group,insight.currentPayable)]])+'<div class="payroll-mobile-actions payroll-primary-actions">'+payrollGroupActions(group,presentation)+'</div>'+(presentation.open?'<section class="payroll-mobile-detail">'+sourceReviewMarkup(group)+'<h3>可發抽成／約定狀態</h3>'+releaseMobileCards(insight)+'<h3>薪資來源明細</h3>'+sourceMobileCards(group)+'<h3>薪資付款紀錄</h3>'+paymentMobileCards(group,state,insight)+'</section>':'')+'</article>'}).join('')||'<p class="billing-empty">目前沒有薪資紀錄。</p>')+'</div>';
   }
   function render(){
     if(!active)return;
@@ -306,13 +317,13 @@
     const presentations=new Map(rows.map((group)=>{
       const insight=insights.get(group),waitingPayment=insight.currentPayable<=0&&insight.lockedCommission>0;
       const waitingReceipt=waitingPayment&&insight.lockedRows.length>0&&insight.lockedRows.every(row=>['未收款','部分收款','未請款','含未請款施工','未連結請款'].includes(row.releaseStatus));
-      const statusLabel=needsSourceReview(group)?(insight.paymentBlocked?'鎖定待核對':sourceWarning(group)):insight.paymentBlocked?'付款鎖定':waitingPayment?(waitingReceipt?'等待收款':'依約待付'):insight.currentPayable>0?'可付款':group.paid>0?'已付款':'無應付';
-      return [group,{open:expanded===group.key,adjustmentLocked:group.paid>0||group.hasVerifiedPayment,canPay:insight.currentPayable>0&&!insight.paymentBlocked,waitingReceipt,waitingPayment,paymentReason:lockedCommissionReason(insight),statusLabel,statusClass:needsSourceReview(group)||insight.paymentBlocked||waitingPayment?'is-warning':insight.currentPayable>0?'partial':'settled'}];
+      const statusLabel=group.paymentEvidenceIssue?'付款待核對':needsSourceReview(group)?(insight.paymentBlocked?'鎖定待核對':sourceWarning(group)):insight.paymentBlocked?'付款鎖定':waitingPayment?(waitingReceipt?'等待收款':'依約待付'):insight.currentPayable>0?'可付款':group.paid>0?'已付款':'無應付';
+      return [group,{open:expanded===group.key,adjustmentLocked:Boolean(group.paymentEvidenceIssue)||group.paid>0||group.hasVerifiedPayment,canPay:insight.currentPayable>0&&!insight.paymentBlocked,waitingReceipt,waitingPayment,paymentReason:lockedCommissionReason(insight),statusLabel,statusClass:needsSourceReview(group)||insight.paymentBlocked||waitingPayment?'is-warning':insight.currentPayable>0?'partial':'settled'}];
     }));
-    $('#payrollApp').innerHTML=`<section class="commissions-heading"><div><h1>薪資管理</h1><p>業績與薪資分開管理；抽成依每筆已確認的付款約定給付。新約定按約定付款日判斷，原有約定逐筆保留。</p></div></section><section class="commission-panel billing-list-panel"><div class="commission-table-wrap payroll-desktop-table"><table class="commission-table payroll-center-table payroll-actions-v4"><thead><tr><th>月份</th><th>員工</th><th class="num">本月業績</th><th class="num">日薪／點工可付</th><th class="num">可發抽成</th><th class="num">尚未符合付款條件</th><th class="num payroll-current-payable-head">目前可付款／狀態</th><th>操作</th></tr></thead><tbody>${rows.map((group)=>{const presentation=presentations.get(group),insight=insights.get(group),{open}=presentation;return `<tr><td><div class="payroll-month-cell"><span>${esc(group.month||'—')}</span>${payrollDetailButton(group,presentation)}</div></td><td><b>${esc(group.employeeName)}</b>${group.history.length?`<span class="receipt-count-badge">${group.history.length} 次付款</span>`:''}</td><td class="num"><b>${money(insight.performance)}</b></td><td class="num">${money(insight.dayWagePayable)}</td><td class="num"><b>${money(insight.unlockedCommission)}</b></td><td class="num">${money(insight.lockedCommission)}</td><td class="num payroll-current-payable"><b>${money(insight.currentPayable)}</b><span class="commission-status ${presentation.statusClass}">${esc(presentation.statusLabel)}</span></td><td><div class="payroll-row-actions">${payrollGroupActions(group,presentation)}</div></td></tr>${open?`<tr class="receipt-history-row"><td colspan="8"><section class="receipt-history payroll-center-detail">${sourceReviewMarkup(group)}<h3>抽成約定／發放狀態</h3>${releaseTable(group,insight)}<h3>薪資來源明細</h3>${sourceTable(group)}<h3>薪資付款紀錄</h3>${paymentTable(group,state,insight)}</section></td></tr>`:''}`}).join('')||'<tr><td colspan="8" class="billing-empty">目前沒有薪資紀錄。</td></tr>'}</tbody></table></div>${payrollMobileCards(rows,presentations,state,insights)}</section>`;
+    $('#payrollApp').innerHTML=`<section class="commissions-heading"><div><h1>薪資管理</h1><p>業績與薪資分開管理；抽成依每筆已確認的付款約定給付。新約定按約定付款日判斷，原有約定逐筆保留。</p></div></section><section class="commission-panel billing-list-panel"><div class="commission-table-wrap payroll-desktop-table"><table class="commission-table payroll-center-table payroll-actions-v4"><thead><tr><th>月份</th><th>員工</th><th class="num">本月業績</th><th class="num">日薪／點工可付</th><th class="num">可發抽成</th><th class="num">尚未符合付款條件</th><th class="num payroll-current-payable-head">目前可付款／狀態</th><th>操作</th></tr></thead><tbody>${rows.map((group)=>{const presentation=presentations.get(group),insight=insights.get(group),{open}=presentation;return `<tr><td><div class="payroll-month-cell"><span>${esc(group.month||'—')}</span>${payrollDetailButton(group,presentation)}</div></td><td><b>${esc(group.employeeName)}</b>${group.history.length?`<span class="receipt-count-badge">${group.history.length} 次付款</span>`:''}</td><td class="num"><b>${money(insight.performance)}</b></td><td class="num">${payableFigure(group,insight.dayWagePayable)}</td><td class="num"><b>${payableFigure(group,insight.unlockedCommission)}</b></td><td class="num">${payableFigure(group,insight.lockedCommission)}</td><td class="num payroll-current-payable"><b>${payableFigure(group,insight.currentPayable)}</b><span class="commission-status ${presentation.statusClass}">${esc(presentation.statusLabel)}</span></td><td><div class="payroll-row-actions">${payrollGroupActions(group,presentation)}</div></td></tr>${open?`<tr class="receipt-history-row"><td colspan="8"><section class="receipt-history payroll-center-detail">${sourceReviewMarkup(group)}<h3>抽成約定／發放狀態</h3>${releaseTable(group,insight)}<h3>薪資來源明細</h3>${sourceTable(group)}<h3>薪資付款紀錄</h3>${paymentTable(group,state,insight)}</section></td></tr>`:''}`}).join('')||'<tr><td colspan="8" class="billing-empty">目前沒有薪資紀錄。</td></tr>'}</tbody></table></div>${payrollMobileCards(rows,presentations,state,insights)}</section>`;
     $$('[data-salary-adjust]').forEach((button)=>button.onclick=()=>openAdjustments(button.dataset.salaryAdjust));
     $$('[data-salary-pay]').forEach((button)=>button.onclick=()=>openPayment(button.dataset.salaryPay));
-    $$('[data-salary-pdf]').forEach((button)=>button.onclick=()=>{const group=groupFor(button.dataset.salaryPdf);if(group&&!needsSourceReview(group))window.KushePayrollPrint?.open(group)});
+    $$('[data-salary-pdf]').forEach((button)=>button.onclick=()=>{const group=groupFor(button.dataset.salaryPdf);if(group&&!group.paymentEvidenceIssue&&!needsSourceReview(group))window.KushePayrollPrint?.open(group)});
     $$('[data-salary-expand]').forEach((button)=>button.onclick=()=>{
       const key=button.dataset.salaryExpand,selector=button.closest('.payroll-mobile-list')?'.payroll-mobile-list':'.payroll-desktop-table';
       expanded=expanded===key?'':key;render();
