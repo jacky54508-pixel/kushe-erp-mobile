@@ -15,13 +15,15 @@
   function billingFinancialForDisplay(id,data=store.getState()){const ui=window.KusheBillingAllowance;if(ui?.forBilling)return ui.forBilling(id,data);const ledger=data?.meta?.billingAllowances;if(ledger===undefined||Array.isArray(ledger)&&!ledger.length)return null;return store.billingFinancialState?.(id,data)||{valid:false,issues:['折讓核對元件未完整載入，請重新整理。'],hasAllowanceHistory:true,status:'待核對'}}
   function buildInvoicePresentation(row){
     const financial=row.invoiceType==='output'&&row.sourceType==='billing'?billingFinancialForDisplay(row.sourceId):null,statusText=(financial?.valid===false?'帳款待核對':statusLabel(row.status))+(financial?.hasAllowanceHistory?(row.status==='pending'?'・依折讓後金額開票':'・折讓另列'):''),typeText=typeLabel(row.invoiceType);
-    return {...row,statusText,typeText,invoiceNumberText:row.invoiceNumber||statusText,partyText:row.party||'',projectPurpose:row.projectName||'',sourceText:row.sourceNo||'',financial,canEdit:!(financial?.hasAllowanceHistory&&row.status==='issued')&&financial?.valid!==false};
+    return {...row,statusText,typeText,invoiceNumberText:row.invoiceNumber||statusText,partyText:row.party||'',projectPurpose:row.projectName||'',sourceText:row.sourceNo||'',financial,canEdit:!row.salesIssue&&!(financial?.hasAllowanceHistory&&row.status==='issued')&&financial?.valid!==false};
   }
-  function inputIssue(row){
-    return !row.virtual && row.status!=='void' ? row.inputIssue||'' : '';
+  function invoiceIssue(row){
+    const sales=row.invoiceType==='output'?row.salesIssue:'';
+    if(row.status==='void')return sales||'';
+    return [sales,!row.virtual&&row.inputIssue].filter(Boolean).join('。');
   }
-  function inputReviewText(issuedRows){
-    const affected=issuedRows.filter(inputIssue);
+  function invoiceReviewText(issuedRows){
+    const affected=issuedRows.filter(invoiceIssue);
     if(!affected.length)return '';
     // A conflicting legacy direction stays in its original tax bucket.
     const notices=[];
@@ -31,14 +33,15 @@
       const amount=key=>money(rows.reduce((sum,row)=>sum+store.num(row[key]),0));
       notices.push(`${rows.length} 筆${typeLabel(type)}發票待核對，稅額 ${amount('taxAmount')}、含稅 ${amount('grossAmount')}。`);
     }
-    return `本月有 ${notices.join(' ')}總額仍包含這些發票，請核對原單。`;
+    return `本月有 ${notices.join(' ')}總額仍包含這些發票，請展開明細核對原單。`;
   }
+  // Keep the existing reports API. Both screens use the same monthly totals.
   function inputReviewSummary(issuedRows){
-    const text=inputReviewText(issuedRows);
+    const text=invoiceReviewText(issuedRows);
     return text?`<p role="status" data-input-review-summary style="background:#fff4e1;color:#824313;border-radius:8px;padding:10px 14px;line-height:1.6;overflow-wrap:anywhere">${esc(text)}</p>`:'';
   }
   function issueDetails(row){
-    const reason=inputIssue(row);
+    const reason=invoiceIssue(row);
     return reason?`<details data-invoice-issue style="max-width:18em;white-space:pre-line;overflow-wrap:anywhere;color:#824313"><summary style="cursor:pointer;font-weight:700">${typeLabel(row.invoiceType)}待核對</summary>${esc(reason)}</details>`:'';
   }
   function openOutput(row,options={}){
@@ -203,6 +206,7 @@
     if(rows.length!==1)throw new Error('找不到唯一原請款發票。請由發票管理核對；不可直接改合併金額');
     if(billings[0].invoiceStatus==='no_invoice')
       throw new Error('原請款設定為免開發票，請先核對原單的發票設定');
+    if(rows[0].salesIssue)throw new Error(rows[0].salesIssue);
     openOutput(rows[0],{...options,fromGroup:true});
     return {billingId:id,invoiceId:String(rows[0].id),readOnlyOpening:true};
   }
@@ -215,13 +219,13 @@
     if(/^allowance-(net|tax|gross)$/.test(action)){const month=options.month??filters.month;return {title:(month||'全部月份')+' 銷項折讓／撤銷',scope:'只列已開票後的折讓；開票前已納入發票金額的折讓不再扣除。',columns:['核定日期','原請款','類型','依據','未稅調整','稅額調整','含稅調整'],rows:invoiceAllowanceRows(month).map(r=>({id:r.id,cells:[r.date,r.billingNo,r.eventType==='reverse'?'折讓撤銷':'正式折讓',r.reference,money(r.netAmount),money(r.taxAmount),money(r.grossAmount)]}))}}
     if(!/^(output|input)-(net|tax|gross)$/.test(action))return null;const type=action.split('-')[0],month=options.month??filters.month;
     const rows=store.invoiceRows().filter(r=>r.status==='issued'&&monthOf(r.invoiceDate)===month&&r.invoiceType===type);
-    const review=inputReviewText(rows);
+    const review=invoiceReviewText(rows);
     return {
       title:(month||'未選月份')+' '+typeLabel(type)+'發票明細',
       scope:review||'只列本月份已開票資料，不包含待開票或作廢。未選月份時不代入今天。',
       columns:['發票日期','發票號碼','來源單號','客戶／廠商','案場／用途',...(review?['待核對原因']:[]),'未稅','稅額','含稅'],
       rows:rows.map(r=>({id:r.id,cells:[r.invoiceDate,r.invoiceNumber,r.sourceNo,r.party,r.projectName,
-        ...(review?[inputIssue(r)||'—']:[]),money(r.netAmount),money(r.taxAmount),money(r.grossAmount)]}))
+        ...(review?[invoiceIssue(r)||'—']:[]),money(r.netAmount),money(r.taxAmount),money(r.grossAmount)]}))
     };
   }});
 
