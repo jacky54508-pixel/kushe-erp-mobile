@@ -286,7 +286,7 @@
 
   function bankConflict(state, row, kind, transaction) {
     if (kind === 'payable') {
-      const issue = store.subcontractDebitIssue?.(state, row, transaction);
+      const issue = store.materialPaymentIssue?.(row.payableId) || store.subcontractDebitIssue?.(state, row, transaction);
       if (issue) return issue;
     }
     if ((kind === 'commission' || kind === 'salary') && store.payrollTransferIssue) {

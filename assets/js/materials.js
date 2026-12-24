@@ -17,12 +17,18 @@
   const monthOf=(value)=>String(value||'').slice(0,7);
   function masterName(key,id,fallback='—'){const row=(state()[key]||[]).find((item)=>String(item.id)===String(id||''));return row?.name||fallback||'—'}
   function inventoryReceiptRows(data){
+    // A monthly bill may cover many receipts in both desktop and mobile lists.
+    const reviews=new Map();
     return (data.inventoryReceipts||[]).map((row)=>{
       const material=data.materials.find((item)=>String(item.id)===String(row.material||row.materialId||''))||{},payable=data.payables.find((item)=>item.id===row.payableId||item.sourceType==='inventory-receipt'&&item.sourceId===row.id),preview=store.inventoryReceiptPayablePreview(row.id);
-      return {source:row,id:row.id,date:row.date||'',materialName:row.materialName||material.name||'—',quantity:store.num(row.quantity),unit:row.unit||material.unit||'—',beforeStock:store.num(row.beforeStock),afterStock:store.num(row.afterStock),note:row.note||'',unitPrice:row.unitPrice,amount:row.amount,payable,preview};
+      if(payable && !reviews.has(payable.id))reviews.set(payable.id,store.materialPaymentIssue?.(payable.id));
+      return {materialIssue:payable && reviews.get(payable.id),source:row,id:row.id,date:row.date||'',materialName:row.materialName||material.name||'—',quantity:store.num(row.quantity),unit:row.unit||material.unit||'—',beforeStock:store.num(row.beforeStock),afterStock:store.num(row.afterStock),note:row.note||'',unitPrice:row.unitPrice,amount:row.amount,payable,preview};
     }).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.source.createdAt||'').localeCompare(String(a.source.createdAt||'')));
   }
   function receiptAccountingMarkup(row){
+    if(!row.payable && (row.source.payableId || row.source.accountingMode==='purchase-receipt'))
+      return '<span class="material-receipt-review" data-material-payment-review>應付待核對 · 找不到原單</span>';
+    if(row.materialIssue)return '<span class="material-receipt-review" data-material-payment-review>應付待核對 · '+esc(row.payable.payableNo||'材料入庫')+'</span>';
     if(row.source.settlementMode==='monthly-tax'||row.payable?.sourceType==='material-monthly'){
       const ap=row.payable;
       if(row.source.settlementMode!=='monthly-tax'||ap?.sourceType!=='material-monthly'||ap.id!==row.source.payableId
