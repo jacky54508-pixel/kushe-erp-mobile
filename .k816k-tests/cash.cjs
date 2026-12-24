@@ -3,7 +3,7 @@
 process.env.PYTHONDONTWRITEBYTECODE='1';
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
 const {createHash}=require('node:crypto');
-const {boot,newSeed,bank,vendor,otherVendor,record}=require(process.cwd()+'/.k46-tests/store_fixture.cjs');
+const {boot,newSeed,bank,vendor,otherVendor,record,source}=require(process.cwd()+'/.k46-tests/store_fixture.cjs');
 const baseline=process.argv.includes('--baseline');
 const scripts=['dashboard','payables','banks'].map(name=>[name,fs.readFileSync('assets/js/'+name+'.js','utf8')]);
 const months=['2026-11','2026-12','2027-01'];
@@ -16,7 +16,7 @@ let cases=0;
 
 function views(h,data) {
   const store={getState:()=>data,num:v=>Number(v)||0};
-  for (const key of ['monthlyPayrollGroups','subcontractPaymentIssue','customerDisplayName',
+  for (const key of ['businessDate','monthlyPayrollGroups','subcontractPaymentIssue','customerDisplayName',
     'commissionSourceReviews','unbilledWork','projectCustomerDeductions','materialLineAmount'])
     store[key]=(...args)=>h.call(key,...args);
   const window={KuSheERPStore:store,KusheKpi:{register(){}},addEventListener(){}};
@@ -98,7 +98,13 @@ function history(h) {
 async function run() {
   if (baseline) assert.equal(createHash('sha256').update(scripts[0][1]).digest('hex'),
     'a83ff4408358df6b1b7b2c3629d970d160e1b0c28cd57c0f40f15d280b2945b1');
-  const h=await boot(seed);
+  // The existing cross-year edit posts on 2027-01-01. Exercise it as an actual
+  // posting on that day, even when the runner's calendar is still in December.
+  const clock = `globalThis.Date = class extends Date {
+    constructor(...args) { super(...(args.length ? args : ['2027-01-01T04:00:00Z'])); }
+    static now() { return Date.parse('2027-01-01T04:00:00Z'); }
+  };\n`;
+  const h=await boot(seed,clock+source);
   const {payableId}=await h.call('saveProjectCost',{date:'2026-11-01',vendor,project:seed.projects[0].id,
     amount:1500,category:'外包',description:'合成外包',createPayable:true});
   function ledger(label,paid,nov,dec,jan=0) {

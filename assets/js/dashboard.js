@@ -641,6 +641,14 @@
       if (!issues.get(monthOf(ap, ['payDate']))?.some(item => item.payableId === id))
         report(ap, {date:ap.payDate, id}, [], '累計已付金額高於付款明細合計，請核對付款紀錄');
     }
+    // A dated bank entry can outlive its source. Do not infer a current
+    // cash flow from a future credit/debit, including older payroll links.
+    const today = window.KuSheERPStore?.businessDate?.() || businessDate();
+    for (const tx of data.bankTransactions) {
+      const date = businessDateValue(tx.date), key = date.slice(0,7);
+      if (date <= today || issues.has(key)) continue;
+      issues.set(key, [{date, ref:text(tx.sourceNo || tx.id), reason:'銀行流水日期晚於今天，請核對實際收付日期。'}]);
+    }
     return {issues, detailed};
   }
   function monthCash(data, month, evidence) {

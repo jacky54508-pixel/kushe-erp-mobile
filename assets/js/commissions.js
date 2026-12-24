@@ -516,7 +516,7 @@
           </section>`:'<p class="project-settlement-empty">請先選擇員工與案場。</p>'}
           <section class="project-settlement-payment">
             <label><span>付款銀行 *</span><select name="bankAccountId" required>${options(state.banks, '', '請選銀行')}</select></label>
-            <label><span>付款日期 *</span><input name="date" type="date" value="${today()}" required></label>
+            <label><span>付款日期 *</span><input name="date" type="date" data-posting-date max="${today()}" value="${today()}" required></label>
             <label><span>手續費</span><input name="fee" type="number" min="0" step="1" value="0"></label>
             <label><span>手續費負擔</span><select name="feePayer"><option value="company">公司負擔</option><option value="recipient">員工負擔</option></select></label>
             <label class="full"><span>備註</span><textarea name="note" rows="3" placeholder="例如：本次結算戶別、轉帳備註"></textarea></label>

@@ -279,6 +279,11 @@
     return Number.isSafeInteger(total) && total === row.deductionAmount && total === row.settlementAmount;
   }
 
+  function futurePosting(transaction) {
+    const date = cleanId(transaction?.date).slice(0,10);
+    return date && date > store.businessDate?.();
+  }
+
   function bankConflict(state, row, kind, transaction) {
     if (kind === 'payable') {
       const issue = store.subcontractDebitIssue?.(state, row, transaction);
@@ -299,6 +304,8 @@
       return '銀行流水的來源編號與原單不符，請核對。';
     const date = row.handedOverAt || row.date;
     if (date && transaction.date && date !== transaction.date) return '銀行入帳日期與原單不符，請核對。';
+    if (futurePosting(transaction))
+      return '銀行流水日期晚於今天，請核對實際收付日期。';
     // A zero-fee employee handover always writes 'company' to the bank entry.
     const freeHandover = kind === 'receipt' && row.collectionType === 'employee_cash' &&
       row.handoverStatus === 'completed' && row.fee === 0 && transaction.fee === 0;
@@ -463,12 +470,22 @@
       entry.issue = issue;
       issues.push(issue);
     }
+    // Only annotate existing records. Never adjust a balance or invent a collection day.
+    const today = store.businessDate?.();
     for (const entry of sources) {
       const {row,kind,id,matches,ar,tickets} = entry, tx = matches[0];
-      const pending = kind === 'receipt' && row.collectionType === 'employee_cash' && row.handoverStatus === 'pending';
+      const employeeCash = kind === 'receipt' && row.collectionType === 'employee_cash';
+      const collected = employeeCash && store.employeeCashCollectionDate?.(row);
+      const pending = employeeCash && row.handoverStatus === 'pending';
       const deduction = kind === 'receipt' && verifiedDeductionOnly(row);
       if (counts.get(id)>1 || matches.length>1 || (tx && (byId.get(cleanId(tx.id))>1 || claims.get(tx)>1))) {
         flag(entry,'duplicate','同一筆收款或銀行流水重複，請核對原單');
+      } else if (employeeCash && (collected === '' || collected > today)) {
+        flag(entry,'conflict','代收日期缺漏、不一致或晚於今天，請核對原收款。');
+      } else if (employeeCash && row.handedOverAt && row.handedOverAt < collected) {
+        flag(entry,'conflict','繳回日期早於代收日期，請核對原收款及銀行入帳日。');
+      } else if (deduction && row.date > today) {
+        flag(entry,'conflict','扣款沖銷日期晚於今天，請核對收款明細。');
       } else if (pending || deduction) {
         if (tx || row.bankTransactionId || row.handoverTransactionId || row.handedOverAt || Number(row.netAmount||0)!==0)
           flag(entry,'conflict','待繳回或全額扣款不應有銀行入帳');
@@ -749,6 +766,10 @@
       }
     }
 
+    if (status === 'history-normal' && futurePosting(row)) {
+      status = 'conflict';
+      description = '歷史流水日期晚於今天，請核對實際收付日期。';
+    }
     const contextRow = source
       ? kind === 'receipt' ? { receivableId: source.id }
         : kind === 'payable' ? { payableId: source.id }
