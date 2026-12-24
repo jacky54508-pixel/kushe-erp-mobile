@@ -1434,6 +1434,10 @@
         }
         catch(_){materialLinkMismatch=true}
       }
+      if(sourceType!=='material-monthly'&&materialBill(payable)){
+        try{requireClosedMonthlyMaterialPayable(payable)}
+        catch(_){materialLinkMismatch=true}
+      }
       const invoiceAmountChecks=inputInvoices.map((invoice)=>{
         const payableNet=sourceType==='material-monthly'?payable.settlementNetAmount:num(financialAuditFirst(payable,['preTaxAmount','amount'],0)),invoiceNet=num(financialAuditFirst(invoice,['netAmount','amount'],0)),invoiceGross=num(financialAuditFirst(invoice,['grossAmount','total'],invoiceNet+num(financialAuditFirst(invoice,['taxAmount','tax'],0)))),explicitPayableGrossValues=(sourceType==='material-monthly'?['settlementGrossAmount']:['grossTotal','taxIncludedAmount']).filter((key)=>financialAuditHas(payable,key)).map((key)=>num(payable[key])),netMatch=financialAuditMoneyEqual(payableNet,invoiceNet),explicitGrossMatch=explicitPayableGrossValues.every((value)=>financialAuditMoneyEqual(value,invoiceGross));
         // A single purchase may be entered at the tax-inclusive invoice total.
@@ -5704,7 +5708,14 @@
       // Old records without a fingerprint are compared using their complete persisted intent.
       // If a committed record was later edited, never acknowledge a stale original request.
       if(stored!==requestFingerprint||existing.requestFingerprint&&existing.requestFingerprint!==stored)throw storeError('相同付款／收款識別碼的內容不同，已停止重送。請先核對既有紀錄，勿直接再次付款。','IDEMPOTENCY_CONFLICT');
-      if(kind==='payable')payablePaymentMutationPlan(existing);
+      if(kind==='payable'){
+        const bill=state.payables.find(row=>row.id===existing.payableId);
+        if(!bill)throw new Error('付款找不到原應付帳款，請核對原單。');
+        if(materialBill(bill)){
+          requireClosedMonthlyMaterialPayable(bill);
+          payableWriteBaseline(bill);
+        }else payablePaymentMutationPlan(existing);
+      }
       else if(kind==='salary'){
         requireSalaryEvidence(state.payroll.find(p=>p.id===existing.payrollId));
         salaryPaymentDeletionPlan(existing);
@@ -5749,7 +5760,51 @@
     }
     return {transaction:tx,bank,amount,actualDebit:amount};
   }
+  // Editing a payment can change the date, bank, fee and amount, but cannot
+  // transfer it to another bill. Block both sides of a misassigned payment.
+  const paymentTargetConflicts=new WeakMap();
+  function verifyMaterialPaymentTargets(bill) {
+    let conflicts=paymentTargetConflicts.get(state);
+    if(!conflicts){
+      conflicts=new Set();
+      for(const payment of state.payments){
+        if(!payment.requestFingerprint)continue;
+        let request;
+        try{request=JSON.parse(payment.requestFingerprint)}catch(_){}
+        if(request?.kind==='payable'&&request.target===payment.payableId)continue;
+        const owners=[payment.payableId,request?.target].filter(Boolean);
+        if(state.payables.some(other=>owners.includes(other.id)&&materialBill(other)))
+          owners.forEach(id=>conflicts.add(id));
+      }
+      if(state===publishedState&&Object.isFrozen(state))paymentTargetConflicts.set(state,conflicts);
+    }
+    if(conflicts.has(bill.id))throw new Error('材料付款與原付款請求的應付單不符，請核對原單及銀行流水。');
+  }
+  // Only reuse read results for the same immutable published snapshot. Draft
+  // transactions always validate against their actual working state.
+  const materialReviewCache=new WeakMap();
+  function materialPaymentIssue(id) {
+    const frozen=state===publishedState&&Object.isFrozen(state);
+    if(frozen&&!materialReviewCache.has(state))materialReviewCache.set(state,new Map());
+    const cache=frozen&&materialReviewCache.get(state);
+    if(cache&&cache.has(id))return cache.get(id);
+    const bill=state.payables.find(row=>row.id===id);
+    let issue='';
+    try{
+      if(bill&&materialBill(bill)){
+        if(bill.sourceType==='material-monthly'&&bill.settlementStatus==='open'){
+          materialMonthlySettlementPreview(id);
+        }else{
+          requireClosedMonthlyMaterialPayable(bill);
+          payableWriteBaseline(bill);
+        }
+      }else if(bill)verifyMaterialPaymentTargets(bill);
+    }catch(error){issue=error.message||'材料應付資料不完整，請先核對。'}
+    if(cache)cache.set(id,issue);
+    return issue;
+  }
   function payableWriteBaseline(payable) {
+    verifyMaterialPaymentTargets(payable);
     if(state.payables.filter(row=>String(row.id)===String(payable.id)).length!==1)throw new Error('應付帳款編號不唯一，已停止付款');
     const rows=state.payments.filter(row=>String(row.payableId)===String(payable.id));
     const paid=safeReceiptMoneySum(rows.map(p=>strictReceiptMoney(p.amount,'應付付款金額',{minimum:1})),'付款合計');
@@ -5761,7 +5816,7 @@
         throw new Error('月結進項發票的來源或金額與應付不一致，請核對原單');
     }
     // Check all earlier installments in both directions before changing even one debit.
-    const verified=new Set(),keys=new Set();
+    const verified=new Set(),keys=new Set(),material=materialBill(payable);
     for(const row of rows){
       const key=String(row.idempotencyKey||'').trim();
       if(key&&keys.has(key))throw new Error('同一筆應付有重複的付款識別碼，請先核對');
@@ -5769,6 +5824,10 @@
       const legacy=row.legacy===true&&row.id==='legacy-'+payable.id&&row.bankTransactionId
         &&state.bankTransactions.find(tx=>tx.id===row.bankTransactionId&&tx.sourceType==='payable');
       const plan=legacy?verifyDebit(row,legacy,payableLedger,'paymentId',['payable']):payablePaymentMutationPlan(row);
+      if(material){
+        const issue=payableIdentityIssue(payable,row,plan.transaction,label=>'材料付款的'+label+'，請核對應付單及銀行流水。');
+        if(issue)throw new Error(issue);
+      }
       if(verified.has(plan.transaction))throw new Error('多筆付款對應同一筆銀行流水，請先核對');
       verified.add(plan.transaction);
     }
@@ -5792,7 +5851,10 @@
     if(!bills.some(isSubcontractCategory))return '';
     const warn=label=>'外包付款已暫停。'+label+'，請核對應付單、付款紀錄和銀行流水。';
     if(bills.length!==1)return warn('應付單無法唯一辨識');
-    const bill=bills[0], modern=Boolean(payment.requestFingerprint);
+    return payableIdentityIssue(bills[0],payment,tx,warn,Boolean(payment.requestFingerprint));
+  }
+  function payableIdentityIssue(bill,payment,tx,warn,modern=Boolean(payment.requestFingerprint)&&!payment.legacy) {
+    const id=clean(bill.id);
     const number=clean(bill.payableNo)||clean(bill.sourceNo);
     const explicit=(row,field,value)=>clean(row[field]) && clean(row[field])!==value;
     if(explicit(tx,'payableId',id) || (modern && !clean(tx.payableId)))return warn('應付單編號不符或缺漏');
@@ -8801,10 +8863,86 @@
     return source.amountRounding===MATERIAL_DECIMAL_ROUNDING&&Number.isSafeInteger(source.amount)&&source.amount>0
       &&materialLineAmount(source.quantity,source.unitPrice)===source.amount;
   }
+  // A receipt is a purchase. Stock-issued usage is project cost only. Older
+  // usage-based bills can still be paid when exactly one bill owns each line.
+  function usageBill(bill) {
+    return ['material-project','material-merged'].includes(bill.sourceType);
+  }
+  function materialBill(bill) {
+    return usageBill(bill)||['inventory-receipt','material-monthly'].includes(bill.sourceType)||
+      bill.usageIds?.length||bill.settlementMonth||hasOwn(bill,'settlementNetAmount')||
+      state.inventoryReceipts.some(r=>r.payableId===bill.id||r.id&&r.id===bill.sourceId)||
+      state.materialUsages.some(u=>u.payableId===bill.id||u.id&&u.id===bill.sourceId);
+  }
+  function verifyReceiptEvidence(receipt,bill) {
+    const invalid=()=>{throw new Error('材料入庫的原始資料、廠商或庫存數量不一致，請核對入庫明細。')};
+    const {material,quantity,unitPrice,date,settlementMode,idempotencyKey,requestFingerprint}=receipt;
+    if(!material||receipt.materialId&&receipt.materialId!==material||
+        !receipt.vendor||receipt.vendor!==bill.vendor||receipt.vendorId&&receipt.vendorId!==bill.vendor||
+        bill.vendorId&&bill.vendorId!==bill.vendor||receipt.accountingMode!=='purchase-receipt')invalid();
+    if(bill.sourceType==='inventory-receipt'){
+      if(date!==bill.date||state.materials.filter(row=>row.id===material).length!==1||
+          state.vendors.filter(row=>row.id===bill.vendor).length!==1||
+          idempotencyKey&&state.inventoryReceipts.filter(row=>row.idempotencyKey===idempotencyKey).length!==1)invalid();
+      collectionDate(date,'材料入庫日期');
+    }
+    // A later change to a material's default vendor cannot change the creditor
+    // on its earlier receipt. Compare the original request, if one was saved.
+    if(requestFingerprint){
+      let request;
+      try{request=JSON.parse(requestFingerprint)}catch(_){invalid()}
+      if(!request||request.material!==material||request.date!==date||
+          request.quantity!==Number(quantity)||hasOwn(request,'unitPrice')&&request.unitPrice!==Number(unitPrice)||
+          (request.settlementMode||'')!==(settlementMode||''))invalid();
+    }
+    if(hasAccountingValue(receipt,'beforeStock')&&hasAccountingValue(receipt,'afterStock')){
+      const before=inventoryQuantityInput(receipt.beforeStock),after=inventoryQuantityInput(receipt.afterStock);
+      if(before<0||inventoryQuantityTotal([before,inventoryQuantityInput(quantity)],false)!==after)invalid();
+    }
+  }
+  function verifyUsageBill(bill) {
+    const invalid=()=>{throw new Error('材料用料的來源、廠商或金額不符，或已有其他應付認列，請核對原單。')};
+    const ids=Array.isArray(bill.usageIds)?bill.usageIds.map(clean):[], claimed=new Set(ids);
+    const vendor=clean(bill.vendor||bill.vendorId);
+    if(!ids.length||claimed.size!==ids.length||claimed.has('')||!vendor||
+        bill.vendorId&&clean(bill.vendorId)!==vendor||state.vendors.filter(v=>clean(v.id)===vendor).length!==1)invalid();
+    const sources=row=>clean(row.sourceId).split(',').map(clean).filter(Boolean);
+    // An old material-project can include more than its initial line. A merged
+    // bill records the complete set in both sourceId and usageIds.
+    const listed=sources(bill);
+    if(bill.sourceType==='material-merged'&&(listed.length!==ids.length||
+        new Set(listed).size!==ids.length||listed.some(id=>!claimed.has(id))))invalid();
+    if(state.payables.some(other=>other!==bill&&(
+        Array.isArray(other.usageIds)&&other.usageIds.some(id=>claimed.has(clean(id)))||
+        usageBill(other)&&sources(other).some(id=>claimed.has(id)))))invalid();
+    const found=new Set(),amounts=[];
+    for(const row of state.materialUsages){
+      const id=clean(row.id),owner=clean(row.payableId);
+      if(!claimed.has(id)&&owner!==bill.id)continue;
+      if(!claimed.has(id)||found.has(id)||owner&&owner!==bill.id||row.accountingMode==='inventory-cost-only'||
+          clean(row.vendor||row.vendorId)!==vendor||row.vendorId&&clean(row.vendorId)!==vendor)invalid();
+      found.add(id);
+      // The posted amount takes precedence over later changes to rounding.
+      const amount=row.amount??materialLineAmount(row.quantity,row.unitPrice);
+      amounts.push(strictReceiptMoney(amount,'材料用料金額'));
+    }
+    if(found.size!==ids.length||safeReceiptMoneySum(amounts,'材料用料合計')!==strictReceiptMoney(bill.amount,'材料應付金額'))invalid();
+  }
+  function verifyMaterialSource(bill) {
+    if(!materialBill(bill))return;
+    if(usageBill(bill)){
+      if(state.inventoryReceipts.some(r=>r.payableId===bill.id))throw new Error('材料應付同時連結入庫與用料，請先核對。');
+      verifyUsageBill(bill);
+    }else if(!['inventory-receipt','material-monthly'].includes(bill.sourceType)||
+        bill.usageIds?.length||state.materialUsages.some(u=>u.payableId===bill.id)){
+      throw new Error(subcontractCostIssue(state,bill)||'材料應付的來源類型不符，請核對入庫及用料明細。');
+    }
+  }
   function materialMonthlySettlementPreview(payableId) {
     const matches=state.payables.filter(row=>row.id===payableId);
     const payable=matches[0];
     if(matches.length!==1||payable.sourceType!=='material-monthly')throw new Error('找不到唯一的材料月結應付');
+    verifyMaterialSource(payable);
     const {vendor,settlementMonth:month,settlementStatus:status}=payable;
     const groups=state.payables.filter(row=>row.sourceType==='material-monthly'&&row.vendor===vendor&&row.settlementMonth===month);
     if(groups.length!==1||!vendor||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!['open','closed'].includes(status))throw new Error('廠商、月份或月結狀態不一致，請核對');
@@ -8829,6 +8967,7 @@
         ||materialIds.get(source.material)!==1||(source.materialId&&source.materialId!==source.material)
         ||source.quantity<=0||!Number.isFinite(source.quantity)||!inventoryReceiptAmountMatches(source))
         throw new Error('材料月結入庫來源或金額不一致，請核對');
+      verifyReceiptEvidence(source,payable);
       collectionDate(source.date,'材料入庫日期');
       const {id,date,material,materialName,quantity,unit,unitPrice,amount}=source;
       receipts.push({id,date,material,materialName,quantity,unit,unitPrice,amount});
@@ -8883,6 +9022,7 @@
       if(materialMonthlySettlementPreview(payable.id).status!=='closed')throw new Error('請先核對並確認廠商材料月結');
       return;
     }
+    verifyMaterialSource(payable);
     if(payable.settlementMonth||hasOwn(payable,'settlementNetAmount')
       ||state.inventoryReceipts.some(row=>row.payableId===payable.id&&row.settlementMode==='monthly-tax'))
       throw new Error('材料月結應付來源不明，請核對原單');
@@ -8893,6 +9033,7 @@
         ||!inventoryReceiptAmountMatches(source,financialAuditMoneyEqual)
         ||state.payables.some(other=>other!==payable&&other.sourceType==='inventory-receipt'&&other.sourceId===source.id))
         throw new Error('單筆入庫與應付資料不一致，請核對原單');
+      verifyReceiptEvidence(source,payable);
     }
   }
   async function recordInventoryReceiptPayable(receiptId, values={}) {
@@ -8922,7 +9063,10 @@
       if(replays.length!==1||receipt.requestFingerprint!==requestFingerprint||!payable||settlement.settlementMode!==receipt.settlementMode)throw new Error('入庫重送內容或應付關聯不同，請重新核對');
       if(receipt.settlementMode){
         materialMonthlySettlementPreview(payable.id);
-      }else if(payable.sourceType!=='inventory-receipt'||payable.sourceId!==receipt.id||num(payable.amount)!==num(receipt.amount))throw new Error('入庫重送內容或應付關聯不同，請重新核對');
+      }else{
+        if(payable.sourceType!=='inventory-receipt'||payable.sourceId!==receipt.id)throw new Error('入庫重送內容或應付關聯不同，請重新核對');
+        requireClosedMonthlyMaterialPayable(payable);
+      }
       return receipt;
     }
     collectionDate(date,'材料入庫日期');
@@ -10594,7 +10738,7 @@
   Object.assign(rawStore,{billingInvoicePreview,billingRetentionKind});
   rawStore.materialUsageInventoryPreview=materialUsageInventoryPreview;
   rawStore.materialLineAmount=materialLineAmount;
-  Object.assign(rawStore,{materialMonthlySettlementPreview,closeMaterialMonthlySettlement});
+  Object.assign(rawStore,{materialMonthlySettlementPreview,closeMaterialMonthlySettlement,materialPaymentIssue});
   const publicStore={
     getState:()=>publishedState,
     assertRetentionReversalHistory,assertReceiptReversalHistory,assertPaymentReversalHistory,
