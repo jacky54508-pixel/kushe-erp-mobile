@@ -285,6 +285,8 @@
     return messages[row?.key] || '此筆資料未通過安全檢查，目前不開放刪除或清理。';
   }
   function payableView(row, state, materialIssue = store.materialPaymentIssue?.(row.id) || '') {
+    // Keep the original amounts and history available on a blocked bill.
+    materialIssue = materialIssue || store.manualPaymentIssue?.(row.id) || '';
     const amount = store.num(row.amount);
     const paid = Math.min(amount, Math.max(0, store.num(row.paid)));
     const outstanding = Math.max(0, amount - paid);
@@ -465,7 +467,7 @@
           flag(payment, '銀行流水缺漏、重複或對應多筆');
           continue;
         }
-        const issue = store.subcontractDebitIssue?.(state, payment, tx);
+        const issue = store.subcontractDebitIssue?.(state, payment, tx) || store.manualDebitIssue?.(state, payment, tx);
         if (issue) {
           flag(payment, issue);
           continue;
@@ -697,7 +699,7 @@
   }
   async function deletePaymentAction(paymentId, payableId, reopenDesktopDetail=true) {
     const data=store.getState(), bill=data.payables.find(row=>String(row.id)===String(payableId));
-    const issue=store.materialPaymentIssue?.(payableId) || (bill && store.subcontractLedgerIssue?.(data,bill));
+    const issue=store.materialPaymentIssue?.(payableId) || store.manualPaymentIssue?.(payableId) || (bill && store.subcontractLedgerIssue?.(data,bill));
     if(issue){window.KushePhase1.toast(issue);return}
     if(!window.confirm('確定要刪除此付款紀錄嗎？銀行扣款將同步沖回。'))return;
     try{await store.deletePayablePayment(paymentId);render();if(reopenDesktopDetail)setTimeout(()=>{const state=store.getState(),view=allRows().find((row)=>row.id===payableId);if(view)toggleDetail(payableId,buildPayablePresentation(view,state))},0);window.KushePhase1.toast('付款已刪除，銀行扣款已沖回')}
@@ -1261,7 +1263,7 @@
         return PAYABLE_TARGET_CHANGED_MESSAGE;
       if(typeof store.subcontractPaymentIssue!=='function' || typeof store.subcontractPaymentSnapshot!=='function')
         return '付款核對功能尚未載入。請重新整理後再試。';
-      const reason=store.materialPaymentIssue?.(bill.id) || store.subcontractPaymentIssue(data,bill);
+      const reason=store.materialPaymentIssue?.(bill.id) || store.manualPaymentIssue?.(bill.id) || store.subcontractPaymentIssue(data,bill);
       if(reason)return reason;
       // Both records can change together while the user is looking at the old bill.
       return store.subcontractPaymentSnapshot(bill)===context.expectedSubcontractSource?'':PAYABLE_TARGET_CHANGED_MESSAGE;
