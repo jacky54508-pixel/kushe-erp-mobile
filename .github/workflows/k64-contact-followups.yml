@@ -1,0 +1,87 @@
+name: K64 isolated contact log model and mock UI safety
+on:
+  push:
+    branches: [codex/k64-contact-followup-isolated-design]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'assets/js/collection-contact-k64.js'
+      - '.k64-tests/**'
+      - 'docs/K64_COLLECTION_FOLLOWUPS_DESIGN.md'
+      - '.github/workflows/k64-contact-followups.yml'
+permissions:
+  contents: read
+jobs:
+  source-and-contract:
+    name: k64-isolated-source-and-CAS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fail if any existing ERP or business data file changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 197c1561f4c8f0c3f4e665a0908be3f4482bba71...HEAD | tee /tmp/k64-scope
+          if grep -vE '^(assets/js/collection-contact-k64\.js|\.k64-tests/.*|docs/K64_COLLECTION_FOLLOWUPS_DESIGN\.md|\.github/workflows/k64-contact-followups\.yml)$' /tmp/k64-scope; then
+            echo '::error::K64 touched a production ERP source or data path'
+            exit 1
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          source=Path('assets/js/collection-contact-k64.js').read_text(encoding='utf8')
+          forbidden=['KusheERPStore','KusheCloudSync','fetch(', 'localStorage.',
+            'indexedDB','supabase.', 'XMLHttpRequest','navigator.sendBeacon']
+          for x in forbidden:
+            assert x not in source,('Forbidden production writer/reader',x)
+          html=Path('.k64-tests/contact_preview.html').read_text(encoding='utf8')
+          for x in ['K64','隔離測試','虛構','重新整理就消失']:
+            assert x in html,x
+          original=Path('index.html').read_text(encoding='utf8')
+          assert 'collection-contact-k64.js' not in original
+          print('PASS K64 pure isolated source, no production ERP script mount')
+          PY
+      - name: Check pure domain model and 40+ synthetic security contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check assets/js/collection-contact-k64.js
+          node --check .k64-tests/contact_ledger_contract.cjs
+          node .k64-tests/contact_ledger_contract.cjs
+      - name: Preserve existing K63 financial source contract
+        run: |
+          set -euo pipefail
+          node .k63-tests/payment_priority_contract.cjs
+  isolated-browser:
+    name: k64-mock-contact-form-4-devices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned Playwright and isolated Chromium
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Mock UI never writes, downloads, or preserves data across reload
+        run: python .k64-tests/contact_preview_browser.py
+  k64-required-gate:
+    if: ${{ always() }}
+    needs: [source-and-contract, isolated-browser]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Both domain contract and browser must pass; production remains unchanged
+        env:
+          MODEL: ${{ needs.source-and-contract.result }}
+          BROWSER: ${{ needs.isolated-browser.result }}
+        run: |
+          test "$MODEL" = success
+          test "$BROWSER" = success
+          echo 'K64 isolated mock PASS; never publish or write real records'
