@@ -693,12 +693,13 @@
     return '<h3>原請款細項</h3><div class="receivable-house-wrap"><table class="receipt-detail-table receivable-house-table"><thead><tr><th>戶別</th><th>明細</th><th class="num">金額合計</th><th>操作</th></tr></thead><tbody>'+ (rows||'<tr><td colspan="4">原請款細項資料不完整</td></tr>')+'</tbody></table></div>';
   }
   function receivableDetailSummary(ar,row,billing,history,showRetention){
+    const gap=historyReview?.gaps?.get(String(ar.id).trim());
     const cash=history.reduce((sum,receipt)=>sum+store.receiptCashAmount(receipt),0),deductions=history.reduce((sum,receipt)=>sum+store.receiptDeductionAmount(receipt),0);
     const gross=billing?row.billingGross:ar.taxIncludedAmount??ar.grossTotal;
-    const values=[...(row.financial?.hasAllowance?[['原請款總額',row.financial.original.grossTotal],['累計有效折讓',row.financial.original.grossTotal-row.financial.effective.grossTotal]]:[]),['調整後請款總額',gross],['本期應收',row.amount],['已沖銷',row.received],['未收',row.outstanding],['實際匯款',cash],['客戶扣款',deductions]];
+    const values=[...(row.financial?.hasAllowance?[['原請款總額',row.financial.original.grossTotal],['累計有效折讓',row.financial.original.grossTotal-row.financial.effective.grossTotal]]:[]),['調整後請款總額',gross],['本期應收',row.amount],['已沖銷',row.received],['未收',row.outstanding],['實際匯款',gap?NaN:cash],['客戶扣款',gap?NaN:deductions]];
     if(showRetention)values.push(['保留款',row.retention],['已收保留款',row.retentionReceived],['未收保留款',row.retentionOutstanding]);
     const recorded=history.reduce((sum,receipt)=>sum+store.receiptSettlementAmount(receipt),0),legacy=row.received!==recorded;
-    return (row.financial?.valid===false?(window.KusheBillingAllowance?.summary(row.financial)||'<p role="alert">帳款資料待核對</p>'):'')+'<h3>帳務摘要</h3><div class="receipt-history-scroll"><table class="receipt-detail-table receivable-detail-summary"><tbody>'+values.map(([label,value])=>'<tr data-summary="'+label+'"><th scope="row">'+label+'</th><td class="num">'+detailMoney(value)+'</td></tr>').join('')+'</tbody></table></div>'+(legacy?'<p>含歷史累計沖銷；實際匯款與客戶扣款僅列可驗證收款紀錄，無法由歷史累計推定銀行淨入帳。</p>':'');
+    return (row.financial?.valid===false?(window.KusheBillingAllowance?.summary(row.financial)||'<p role="alert">帳款資料待核對</p>'):'')+'<h3>帳務摘要</h3><div class="receipt-history-scroll"><table class="receipt-detail-table receivable-detail-summary"><tbody>'+values.map(([label,value])=>'<tr data-summary="'+label+'"><th scope="row">'+label+'</th><td class="num">'+(Number.isNaN(value)?'待核對':detailMoney(value))+'</td></tr>').join('')+'</tbody></table></div>'+(gap?'<p role="status">收款待核對。'+esc(gap.reason)+'</p>':legacy?'<p>含歷史累計沖銷；實際匯款與客戶扣款僅列可驗證收款紀錄，無法由歷史累計推定銀行淨入帳。</p>':'');
   }
   receiptDetailMarkup=function(id,state){
     const {history,payments,retentions}=receivableHistoryPresentation(state,id);
@@ -880,7 +881,8 @@
     const billing=ar?originalBillingForReceivable(ar,state):null;
     const detail=buildOriginalBillingPresentation(billing,state);
     const {payments,retentions}=receivableHistoryPresentation(state,row.id);
-    return {row,id:String(row.id),projectName:row.projectName||'—',customerName:row.customerName||'—',outstanding:row.outstanding,status:row.status,statusText:receivableStatusText(row.status),sourceNo:row.sourceNo,billingDate:row.billingDate,dueDate:row.dueDate,received:row.received,retention:row.retention,retentionOutstanding:row.retentionOutstanding,invoiceStatus:row.invoiceStatus,detail,payments,retentions};
+    const gap=historyReview?.gaps?.get(String(row.id).trim());
+    return {row,id:String(row.id),projectName:row.projectName||'—',customerName:row.customerName||'—',outstanding:row.outstanding,status:row.status,statusText:receivableStatusText(row.status),sourceNo:row.sourceNo,billingDate:row.billingDate,dueDate:row.dueDate,received:row.received,retention:row.retention,retentionOutstanding:row.retentionOutstanding,invoiceStatus:row.invoiceStatus,detail,payments,retentions,gap};
   }
   function mobileReceivableSection(title,items,labels,id,kind){
     const stack=mobileReceivableNode('section','mobile-detail-stack');
@@ -906,6 +908,7 @@
     holder.hidden=!expanded;button.setAttribute('aria-expanded',String(expanded));button.textContent=expanded?'收合歷程':'收款歷程';
     if(!expanded)return;
     holder.replaceChildren();
+    if(model.gap)holder.append(mobileReceivableNode('p','mobile-detail-note','收款待核對。'+model.gap.reason));
     holder.append(mobileReceivableSection('本期收款紀錄',model.payments,['收款日期','客戶付款','客戶扣款','本次沖銷','銀行／代收狀態','銀行實際入帳','備註'],id,'payment'));
     if(model.retention>0||model.retentions.length)holder.append(mobileReceivableSection('保留款收回紀錄',model.retentions,['收回日期','本次收回','銀行帳戶','收款方式','手續費','備註'],id,'retention'));
   }
@@ -946,6 +949,14 @@
     historyState=historyReview=null;
     const result=renderReceivablesBeforeMobilePilot();if(!receivableActive)return result;
     const app=$('#receivablesApp'),panel=$('.commission-filters',app),list=$('.billing-list-panel',app),state=store.getState();
+    const review=window.KusheBanks?.receiptReview?.(state);
+    historyState=state;
+    historyReview=review;
+    const card=$$('.receivable-kpis article',app)[1];
+    if(card && [...(review?.gaps?.values()||[])].some(issue=>issue.months.includes(monthOf(today())))){
+      $('strong',card).textContent='待核對';
+      $('small',card).textContent='收款明細缺漏，請核對客戶扣款與銀行流水';
+    }
     if(!panel||!list)return result;
     renderMobileReceivableFilters(panel,state);
     $$('[data-expand-receivable]',app).forEach((rowNode)=>{
@@ -1198,8 +1209,15 @@
     const data=store.getState(),month=options.month||monthOf(today());
     if(action==='cash'){
       const review=window.KusheBanks?.receiptReview?.(data);
+      const pending=[];
+      for(const [id,issue] of review?.gaps||[]){
+        if(!issue.months.includes(month))continue;
+        const ar=data.receivables.find(row=>String(row.id).trim()===id);
+        pending.push({cells:[issue.date,ar.sourceNo,store.customerDisplayName?.(ar,ar.customerName||'',data)??ar.customerName,
+          ar.projectName,'收款明細缺漏','待核對','待核對','待核對','入帳待核對']});
+      }
       const cells=(row,type)=>{const ar=data.receivables.find(x=>x.id===row.receivableId)||{},cash=type==='保留款收回'?store.num(row.amount):store.receiptCashAmount(row);return {id:row.id,cells:[row.date,ar.sourceNo,store.customerDisplayName?.(row,ar.customerName||'',data)??ar.customerName,ar.projectName,type,money(row.amount),money(cash),money(type==='保留款收回'?0:store.receiptDeductionAmount(row)),review?.byRow.get(row)?.issue?'入帳待核對':row.collectionType==='employee_cash'&&employeeCashStatus(row)==='pending'?'待繳回（未入銀行）':money(receiptDisplayNet(row))]}};
-      return {title:month+' 收款來源明細',scope:'依收款日期月份，列出現行字卡計入的一般收款、保留款及已核對歷史本金；客戶扣款、員工代收與銀行入帳不混為同一欄。',columns:['收款日期','請款單','客戶','案場','來源','字卡計入金額','實際現金','客戶扣款','銀行入帳／狀態'],rows:[...data.receipts.filter(r=>monthOf(r.date)===month).map(r=>cells(r,r.collectionType==='employee_cash'?'員工代收':'一般收款')),...(data.retentionReceipts||[]).filter(r=>monthOf(r.date)===month).map(r=>cells(r,'保留款收回')),...kpiLegacyReceiptRows(data,month)]};
+      return {title:month+' 收款來源明細',scope:'依收款日期月份，列出現行字卡計入的一般收款、保留款及已核對歷史本金；客戶扣款、員工代收與銀行入帳不混為同一欄。',columns:['收款日期','請款單','客戶','案場','來源','字卡計入金額','實際現金','客戶扣款','銀行入帳／狀態'],rows:[...data.receipts.filter(r=>monthOf(r.date)===month).map(r=>cells(r,r.collectionType==='employee_cash'?'員工代收':'一般收款')),...(data.retentionReceipts||[]).filter(r=>monthOf(r.date)===month).map(r=>cells(r,'保留款收回')),...kpiLegacyReceiptRows(data,month),...pending]};
     }
     const tests={total:()=>true,open:r=>r.outstanding>0,overdue:r=>r.overdue,retention:r=>r.retentionOutstanding>0};
     const titles={total:'全部應收來源',open:'未沖銷應收明細',overdue:'逾期應收明細',retention:'保留款待收明細'};if(!tests[action])return null;

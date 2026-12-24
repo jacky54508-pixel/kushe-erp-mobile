@@ -113,11 +113,12 @@
     }
   }
   const costSnapshots = new WeakMap();
-  function prepareProjectFinance(data) {
+  function prepareProjectFinance(data, credits) {
     const store = window.KuSheERPStore, current = store?.getState?.() === data;
     const cacheable = current && Object.isFrozen(data);
     const cached = cacheable && costSnapshots.get(data);
-    if (cached && cached.allowances === window.KusheBillingAllowance) return cached.view;
+    if (cached && cached.allowances === window.KusheBillingAllowance && cached.banks === window.KusheBanks) return cached.view;
+    const gaps = (credits || window.KusheBanks?.receiptReview?.(data))?.gaps;
     const byId = new Map(), byName = new Map(), buckets = new Map(), unassigned = [];
     function index(map, key, project) {
       if (!key) return;
@@ -203,7 +204,9 @@
       const laborCost = review || workReview || ['attendance','commissions','dailyLogs'].some(uncertain) ? NaN :
         sum(attendance,row=>row.amount) + extraLabor + sum(commissions,row=>row.commission) + extraCommission;
       const customerDeductions = store?.projectCustomerDeductions?.(project.id,data) || [];
-      const customerDeductionCost = store?.projectCustomerDeductions ?
+      const missing = gaps?.size && rows('receivables',project).some(ar=>gaps.has(text(ar.id)));
+      if (missing) issues.push('收款明細缺漏，客戶扣款及毛利待核對');
+      const customerDeductionCost = missing ? NaN : store?.projectCustomerDeductions ?
         sum(customerDeductions,row=>row.amount) : number(store?.projectCustomerDeductionCost?.(id,data));
       if (!group || !id || byId.get(id)?.length !== 1) issues.push('案場編號待核對');
       if (group?.uncertain.size) issues.push([...group.uncertain].map(key=>kinds[key]).join('、')+'歸屬待核對');
@@ -223,7 +226,7 @@
       const {project,ambiguous} = match(row);
       return {project,ambiguous};
     }});
-    if (cacheable) costSnapshots.set(data,{view,allowances:window.KusheBillingAllowance});
+    if (cacheable) costSnapshots.set(data,{view,allowances:window.KusheBillingAllowance,banks:window.KusheBanks});
     return view;
   }
   // Aggregate every project before applying the dashboard limit or list filters.
@@ -429,7 +432,9 @@
       && actualCollectionMonth(data, row) === month), row => row.netAmount ?? row.amount);
     const transactions = data.bankTransactions.filter((row) => inMonth(row, month) && incomeTx(row) && collectionTx(row));
     if (transactions.length) return sum(transactions, (row) => row.amount);
-    return sum(data.receivables.filter((row) => inMonth(row, month, ['receiptDate'])), paidAR);
+    // An AR settlement can contain deductions, fees or several instalments.
+    // A summary by itself never establishes a deposit.
+    return 0;
   }
   function dashboardPayrollGroups(data, reviewMonth) {
     const store=window.KuSheERPStore;
@@ -528,7 +533,7 @@
   }
   // Check the whole snapshot once. Filtering to the selected month first hides
   // missing debits when other activity exists, and hides cross-month conflicts.
-  function cashEvidence(data) {
+  function cashEvidence(data, credits) {
     const issues = new Map(), detailed = new Set(), claimed = new Set();
     const apById = new Map(data.payables.map(ap => [text(ap.id), ap]));
     const byId = new Map();
@@ -553,7 +558,6 @@
     const verify = window.KusheBanks?.payableDebitIssue;
     const unavailable = '核對功能未載入，請重新整理頁面';
     reviewPayrollCash(data, byId, report, unavailable);
-    const credits = window.KusheBanks?.receiptReview?.(data);
     if (credits) {
       for (const item of credits.issues) for (const month of item.months) {
         if (!issues.has(month)) issues.set(month, []);
@@ -699,7 +703,12 @@
     const verifiedRevenue = monthRevenue(data, month);
     const revenue = Number.isFinite(verifiedRevenue) ? verifiedRevenue : monthRevenue(data, month, provisionalBilling);
     const principalSources = { current: 0, prior: 0, retention: 0, review: 0 };
-    const collected = collectionPrincipalForMonth(data, month, principalSources);
+    const credits = window.KusheBanks?.receiptReview?.(data);
+    const gaps = Array.from(credits?.gaps?.values() || []);
+    const missingIn = period => gaps.some(item=>item.months.includes(period));
+    const principal = collectionPrincipalForMonth(data, month, principalSources);
+    const collected = missingIn(month) ? NaN : principal;
+    if (missingIn(month)) principalSources.review = NaN;
     const revenueBasis = Number.isFinite(verifiedRevenue) ? '未稅' : '稅額待核對';
     const openAR = financialReceivables.filter((row) => row.financial?.valid===false||arAmount(row) > paidAR(row));
     const openAP = data.payables.filter((row) => !/payroll|salary/i.test(row.sourceType || '') && apAmount(row) > paidAP(row));
@@ -712,7 +721,7 @@
     const allAR = sum(financialReceivables, arAmount);
     const allReceived = sum(financialReceivables, paidAR);
 
-    const finance = prepareProjectFinance(data);
+    const finance = prepareProjectFinance(data, credits);
     const receivableView = new Map(data.receivables.map((row,i)=>[row,financialReceivables[i]]));
     const allProjects = data.projects.map(project => {
       const id = text(project.id), ars = finance.rows('receivables',project).map(row=>receivableView.get(row));
@@ -754,10 +763,12 @@
     const retentionBillings=data.billings.filter(row=>retentionOutstanding(row)>0);
     const retentionOpen=sum(retentionBillings,retentionOutstanding);
     const financialIssues=financialReceivables.filter(row=>row.financial?.valid===false);
-    const evidence = cashEvidence(data);
+    const evidence = cashEvidence(data, credits);
     const cashIssues = evidence.issues.get(month) || [];
     const cash = monthCash(data, month, evidence);
+    const undated = gaps.filter(item=>!item.months.length).length;
     const attentions = [
+      { type:'收款月份待核對', count:undated, amount:NaN, module:'banks', tone:'red', icon:'circle-alert' },
       { type:'淨現金流待核對', count:cashIssues.length, amount:NaN, module:'banks', tone:'red', icon:'circle-alert' },
       ...(finance.unassigned.length ? [{type:'案場歸屬待核對', count:finance.unassigned.length, amount:NaN, module:'projects', tone:'red', icon:'circle-alert'}] : []),
       ...(financialIssues.length?[{type:'折讓／應收待核對',count:financialIssues.length,amount:0,module:'receivables',tone:'red',icon:'circle-alert'}]:[]),
@@ -779,7 +790,7 @@
       cash, cashIssues,
       deltas: {
         bank: { text: '即時', className: 'neutral' }, revenue: delta(verifiedRevenue, monthRevenue(data, prev)),
-        collected: delta(collected, collectionPrincipalForMonth(data, prev)),
+        collected: delta(collected, missingIn(prev) ? NaN : collectionPrincipalForMonth(data, prev)),
         // Current balances span all dates. There is no historical closing snapshot.
         ar: { text: financialIssues.length ? '待核對' : `${nf.format(openAR.length)} 筆未結清`, className: 'neutral' },
         ap: { text: `${nf.format(openAP.length)} 筆未結清`, className: 'neutral' },
@@ -825,7 +836,10 @@
       for (const [key, amount] of Object.entries(vm.principalSources)) {
         const field = sources.querySelector(`[data-principal="${key}"]`);
         field.textContent = money(amount);
-        field.parentElement.hidden = key === 'review' && !amount;
+        if (key === 'review') {
+          field.parentElement.hidden = amount === 0;
+          field.parentElement.querySelector('dt').textContent = Number.isNaN(amount) ? '收款明細缺漏' : '單據月份待核對';
+        }
       }
     }
   }
@@ -1039,6 +1053,12 @@
     const review=window.KusheBanks?.receiptReview?.(data);
     const add=(r,retention=false)=>{if(actualCollectionMonth(data,r,retention)!==month)return;const keys=collectionIdentityKeys(data,r,retention);if([...keys].some(k=>used.has(k)))return;keys.forEach(k=>used.add(k));const ar=data.receivables.find(a=>text(a.id)===text(r.receivableId))||{};const transaction=collectionTransaction(data,r,retention);rows.push({id:r.id,cells:[transaction?.date||r.date,ar.sourceNo,window.KuSheERPStore?.customerDisplayName?.(r,ar.customerName||'',data)??ar.customerName,ar.projectName,(retention?'保留款本金':'收款本金')+(review?.byRow.get(r)?.issue?' · 入帳待核對':''),money(r.amount)]})};
     data.receipts.forEach(r=>add(r));(data.retentionReceipts||[]).forEach(r=>add(r,true));rows.push(...kpiLegacyCollectionRows(data,month));
+    for (const [id,issue] of review?.gaps || []) {
+      if (!issue.months.includes(month)) continue;
+      const ar = data.receivables.find(row=>text(row.id)===id);
+      rows.push({cells:[issue.date,ar.sourceNo,window.KuSheERPStore?.customerDisplayName?.(ar,ar.customerName||'',data)??ar.customerName,
+        ar.projectName,'收款明細與銀行流水缺漏','待核對']});
+    }
     return {title:month+' 實收本金來源',scope:'沿用報表既有正式來源辨識與銀行日期月份；本金與銀行扣除手續費後的入帳額不同。',columns:['入帳／收款日期','請款單','客戶','案場','來源','本金'],rows};
   }});
 

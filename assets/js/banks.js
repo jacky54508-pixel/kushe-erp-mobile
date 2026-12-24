@@ -423,6 +423,17 @@
           index('bank:'+ref,entry);
       }
     }
+    // A settlement includes customer deductions. Compare it with settlements,
+    // never with the cash principal or the net bank transfer.
+    const settlements = new Map(), lastDates = new Map();
+    for (const {kind,row,ar} of sources) {
+      if (!ar || kind !== 'receipt') continue;
+      const value = store.receiptSettlementAmount?.(row) ??
+        store.num(row.settlementAmount ?? (store.num(row.cashAmount ?? row.amount) + store.num(row.deductionAmount)));
+      settlements.set(ar,(settlements.get(ar)||0) + value);
+      const date = cleanId(row.date);
+      if (date > (lastDates.get(ar)||'')) lastDates.set(ar,date);
+    }
     const absent = [];
     for (const {ar,q} of cleared) {
       const key = q.purpose === 'retention' ? 'retention:' : 'receipt:';
@@ -446,7 +457,7 @@
       const {row,kind,ar,matches,tickets} = entry;
       const dates = [row.handedOverAt || row.date, ...matches.map(t=>t.date), ...tickets.map(q=>q.clearedDate)]
         .map(cleanId).filter(Boolean);
-      const ref = cleanId(ar?.sourceNo || row.sourceNo || matches[0]?.sourceNo || row.id);
+      const ref = cleanId(ar?.sourceNo || row.sourceNo || matches[0]?.sourceNo || row.id || ar?.id);
       const issue = {status, reason, receipt:true, ref:reconciliationSourceLabel(kind)+' '+ref,
         date:dates[0] || '', months:[...new Set(dates.map(d=>d.slice(0,7)))]};
       entry.issue = issue;
@@ -472,9 +483,39 @@
     // Older entries point directly at an AR. Do not merge genuine instalments:
     // only flag repeated bank IDs or multiple entries for the entire legacy sum.
     const historical = new Map(), repeated = new Map();
+    const legacyLinks = new Map(), missingDates = new Map(), byNumber = new Map();
+    for (const ar of ars.values()) {
+      const no = cleanId(ar?.sourceNo);
+      if (no) byNumber.set(no,byNumber.has(no) ? null : ar);
+    }
+    function noteMissing(ar,date) {
+      if (!ar) return;
+      if (!missingDates.has(ar)) missingDates.set(ar,new Set());
+      missingDates.get(ar).add(cleanId(date));
+    }
     const repeatedEntry=(tx,ar)=>repeated.set(tx,{row:tx,ar,kind:'receipt',matches:[],tickets:[]});
     txs.forEach((tx,i)=>{
       if (linked.has(i)) return;
+      // A surviving orphan credit or a cleared cheque already has its own alert.
+      // Keep old direct transfers, including split deposits, on the legacy path.
+      const type = receiptTransactionKind(tx);
+      const direct = tx.sourceType==='receivable' && cleanId(tx.sourceId);
+      const id = cleanId(tx.receivableId) || direct;
+      const owner = id ? ars.get(id) : byNumber.get(cleanId(tx.sourceNo));
+      if (type==='receipt') noteMissing(owner,tx.date);
+      const semantics = [tx.sourceType,tx.category,tx.description,tx.note].join(' ');
+      if (!type && owner && (!direct || direct===cleanId(owner.id)) && cleanId(tx.id) &&
+          transactionDirection(tx)==='in' && !/保留款|manual|payable|salary|payroll|應付|薪資|廠商付款/i.test(semantics) &&
+          /receivable|receipt|應收|收款|入帳/i.test(semantics)) {
+        const net = transactionAmount(tx);
+        const principal = store.num(tx.receiptAmount) || net + (tx.feePayer==='company' ? store.num(tx.fee) : 0);
+        if (!legacyLinks.has(owner)) legacyLinks.set(owner,{net:0,principal:0,full:false});
+        const links = legacyLinks.get(owner);
+        links.net += net;
+        links.principal += principal;
+        // Keep the existing duplicate check responsible for repeated full credits.
+        if ([net,principal].includes(store.num(owner.legacyReceived))) links.full = true;
+      }
       if (tx.sourceType==='receivable') {
         const ar=ars.get(cleanId(tx.sourceId));
         if (ar && Number(ar.legacyReceived)>0 && Number(ar.legacyReceived)===transactionAmount(tx)) {
@@ -493,13 +534,41 @@
     // A cleared cheque is independent evidence even when both links disappeared.
     const missingCheques = [];
     for (const {ar,q} of absent) {
+      if (q.purpose!=='retention') noteMissing(ar,q.clearedDate);
       if (txs.some(tx=>receiptTransactionKind(tx) && tx.date===q.clearedDate &&
           ((q.id && tx.chequeId===q.id) || (q.bankTransactionId && tx.id===q.bankTransactionId)))) continue;
       const entry = {ar,kind:q.purpose==='retention'?'retention':'receipt',row:q,matches:[],tickets:[q]};
       flag(entry,'missing-source','已兌現支票找不到對應的收款紀錄');
       missingCheques.push(entry);
     }
-    return {byRow,issues,missingCheques,repeated};
+    // Mirror STORED_RECEIVED_MISMATCH for positive gaps. A legacy balance
+    // without a corresponding credit is not evidence of a bank deposit.
+    const gaps = new Map();
+    for (const [id,ar] of ars) {
+      if (!id || !ar) continue;
+      const stored = store.num(ar.received), recorded = settlements.get(ar)||0;
+      // Match the Store's legacy import rule on unnormalised, read-only snapshots.
+      const legacy = ar.legacyReceived===undefined ? Math.max(0,stored-recorded) : store.num(ar.legacyReceived);
+      const expected = legacy + recorded;
+      const last = cleanId(ar.receiptDate);
+      // A bare carry-forward has no claim to a particular bank or month.
+      // Only a dated / bank-linked summary can imply a missing deposit here.
+      const linkedLegacy = legacyLinks.get(ar);
+      const missingLegacy = legacy > 0 && (last || cleanId(ar.bankId)) &&
+        !linkedLegacy?.full && linkedLegacy?.net !== legacy && linkedLegacy?.principal !== legacy;
+      if (stored <= expected && !missingLegacy) continue;
+      // receiptDate is the latest settlement, not the date of every instalment.
+      // If that date is already accounted for, leave the missing period unknown.
+      const date = isValidHistoryDate(last) && last > (lastDates.get(ar)||'') ? last : '';
+      const known = missingDates.get(ar);
+      if (known && (!date || known.has(date))) continue;
+      const reason = (date ? '' : '收款月份待核對。') +
+        '應收已有沖銷，缺少相符的收款明細與銀行流水，請核對原單及入帳紀錄';
+      const entry = {ar,kind:'receipt',row:{date},matches:[],tickets:[]};
+      flag(entry,'missing-source',reason);
+      gaps.set(id,entry.issue);
+    }
+    return {byRow,issues,missingCheques,repeated,gaps};
   }
   function receiptTransactionKind(tx) {
     if (tx.sourceType==='retention_receipt' || tx.retentionReceiptId) return 'retention';
@@ -724,6 +793,15 @@
         sourceKind:kind, sourceLabel:reconciliationSourceLabel(kind), party:context.party,
         project:context.project, sourceNo:context.sourceNo, accountingAmount:null, bankAmount:null,
         difference:null, description:issue.reason, transactionIds:[], sourceId:'', rawSourceType:'cleared_cheque'
+      }));
+    }
+    for (const [id,issue] of review.gaps) {
+      const context = sourceContext(state,{receivableId:id},'receipt',null);
+      items.push(finishReconciliationItem({
+        id:'settlement:'+id,date:issue.date,status:issue.status,direction:'in',
+        sourceKind:'receipt',sourceLabel:'應收沖銷',party:context.party,project:context.project,
+        sourceNo:context.sourceNo || id,accountingAmount:null,bankAmount:null,difference:null,
+        description:issue.reason,transactionIds:[],sourceId:id,rawSourceType:'receivable_summary'
       }));
     }
     const usedTransactionIds = new Set(items.flatMap((item) => item.transactionIds).filter(Boolean));
@@ -1094,6 +1172,7 @@
     }
     if (item.status === 'history-pending') return '○ 僅供查帳';
     if (item.status === 'missing-bank') return '! 銀行紀錄找不到，請確認';
+    if (item.rawSourceType === 'receivable_summary') return '! 收款與入帳待核對';
     if (item.status === 'missing-source') return '! 原帳務資料找不到，請確認';
     if (item.status === 'mismatch') return '! 金額不同，請確認';
     if (item.status === 'duplicate') return '! 可能重複入帳，請確認';
