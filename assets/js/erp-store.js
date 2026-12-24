@@ -4135,6 +4135,30 @@
     if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw new Error(label+'請填寫有效日期');
     return date;
   }
+  // Only actual postings have a cutoff. Schedules, historical reads and reversals
+  // must not inherit it. Resolve the day once for the intent and the ledger row.
+  function actualPostingDate(value,label,previous) {
+    const today=businessDate();
+    const date=value===undefined ? (previous===undefined ? today : previous) : value;
+    collectionDate(date,label);
+    if(date>today)throw new Error(label+'不可晚於今天，請填寫實際收付日期');
+    return date;
+  }
+  function employeeCashCollectionDate(receipt) {
+    const date=receipt?.date, collected=receipt?.collectedAt;
+    if(collected!=null && collected!=='' && collected!==date)return '';
+    try{collectionDate(date,'代收日期')}catch{return ''}
+    return date;
+  }
+  function handoverDate(receipt,values) {
+    const collected=employeeCashCollectionDate(receipt);
+    if(!collected)throw new Error('代收日期缺漏或不一致，請先核對原收款');
+    if(values.date!==undefined && values.handedOverAt!==undefined && values.date!==values.handedOverAt)
+      throw new Error('繳回日期不一致，請核對');
+    const date=actualPostingDate(values.date===undefined ? values.handedOverAt : values.date,'繳回日期');
+    if(date<collected)throw new Error('繳回日期不可早於代收日期');
+    return date;
+  }
   function billingCollectionDefaults(source={}) {
     return {defaultPaymentDays:collectionPaymentDays(source.defaultPaymentDays),defaultPaymentTerms:collectionPaymentText(source.defaultPaymentTerms)};
   }
@@ -4737,8 +4761,14 @@
     if(collection.collectionType==='employee_cash'&&cashAmount<=0)throw new Error('員工現金代收金額必須大於 0');
     if(collection.collectionType==='employee_cash'&&fee>0)throw new Error('員工現金代收尚未繳回，不可填寫銀行手續費');
     if(feePayer==='company'&&fee>cashAmount)throw new Error('公司負擔的手續費不可高於本次實際匯款');
-    const bankId=collection.collectionType==='employee_cash'?'':cashAmount>0?receiptBankInput(values,existingPlan?.bankId):'',date=String(values.date||existingPlan?.date||businessDate()).trim(),paymentMethod=collection.collectionType==='employee_cash'?'員工現金代收':String(values.paymentMethod||existingPlan?.paymentMethod||'銀行轉帳'),note=values.note===undefined?String(existingPlan?.note||''):String(values.note||''),netAmount=collection.collectionType==='employee_cash'?0:feePayer==='company'?cashAmount-fee:cashAmount;
-    chequeDate(date,'收款日期');
+    const bankId=collection.collectionType==='employee_cash'?'':cashAmount>0?receiptBankInput(values,existingPlan?.bankId):'',date=actualPostingDate(values.date,'收款日期',existingPlan?.date),paymentMethod=collection.collectionType==='employee_cash'?'員工現金代收':String(values.paymentMethod||existingPlan?.paymentMethod||'銀行轉帳'),note=values.note===undefined?String(existingPlan?.note||''):String(values.note||''),netAmount=collection.collectionType==='employee_cash'?0:feePayer==='company'?cashAmount-fee:cashAmount;
+    if(collection.collectionType==='employee_cash'){
+      if(hasDefinedReceiptInput(values,'collectedAt') && values.collectedAt!==date)
+        throw new Error('代收日期與收款日期不一致，請核對');
+      if(existingReceipt && !hasDefinedReceiptInput(values,'date') && !employeeCashCollectionDate(existingReceipt))
+        throw new Error('原代收日期不明，請先核對');
+      collection.collectedAt=date;
+    }
     if(hasDefinedReceiptInput(values,'netAmount')&&strictReceiptMoney(values.netAmount,'銀行實際入帳')!==netAmount)throw new Error('銀行實際入帳必須由實際匯款與手續費計算');
     return {cashAmount,fee,feePayer,netAmount,deductions,deductionAmount,settlementAmount,bankId,date,paymentMethod,note,...collection};
   }
@@ -5055,7 +5085,9 @@
       const existing=existingMatches[0],arMatches=state.receivables.filter((row)=>String(row.id||'')===String(existing.receivableId||''));
       if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止重送':'找不到對應應收帳款');
       const ar=arMatches[0];assertReceivableSettlementBaseline(ar);
-      const existingPlan=strictStoredReceiptPlan(existing),incoming=receiptInputPlan(values),incomingFingerprint=receiptIntentFingerprint(values.receivableId,incoming);
+      // An undated retry after Taipei midnight still refers to the original day.
+      const retry=values.date===undefined ? {...values,date:existing.date??''} : values;
+      const existingPlan=strictStoredReceiptPlan(existing),incoming=receiptInputPlan(retry),incomingFingerprint=receiptIntentFingerprint(values.receivableId,incoming);
       if(existingPlan.deductionAmount>0||incoming.deductionAmount>0)strictReceivableBillingRelation(ar,existing);
       if(incomingFingerprint!==storedReceiptIntentFingerprint(existing)){
         const error=new Error('相同 idempotencyKey 的收款內容不同，已停止重送');error.code='IDEMPOTENCY_CONFLICT';throw error;
@@ -5122,8 +5154,7 @@
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止繳回':'找不到對應應收帳款');
     const ar=arMatches[0],beforeReceived=assertReceivableSettlementBaseline(ar).received;
     receiptMutationPlan(receipt);
-    const handoverBankId=String(values.bankId||values.bankAccountId||'').trim(),bankRef=strictBankIncomeBaseline(handoverBankId),handedOverAt=String(values.date||values.handedOverAt||businessDate()).trim();
-    chequeDate(handedOverAt,'繳回日期');
+    const handoverBankId=String(values.bankId||values.bankAccountId||'').trim(),bankRef=strictBankIncomeBaseline(handoverBankId),handedOverAt=handoverDate(receipt,values);
     strictBankReference(values,'繳回帳戶');
     const amount=stored.cashAmount,now=new Date().toISOString();
     return executeReceiptMutationDraft(`確認員工代收繳回 ${ar.sourceNo||''}`,()=>{
@@ -5279,7 +5310,7 @@
     if(amount>remaining)throw new Error(reserved?'本次收回金額會占用待兌現保留款支票預留':'本次收回金額不可超過剩餘保留款');
     const now=new Date().toISOString(),id=uid(),bankAccountId=String(values.bankAccountId||values.bankId||'');
     bankWriteBaseline(values,'income');
-    const receipt={id,retentionReceiptId:id,idempotencyKey:idempotencyKey||uid(),requestFingerprint:replay.requestFingerprint,receivableId:ar.id,billingId:billing?.id||ar.billingId||'',projectId:ar.project||billing?.project||'',customerId:ar.customer||billing?.customer||'',date:values.date||businessDate(new Date(now)),amount,paymentMethod:values.paymentMethod||'銀行轉帳',bankAccountId,bankId:bankAccountId,fee,feePayer,netAmount,note:String(values.note||''),createdAt:now,updatedAt:now};
+    const receipt={id,retentionReceiptId:id,idempotencyKey:idempotencyKey||uid(),requestFingerprint:replay.requestFingerprint,receivableId:ar.id,billingId:billing?.id||ar.billingId||'',projectId:ar.project||billing?.project||'',customerId:ar.customer||billing?.customer||'',date:replay.date,amount,paymentMethod:values.paymentMethod||'銀行轉帳',bankAccountId,bankId:bankAccountId,fee,feePayer,netAmount,note:String(values.note||''),createdAt:now,updatedAt:now};
     state.retentionReceipts.unshift(receipt);
     const transaction=syncRetentionBankTransaction(receipt,ar,billing,now);
     if(ticket){
@@ -5301,7 +5332,8 @@
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止修改':'找不到對應應收帳款');const ar=arMatches[0];
     const billing=state.billings.find((row)=>row.id===receipt.billingId||row.id===ar.billingId||String(row.number||'')===String(ar.sourceNo||''));
     const {retentionAmount,retentionReceived}=retentionWriteBaseline(ar);
-    paymentIntentFingerprint('retention',{...values,receivableId:ar.id,fee:values.fee===undefined?receipt.fee:values.fee,
+    const date=actualPostingDate(values.date,'保留款收回日期',receipt.date??'');
+    paymentIntentFingerprint('retention',{...values,date,receivableId:ar.id,fee:values.fee===undefined?receipt.fee:values.fee,
       feePayer:values.feePayer===undefined?receipt.feePayer:values.feePayer},receipt.date);
     const settlement=incomeSettlement(values.amount,values.fee===undefined?receipt.fee:values.fee,values.feePayer===undefined?receipt.feePayer:values.feePayer),{amount,fee,feePayer,netAmount}=settlement;
     if(amount<=0)throw new Error('本次收回保留款必須大於 0');
@@ -5312,7 +5344,7 @@
     const now=new Date().toISOString(),bankAccountId=String(values.bankAccountId||values.bankId||'');
     bankWriteBaseline(values,'income');const plan=retentionMutationPlan(receipt),snapshot=JSON.parse(JSON.stringify(state));
     try {
-      Object.assign(receipt,{date:values.date||receipt.date||businessDate(new Date(now)),amount,bankAccountId,bankId:bankAccountId,paymentMethod:values.paymentMethod||'銀行轉帳',fee,feePayer,netAmount,note:String(values.note||''),updatedAt:now});
+      Object.assign(receipt,{date,amount,bankAccountId,bankId:bankAccountId,paymentMethod:values.paymentMethod||'銀行轉帳',fee,feePayer,netAmount,note:String(values.note||''),updatedAt:now});
       syncRetentionBankTransaction(receipt,ar,billing,now,plan.transaction);syncRetentionSummary(ar,billing,now);persist(`修改保留款收回紀錄 ${ar.sourceNo}`);return receipt;
     } catch(error) { state=snapshot;throw error; }
   }
@@ -5663,7 +5695,9 @@
   function paymentReplay(kind,rows,values) {
     const key=String(values.idempotencyKey||'').trim(),matches=key?rows.filter((row)=>String(row.idempotencyKey||'').trim()===key):[];
     if(matches.length>1)throw storeError('付款／收款識別碼不唯一，已停止重送','IDEMPOTENCY_CONFLICT');
-    const existing=matches[0]||null,requestFingerprint=paymentIntentFingerprint(kind,values,existing?.date||'');
+    const existing=matches[0]||null;
+    const date=actualPostingDate(values.date,kind==='retention'?'保留款收回日期':'付款日期',existing ? existing.date??'' : undefined);
+    const requestFingerprint=paymentIntentFingerprint(kind,{...values,date});
     if(existing){
       const stored=paymentIntentFingerprint(kind,existing);
       // Old records without a fingerprint are compared using their complete persisted intent.
@@ -5673,7 +5707,7 @@
       else if(kind==='salary')salaryPaymentDeletionPlan(existing);
       else retentionMutationPlan(existing);
     }
-    return {existing,requestFingerprint};
+    return {existing,requestFingerprint,date};
   }
   function verifyDebit(payment,tx,ledger,alias,sourceTypes) {
     const {id,bank}=bankWriteBaseline(payment,'expense');
@@ -5876,7 +5910,7 @@
     const feePayer=values.feePayer==='recipient'?'recipient':'company';
     if(feePayer==='recipient'&&fee>amount)throw new Error('收款人負擔的手續費不可高於本次付款');
     const actualDebit=feePayer==='company'?amount+fee:amount,now=new Date().toISOString(),paymentId=uid(),transactionId=uid();
-    const payment={id:paymentId,idempotencyKey:idempotencyKey||uid(),requestFingerprint:replay.requestFingerprint,payableId:payable.id,date:values.date||businessDate(new Date(now)),amount,fee,actualDebit,bankId:bank.id,bankAccountId:bank.id,paymentMethod:values.paymentMethod||'銀行轉帳',feePayer,note:values.note||'',bankTransactionId:transactionId,createdAt:now,updatedAt:now};
+    const payment={id:paymentId,idempotencyKey:idempotencyKey||uid(),requestFingerprint:replay.requestFingerprint,payableId:payable.id,date:replay.date,amount,fee,actualDebit,bankId:bank.id,bankAccountId:bank.id,paymentMethod:values.paymentMethod||'銀行轉帳',feePayer,note:values.note||'',bankTransactionId:transactionId,createdAt:now,updatedAt:now};
     state.payments.unshift(payment);
     syncPayableSummary(payable,now);
     adjustBankExpense(bank,actualDebit,now);
@@ -5917,13 +5951,14 @@
     requireInputInvoiceReview({kind:'payment',payableId:payable.id});
     payableWriteBaseline(payable);
     values={...values,fee:values.fee===undefined?payment.fee:values.fee,feePayer:values.feePayer===undefined?payment.feePayer:values.feePayer};
-    paymentIntentFingerprint('payable',{...values,payableId:payment.payableId},payment.date);
+    const date=actualPostingDate(values.date,'付款日期',payment.date??'');
+    paymentIntentFingerprint('payable',{...values,date,payableId:payment.payableId},payment.date);
     bankWriteBaseline(values,'expense');
     const otherPaid=state.payments.filter((row)=>row!==payment&&row.payableId===payable.id).reduce((sum,row)=>sum+num(row.amount),0),amount=Math.round(num(values.amount)),fee=values.fee===undefined?num(payment.fee):Math.max(0,Math.round(num(values.fee))),feePayer=values.feePayer==='recipient'?'recipient':'company',bankId=String(values.bankAccountId||values.bankId||'');
     if(amount<=0||otherPaid+amount>num(payable.amount))throw new Error('本次付款不可超過未付金額');if(feePayer==='recipient'&&fee>amount)throw new Error('收款人負擔的手續費不可高於本次付款');
     const plan=payablePaymentMutationPlan(payment),snapshot=JSON.parse(JSON.stringify(state)),now=new Date().toISOString(),actualDebit=feePayer==='company'?amount+fee:amount;
     try {
-      Object.assign(payment,{date:values.date||payment.date||businessDate(new Date(now)),amount,fee,actualDebit,bankId,bankAccountId:bankId,paymentMethod:values.paymentMethod||payment.paymentMethod||'銀行轉帳',feePayer,note:values.note===undefined?payment.note:String(values.note||''),updatedAt:now});
+      Object.assign(payment,{date,amount,fee,actualDebit,bankId,bankAccountId:bankId,paymentMethod:values.paymentMethod||payment.paymentMethod||'銀行轉帳',feePayer,note:values.note===undefined?payment.note:String(values.note||''),updatedAt:now});
       syncPayableBankTransaction(payment,payable,now,plan.transaction);syncPayableSummary(payable,now);persist(`修改應付付款 ${payable.payableNo||''}`);return payment;
     } catch(error) { await restoreBankLinkedMutation(snapshot,error);throw error; }
   }
@@ -6621,16 +6656,17 @@
     if(commissionAmount===0&&requestedKeys.length)throw new Error('已勾選抽成來源，但本次付款金額未包含抽成，已停止付款');
     if(commissionAmount>0&&!requestedKeys.length)throw new Error('付款金額包含抽成時，必須明確勾選已收款解鎖的抽成來源');
     if(feePayer==='recipient'&&fee>amount)throw new Error('員工負擔的手續費不可高於本次付款');
-    const {bank}=bankWriteBaseline(values,'expense');const now=new Date().toISOString(),payment={id:uid(),idempotencyKey:idempotencyKey||uid(),requestFingerprint:replay.requestFingerprint,paymentAllocationVersion:2,payrollId:payroll.id,date:values.date||businessDate(new Date(now)),amount,baseAmount,commissionAmount,commissionSelectionKeys:commissionAmount>0?[...plan.selectionKeys]:[],fee,feePayer,actualDebit,bankId:bank.id,bankAccountId:bank.id,paymentMethod:values.paymentMethod||'銀行轉帳',note:String(values.note||''),createdAt:now,updatedAt:now};
+    const {bank}=bankWriteBaseline(values,'expense');const now=new Date().toISOString(),payment={id:uid(),idempotencyKey:idempotencyKey||uid(),requestFingerprint:replay.requestFingerprint,paymentAllocationVersion:2,payrollId:payroll.id,date:replay.date,amount,baseAmount,commissionAmount,commissionSelectionKeys:commissionAmount>0?[...plan.selectionKeys]:[],fee,feePayer,actualDebit,bankId:bank.id,bankAccountId:bank.id,paymentMethod:values.paymentMethod||'銀行轉帳',note:String(values.note||''),createdAt:now,updatedAt:now};
     state.salaryPayments.unshift(payment);syncSalaryBankTransaction(payment,payroll,now);syncSalarySummary(payroll,now);persist(`新增薪資付款 ${payroll.month||''}`);return payment;
   }
   async function updateSalaryPayment(id, values={}) {
     requireStoreTransactionDraft();const payment=state.salaryPayments.find((row)=>row.id===id);if(!payment)throw new Error('找不到薪資付款紀錄');if(Number(payment.paymentAllocationVersion)===2)throw new Error('新版來源式薪資付款不可直接修改；請刪除後重新建立，避免日薪／抽成來源失配。');const payroll=state.payroll.find((row)=>row.id===payment.payrollId);if(!payroll)throw new Error('找不到薪資紀錄');const summary=salaryPaymentSummary(payroll),otherPaid=summary.history.filter((row)=>row!==payment).reduce((sum,row)=>sum+num(row.amount),0),amount=Math.round(num(values.amount));if(amount>num(payment.amount))throw new Error('舊式薪資付款不可增加金額；如需新增付款請使用新版來源式付款。');const fee=values.fee===undefined?num(payment.fee):Math.max(0,Math.round(num(values.fee))),feePayer=(values.feePayer===undefined?payment.feePayer:values.feePayer)==='recipient'?'recipient':'company',actualDebit=feePayer==='company'?amount+fee:amount,bankId=String(values.bankAccountId||values.bankId||'');if(amount<=0||otherPaid+amount>summary.total)throw new Error('本次付款不可超過未付薪資');if(feePayer==='recipient'&&fee>amount)throw new Error('員工負擔的手續費不可高於本次付款');if(!state.banks.some((row)=>row.id===bankId))throw new Error('請選擇薪資付款銀行帳戶');
     const plan=salaryPaymentDeletionPlan(payment);
-    paymentIntentFingerprint('salary',{...values,payrollId:payment.payrollId,
+    const date=actualPostingDate(values.date,'付款日期',payment.date??'');
+    paymentIntentFingerprint('salary',{...values,date,payrollId:payment.payrollId,
       fee:values.fee===undefined?payment.fee:values.fee,feePayer:values.feePayer===undefined?payment.feePayer:values.feePayer},payment.date);
     bankWriteBaseline(values,'expense');
-    const now=new Date().toISOString();Object.assign(payment,{date:values.date||payment.date||businessDate(new Date(now)),amount,fee,feePayer,actualDebit,bankId,bankAccountId:bankId,paymentMethod:values.paymentMethod||payment.paymentMethod||'銀行轉帳',note:values.note===undefined?payment.note:String(values.note||''),updatedAt:now});syncSalaryBankTransaction(payment,payroll,now,plan.transaction);syncSalarySummary(payroll,now);persist(`修改薪資付款 ${payroll.month||''}`);return payment;
+    const now=new Date().toISOString();Object.assign(payment,{date,amount,fee,feePayer,actualDebit,bankId,bankAccountId:bankId,paymentMethod:values.paymentMethod||payment.paymentMethod||'銀行轉帳',note:values.note===undefined?payment.note:String(values.note||''),updatedAt:now});syncSalaryBankTransaction(payment,payroll,now,plan.transaction);syncSalarySummary(payroll,now);persist(`修改薪資付款 ${payroll.month||''}`);return payment;
   }
   async function deleteSalaryPayment(id) {
     requireStoreTransactionDraft();const payment=state.salaryPayments.find((row)=>row.id===id);if(!payment)throw new Error('找不到薪資付款紀錄');const payroll=state.payroll.find((row)=>row.id===payment.payrollId);if(!payroll)throw new Error('找不到薪資紀錄');const plan=salaryPaymentDeletionPlan(payment),snapshot=JSON.parse(JSON.stringify(state)),now=new Date().toISOString();
@@ -6665,9 +6701,10 @@
       throw new Error('請勾選要結算的抽成來源');
     const requestedSelectionKeys=[...new Set(selections.map(value=>String(value||'').trim()).filter(Boolean))].sort();
     const prior=idempotencyKey?state.commissionSettlements.filter(row=>String(row.idempotencyKey||'').trim()===idempotencyKey):[];
+    const date=actualPostingDate(values.date,'抽成付款日期',prior.length ? prior[0].date??'' : undefined);
     if(prior.length){
       const old=prior[0],keys=[...new Set(old.requestedSelectionKeys||old.selectionKeys||[])].sort();
-      const intent=paymentIntentFingerprint('project',{...values,projectId,amount:old.amount},old.date);
+      const intent=paymentIntentFingerprint('project',{...values,date,projectId,amount:old.amount});
       if(prior.length!==1||old.employeeId!==employeeId||JSON.stringify(keys)!==JSON.stringify(requestedSelectionKeys)||
         paymentIntentFingerprint('project',old)!==intent||hasAccountingValue(values,'amount')&&strictReceiptMoney(values.amount,'抽成付款')!==old.amount)
         throw storeError('相同抽成付款識別碼的內容不一致，請先核對原付款','IDEMPOTENCY_CONFLICT');
@@ -6678,14 +6715,14 @@
     if(!preview.allowed)throw new Error(preview.blockers.map((row)=>row.message).join('；')||'此案場抽成目前不可結算');
     if(hasAccountingValue(values,'amount')&&strictReceiptMoney(values.amount,'抽成付款')!==Math.round(preview.total))
       throw new Error('勾選的抽成金額已變更，請先核對');
-    paymentIntentFingerprint('project',{...values,projectId,amount:preview.total});
+    paymentIntentFingerprint('project',{...values,date,projectId,amount:preview.total});
     const {bank}=bankWriteBaseline(values,'expense');
     const amount=Math.round(preview.total),fee=Math.max(0,Math.round(num(values.fee))),feePayer=values.feePayer==='recipient'?'recipient':'company',actualDebit=feePayer==='company'?amount+fee:amount;
     if(amount<=0)throw new Error('本次案場抽成結算金額必須大於 0');if(feePayer==='recipient'&&fee>amount)throw new Error('員工負擔的手續費不可高於本次結算金額');
     const employee=state.employees.find((row)=>String(row.id)===employeeId),project=state.projects.find((row)=>String(row.id)===projectId),now=new Date().toISOString();
     const allocations=preview.allocations.map((row)=>({...row,amount:Math.max(0,num(row.amount)),untaxedAmount:Math.max(0,num(row.untaxedAmount))}));
     if(Math.round(allocations.reduce((sum,row)=>sum+num(row.amount),0))!==amount)throw new Error('戶別抽成分攤總額與本次結算不一致，已停止付款');
-    const settlement={id:uid(),allocationVersion:2,requestedSelectionKeys,idempotencyKey:idempotencyKey||uid(),date:values.date||businessDate(new Date(now)),employeeId,employeeName:employee?.name||'',projectId,projectName:project?.name||'',sourceCommissionIds:[...new Set(allocations.map((row)=>row.commissionId))],selectionKeys:allocations.map((row)=>row.allocationKey),allocations,amount,fee,feePayer,actualDebit,bankId:bank.id,bankAccountId:bank.id,paymentMethod:values.paymentMethod||'銀行轉帳',note:String(values.note||''),createdAt:now,updatedAt:now};
+    const settlement={id:uid(),allocationVersion:2,requestedSelectionKeys,idempotencyKey:idempotencyKey||uid(),date,employeeId,employeeName:employee?.name||'',projectId,projectName:project?.name||'',sourceCommissionIds:[...new Set(allocations.map((row)=>row.commissionId))],selectionKeys:allocations.map((row)=>row.allocationKey),allocations,amount,fee,feePayer,actualDebit,bankId:bank.id,bankAccountId:bank.id,paymentMethod:values.paymentMethod||'銀行轉帳',note:String(values.note||''),createdAt:now,updatedAt:now};
     state.commissionSettlements.unshift(settlement);syncProjectCommissionSettlementBankTransaction(settlement,now);
     [...new Set(settlement.allocations.map((row)=>row.month))].forEach((month)=>{const payroll=state.payroll.find((row)=>payrollEmployeeId(row)===employeeId&&String(row.month||'')===month);if(payroll)syncSalarySummary(payroll,now)});
     persist(`新增案場戶別抽成結算 ${project?.name||projectId}｜${employee?.name||employeeId}`,{commissionSettlementId:settlement.id,employeeId,projectId,selectionKeys:[...settlement.selectionKeys],sourceCommissionIds:[...settlement.sourceCommissionIds],amount});
@@ -10422,6 +10459,7 @@
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
+  Object.assign(rawStore,{employeeCashCollectionDate,businessDate});
   rawStore.payrollTransferIssue=payrollTransferIssue;
   rawStore.commissionSourceReviews=commissionSourceReviews;
   rawStore.dailyAttendanceReviews=dailyAttendanceReviews;
