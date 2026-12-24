@@ -58,7 +58,7 @@ async function screens(seed,duplicate){
   if(duplicate&&!baseline){
     change('#invoiceMonth','2026-11');
     assert(!providers.reports.read('output-tax').columns.includes('待核對原因'));
-    assert.throws(()=>window.KusheInvoices.openOriginalBillingInvoice(A),/唯一/);
+    assert.throws(()=>window.KusheInvoices.openOriginalBillingInvoice(A),/唯一|重複/);
     const read=store.invoiceRows;
     store.invoiceRows=()=>read().map(r=>r.salesIssue?{...r,salesIssue:'<b data-test-tag>內容</b>'}:r);
     window.KusheInvoices.render();
@@ -78,6 +78,12 @@ async function screens(seed,duplicate){
   assert.deepEqual(h.prohibited,[]);
   const original=h.state();
   await screens(original,false);
+  const legacy=record(original),old=legacy.invoices.find(i=>i.sourceId===A);
+  delete old.billingId;
+  delete old.sourceId;
+  delete old.sourceType;
+  old.note='原請款單';
+  await screens(legacy,true);
   const copy=record(original.invoices.find(i=>i.sourceId===A));
   Object.assign(copy,{id:'SYN-COPY',invoiceId:'SYN-COPY'});
   original.invoices.push(copy);

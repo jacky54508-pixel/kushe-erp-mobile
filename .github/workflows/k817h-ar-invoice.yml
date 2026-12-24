@@ -22,7 +22,9 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           parent=2b7c8168968f465113b39f573cbd3d6988792f97
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          first=8927bd5b73323c8c45dc122648051d09f1698ff3
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
           git diff --check "$parent" HEAD
           git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817h-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817h-paths"
@@ -40,11 +42,11 @@ jobs:
           3f3fd73cb274b133e1a798054f16eb06ae1290005524731c54c1a1bb6a6bf9c3  .k817h-tests/allowances.cjs
           dd4284363bf379bddc66ca7a4532fcdbccfc8853e8d70cbc87583b2db0b096dd  .k817h-tests/browser.py
           8afbfe2f7f1e648a72b5ffa8df81e84141b2d0bfb2a80525805863e4e1f94b66  .k817h-tests/receipts.cjs
-          2eccc24db6d87b432e96e445b99453635a270e9c77fa8aceb079772af749c2fc  .k817h-tests/sales.cjs
-          6f87b660b0354152c01f34cbf2d295f58abc899753bd2045f11bbf6885b9d97a  .k817h-tests/views.cjs
-          2d52b2220045a190498de88a49a03136577cd8ec5b0223f7da30cf364f76f649  assets/js/erp-store.js
-          76855bee688be569539df0ab40e073e0efe1968da5902ca7e94d9101e453f9c8  assets/js/invoices.js
-          c45106f01d9194fcf841af5957cb9500bf33688127a18c098810a921b8109f64  index.html
+          c8ae6bf02c14cda3793076bcd59424ff886ea2abbac8798b361bf08b0359055b  .k817h-tests/sales.cjs
+          dff80f14cf583a741361c36861818e9fc9b59d28fc9512b92418c72f0ed4c18a  .k817h-tests/views.cjs
+          a742d291da4a17051595aba749c145abaab6a884e53c73c1f9488c8a32a7da95  assets/js/erp-store.js
+          724a895860f4f600572a33b33c160ad80ce07e9f8ff989b817f8464a9970f8dd  assets/js/invoices.js
+          7e67587b4dc30620a45ed93cf5cd56560db25187c10daeb87c34df6bae8f03b9  index.html
           HASHES
           for f in assets/js/{erp-store,invoices}.js .k817h-tests/*.cjs; do node --check "$f"; done
           mkdir "$RUNNER_TEMP/k817h-parent"

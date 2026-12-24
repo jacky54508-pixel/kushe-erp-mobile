@@ -3869,13 +3869,17 @@
     const index=inputInvoiceIndex(state),sales=salesInvoiceIndex();
     const rows=state.invoices.map(raw=>{
       const row=normalizedInvoice(raw),ref=index.byRow.get(raw);
-      if(row.invoiceType==='output')row.salesIssue=sales.byRow.get(raw)?.issue||'';
+      if(row.invoiceType==='output'){
+        row.salesIssue=sales.byRow.get(raw)?.issue||'';
+        // A legacy alias may identify a ticket. Never use it to reclassify a saved tax period.
+        if(!row.invoiceNumber&&row.status!=='pending')row.invoiceNumber=clean(raw.invoiceNo);
+      }
       if(!ref||!ref.active)return row;
       // Never discard or net out a disputed original when projecting totals.
       const issue=ref.issue||inputConflict(index,ref);
       return {...row,inputIssue:issue};
     }),keys=new Set(rows.filter((row)=>row.sourceId).map((row)=>`${row.sourceType}:${row.sourceId}`));
-    state.billings.forEach((billing)=>{if(billingInvoiceStatus(billing)==='no_invoice')return;const key=`billing:${billing.id}`;if(keys.has(key))return;rows.push(normalizedInvoice({id:`pending-${billing.id}`,invoiceType:'output',invoiceNumber:billing.invoiceNo||'',invoiceDate:billing.invoiceDate||billing.date,customerId:billing.customer,projectId:billing.project,party:billing.customerName,projectName:billing.projectName,sourceType:'billing',sourceId:billing.id,billingId:billing.id,sourceNo:billing.number,taxMode:billing.taxMode,netAmount:billing.preTaxAmount??billing.amount,taxAmount:billing.taxAmount??billing.tax,grossAmount:billing.taxIncludedAmount??billing.grossTotal,status:billingInvoiceStatus(billing)==='invoiced'?'issued':'pending',note:billing.note||'',virtual:true}));keys.add(key)});
+    state.billings.forEach((billing)=>{if(billingInvoiceStatus(billing)==='no_invoice')return;const key=`billing:${billing.id}`;if(keys.has(key))return;rows.push(normalizedInvoice({id:`pending-${billing.id}`,invoiceType:'output',salesIssue:salesInvoiceSourceIssue(billing,sales),invoiceNumber:billing.invoiceNo||'',invoiceDate:billing.invoiceDate||billing.date,customerId:billing.customer,projectId:billing.project,party:billing.customerName,projectName:billing.projectName,sourceType:'billing',sourceId:billing.id,billingId:billing.id,sourceNo:billing.number,taxMode:billing.taxMode,netAmount:billing.preTaxAmount??billing.amount,taxAmount:billing.taxAmount??billing.tax,grossAmount:billing.taxIncludedAmount??billing.grossTotal,status:billingInvoiceStatus(billing)==='invoiced'?'issued':'pending',note:billing.note||'',virtual:true}));keys.add(key)});
     const availableInputs=new Set(inputInvoiceSourceIds());
     state.payables.filter(payable=>availableInputs.has(clean(payable.id))).forEach((payable)=>{const key=`payable:${payable.id}`;if(keys.has(key))return;
       const amounts=payable.sourceType==='material-monthly'?{taxMode:'含稅',netAmount:payable.settlementNetAmount,taxAmount:payable.settlementTaxAmount,grossAmount:payable.settlementGrossAmount}:invoiceAmounts('未稅',payable.amount);
@@ -3916,7 +3920,7 @@
   // A common invoice number can be allocated to distinct bills for one
   // customer on one date. Repeating the same source is not an allocation.
   function salesInvoiceIndex() {
-    const bills=new Map(),ambiguous=new Set(),byNo=new Map(),byBill=new Map(),byRow=new Map(),byNumber=new Map();
+    const bills=new Map(),ambiguous=new Set(),byNo=new Map(),byBill=new Map(),byRow=new Map(),byNumber=new Map(),voidIssues=new Map();
     const append=(map,key,value)=>{
       if(!map.has(key))map.set(key,[]);
       map.get(key).push(value);
@@ -3933,9 +3937,11 @@
       if(input&&row.invoiceType!=='output'&&!/銷項/.test(row.type)&&!row.billingId&&row.sourceType!=='billing')continue;
       const numbers=unique([row.invoiceNumber,row.invoiceNo,row.number]);
       const status=invoiceStatus(row.status,numbers[0]);
-      if(status==='void')continue;
       const ids=unique([row.sourceId,row.billingId]),sourceNo=clean(row.sourceNo);
-      if(!ids.length&&sourceNo&&/請款單|新版請款/.test(row.note))ids.push(...(byNo.get(sourceNo)||[]));
+      const numberOnly=!ids.length&&sourceNo;
+      // A document number can suggest a match, but cannot establish ownership.
+      // Preserve and flag both the historical row and any projected billing row.
+      if(numberOnly)ids.push(...(byNo.get(sourceNo)||[]));
       const billing=ids.length===1&&bills.get(ids[0]),issued=status==='issued';
       const keys=numbers.map(salesInvoiceKey),date=clean(row.invoiceDate||row.date);
       const customer=clean(billing?.customer||billing?.customerId);
@@ -3943,9 +3949,19 @@
       if(input||row.sourceType&&row.sourceType!=='billing')issue='進項及銷項發票的類別或來源不一致';
       else if(!billing||ambiguous.has(ids[0])||(row.sourceId&&!row.billingId&&row.sourceType!=='billing'))
         issue='銷項發票的來源請款單無法唯一確認';
+      else if(numberOnly)issue='舊銷項僅有請款單號，可能與請款單顯示的發票重複，請核對原單';
       else if(sourceNo&&clean(billing.number)&&sourceNo!==clean(billing.number))issue='銷項發票的來源單號與原請款單不一致';
       else if(unique([billing.customer,billing.customerId,row.customer,row.customerId]).length>1)issue='銷項發票的客戶與原請款單不一致';
       else if(unique([billing.project,billing.projectId,row.project,row.projectId]).length>1)issue='銷項發票的案場與原請款單不一致';
+      else if(status==='void'){
+        // A void record never competes with a live sale. If it is the only record,
+        // a later save would reuse it, so first check its original amounts and aliases.
+        if(new Set(keys).size>1||unique([row.invoiceDate,row.date]).length>1)
+          issue='作廢銷項發票的歷史票號或日期不一致';
+        else issue=salesInvoiceAmountIssue(billing,row);
+      }
+      else if(issued!==(invoiceStatus(row.status,clean(row.invoiceNumber??row.number))==='issued'))
+        issue='舊銷項票號與開票狀態不一致';
       else if(issued!==(billingInvoiceStatus(billing)==='invoiced'))issue='銷項發票的開票狀態與原請款單不一致';
       else if(issued&&(!keys[0]||[...keys,...unique([billing.invoiceNo,billing.invoiceNumber]).map(salesInvoiceKey)].some(k=>k!==keys[0])))
         issue='銷項發票號碼不一致或缺漏';
@@ -3957,6 +3973,10 @@
       }
       const ref={issue,customer,date,issued};
       byRow.set(row,ref);
+      if(status==='void'){
+        if(issue)for(const id of ids)voidIssues.set(id,issue);
+        continue;
+      }
       for(const id of ids)append(byBill,id,ref);
       if(issued&&keys[0])append(byNumber,keys[0],ref);
     }
@@ -3968,14 +3988,14 @@
       if(refs.length>1&&refs.some(ref=>!ref.customer||ref.customer!==refs[0].customer||!ref.date||ref.date!==refs[0].date))
         for(const ref of refs)ref.issue=ref.issue||'同號銷項發票的客戶或開票日期不一致';
     }
-    return {bills,ambiguous,byRow,byBill};
+    return {bills,ambiguous,byRow,byBill,voidIssues};
   }
   function salesInvoiceSourceIssue(billing,index=salesInvoiceIndex()) {
     const id=clean(billing.id);
     if(!id||index.ambiguous.has(id))return '來源請款單不唯一';
     const refs=index.byBill.get(id)||[];
     if(refs.length>1)return '同一張原請款單的銷項發票紀錄重複';
-    return refs[0]?.issue||'';
+    return refs.length?refs[0].issue:index.voidIssues.get(id)||'';
   }
   // Validate only explicit writes. Old snapshots still use invoiceStatus when read.
   function invoiceEntryReview(request) {

@@ -18,8 +18,8 @@
     return {...row,statusText,typeText,invoiceNumberText:row.invoiceNumber||statusText,partyText:row.party||'',projectPurpose:row.projectName||'',sourceText:row.sourceNo||'',financial,canEdit:!row.salesIssue&&!(financial?.hasAllowanceHistory&&row.status==='issued')&&financial?.valid!==false};
   }
   function invoiceIssue(row){
-    if(row.status==='void')return '';
     const sales=row.invoiceType==='output'?row.salesIssue:'';
+    if(row.status==='void')return sales||'';
     return [sales,!row.virtual&&row.inputIssue].filter(Boolean).join('。');
   }
   function invoiceReviewText(issuedRows){

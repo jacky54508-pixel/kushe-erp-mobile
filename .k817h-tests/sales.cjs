@@ -90,6 +90,45 @@ async function badRows(dual){
   assert.equal(rows(old).filter(i=>i.salesIssue).length,0);
   await edit(old,A);
 }
+async function legacyRecords(dual){
+  const plain=record(dual),alias=invoice(plain,A);
+  alias.invoiceNo=N;
+  delete alias.number;
+  delete alias.invoiceNumber;
+  const aliases=await boot(plain);
+  const before=aliases.state();
+  assert.equal(rows(aliases).find(i=>i.sourceId===A).invoiceNumber,N);
+  assert.deepEqual(aliases.state(),before);
+  assert.equal(aliases.commits.length,0);
+  for(const note of ['原請款單','']){
+    const data=record(dual),row=invoice(data,A);
+    delete row.sourceId;
+    delete row.billingId;
+    delete row.sourceType;
+    row.note=note;
+    const h=await boot(data),snapshot=h.state();
+    const projected=h.call('invoiceRows').filter(i=>i.invoiceType==='output'&&i.sourceNo===row.sourceNo);
+    assert.equal(projected.length,2);
+    assert.equal(projected.reduce((sum,i)=>sum+i.grossAmount,0),210000);
+    assert.ok(projected.every(i=>/重複/.test(i.salesIssue)));
+    assert.deepEqual(h.state(),snapshot);
+    await blocked(h,()=>h.call('saveInvoice',out(A)),/核對/);
+  }
+  const h=await boot(dual);
+  await edit(h,A,N,{status:'void'});
+  const normal=h.state();
+  const valid=await boot(normal);
+  await edit(valid,A);
+  assert.equal(invoice(valid.state(),A).status,'issued');
+  for(const change of [{sourceNo:'SYN-K30-NO-B'},{taxAmount:9200,tax:9200,total:109200,grossAmount:109200}]){
+    const copy=record(normal);
+    Object.assign(invoice(copy,A),change);
+    const old=await boot(copy);
+    assert.ok(rows(old).find(i=>i.sourceId===A).salesIssue);
+    await blocked(old,()=>edit(old,A,N,{status:'void'}),/核對/);
+    await blocked(old,()=>edit(old,A),/核對/);
+  }
+}
 async function allowances(seed){
   const spec=JSON.parse(execFileSync('python3',['.p41-k31-tests/fixture.py']));
   const proposal={...spec.inputs[0],date:'2026-11-01'};
@@ -147,6 +186,7 @@ async function allowances(seed){
   await numbers(h.state());
   await edit(h,B,M);
   await badRows(h.state());
+  await legacyRecords(h.state());
   await allowances(seed);
   console.log('PASS sales invoice identity, preserved totals, split confirmation, void, allowances and input independence. Unchanged rejections:',rejects);
 })().catch(e=>{console.error(e);process.exitCode=1});
