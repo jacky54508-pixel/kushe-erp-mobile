@@ -1,0 +1,95 @@
+name: K81.7F input invoices, AP identity and bank debits
+on:
+  push:
+    branches: [codex/k81-7f-input-invoice-ap-20261224]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  invoice-payments:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=57fca5e5a402d73e35296942d90015c10fda8eb0
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817f-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817f-paths"
+          .github/workflows/k817f-input-invoice-ap.yml
+          .k817f-tests/browser.py
+          .k817f-tests/invoices.cjs
+          .k817f-tests/manual.cjs
+          .k817f-tests/views.cjs
+          assets/js/banks.js
+          assets/js/erp-store.js
+          assets/js/invoices.js
+          assets/js/payables.js
+          assets/js/reports.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          39749cfc49e7cb6fa75ec80f5cff5c8a44ae759508ffec4988fe4934491f6b6a  .k817f-tests/browser.py
+          26636feb073114e06ae9cfe865716d3350783388bef552f8015dc8e61496b80b  .k817f-tests/invoices.cjs
+          04f20cd6b70c8c55496242528f901d90bc73ba0c925f652c64dfb9ae83e27382  .k817f-tests/manual.cjs
+          8e5f37418cb586d845b711af7083d9046716c3a20b10d238eeb6e2ec4472c2ec  .k817f-tests/views.cjs
+          54e4e86d466e673d1d9612dadfab92b39438a24502a87833987f67bb274b1d76  assets/js/banks.js
+          f7ab4b8dac6c8193920f945ca4cfa1af7cd9bb5f5156a447dd19bfad70a8e007  assets/js/erp-store.js
+          794f14619de9c9c03bdac18ce5d3cc6c43f8c9e46c4be3c4234476c1b03a2e2c  assets/js/invoices.js
+          2c8810c0c97e58155247b128e8de6252427b42c1be99bc65fc91b186b1c525e7  assets/js/payables.js
+          cd102063bfe9ca0de9d4a5efc3bb2472c5a9229b47937aefc96fc291b1e5365b  assets/js/reports.js
+          4b69ab10b1400a4a0663b70c145821a5ca872aa2765866d9610ce73ff736f445  index.html
+          HASHES
+          for f in assets/js/{erp-store,banks,payables,invoices,reports}.js .k817f-tests/*.cjs; do node --check "$f"; done
+          mkdir "$RUNNER_TEMP/k817f-parent"
+          git archive "$parent" assets/js/erp-store.js .k46-tests/store_fixture.cjs .p41-k31-tests/fixture.py .p41-k30-tests/k30_fixture.py .p41-k28-tests/{k28_browser_store,k28_fixture}.py | tar -x -C "$RUNNER_TEMP/k817f-parent"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce the original discrepancies with synthetic invoices and payments
+        working-directory: ${{ runner.temp }}/k817f-parent
+        run: |
+          set -euo pipefail
+          node "$GITHUB_WORKSPACE/.k817f-tests/invoices.cjs" --baseline
+          node "$GITHUB_WORKSPACE/.k817f-tests/manual.cjs" --baseline
+      - name: Check ownership, installments, bank charges, retries and reversals
+        run: |
+          set -euo pipefail
+          node .k817f-tests/invoices.cjs
+          node .k817f-tests/manual.cjs
+          node .k817f-tests/views.cjs
+      - name: Check invoice and report warnings at 1440 and 390 pixels
+        run: python .k817f-tests/browser.py
+      - name: Run existing in-memory regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k81[1-6]*-tests/*.cjs .k817{a,c,d}-tests/*.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs .k50-tests/payment_calendar_store.cjs; do
+            node "$suite"
+          done
+      - name: Check monthly materials, subcontract expenses, invoices, posting dates and payroll
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k815-tests/browser.py .k816{x,m,t}-tests/browser.py .k817{a,c,d}-tests/browser.py; do
+            python "$suite"
+          done

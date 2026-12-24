@@ -11,11 +11,35 @@
   const typeLabel=(value)=>value==='input'?'進項':'銷項';
   function closeModal(){document.querySelector('.erp-detail-overlay')?.remove()}
   function optionRows(rows,value,label){return rows.map((row)=>`<option value="${esc(row.id)}" ${String(row.id)===String(value)?'selected':''}>${esc(label(row))}</option>`).join('')}
-  function visibleRows(){const query=filters.query.trim().toLocaleLowerCase('zh-Hant');return store.invoiceRows().filter((row)=>(!filters.month||row.status==='pending'||monthOf(row.invoiceDate)===filters.month)&&(!filters.type||row.invoiceType===filters.type)&&(!filters.status||row.status===filters.status)&&(!query||[row.invoiceNumber,row.party,row.projectName,row.sourceNo,row.note].filter(value=>value!=null).join(' ').toLocaleLowerCase('zh-Hant').includes(query))).sort((a,b)=>String(b.invoiceDate||'').localeCompare(String(a.invoiceDate||'')))}
+  function visibleRows(all){const query=filters.query.trim().toLocaleLowerCase('zh-Hant');return all.filter((row)=>(!filters.month||row.status==='pending'||monthOf(row.invoiceDate)===filters.month)&&(!filters.type||row.invoiceType===filters.type)&&(!filters.status||row.status===filters.status)&&(!query||[row.invoiceNumber,row.party,row.projectName,row.sourceNo,row.note].filter(value=>value!=null).join(' ').toLocaleLowerCase('zh-Hant').includes(query))).sort((a,b)=>String(b.invoiceDate||'').localeCompare(String(a.invoiceDate||'')))}
   function billingFinancialForDisplay(id,data=store.getState()){const ui=window.KusheBillingAllowance;if(ui?.forBilling)return ui.forBilling(id,data);const ledger=data?.meta?.billingAllowances;if(ledger===undefined||Array.isArray(ledger)&&!ledger.length)return null;return store.billingFinancialState?.(id,data)||{valid:false,issues:['折讓核對元件未完整載入，請重新整理。'],hasAllowanceHistory:true,status:'待核對'}}
   function buildInvoicePresentation(row){
     const financial=row.invoiceType==='output'&&row.sourceType==='billing'?billingFinancialForDisplay(row.sourceId):null,statusText=(financial?.valid===false?'帳款待核對':statusLabel(row.status))+(financial?.hasAllowanceHistory?(row.status==='pending'?'・依折讓後金額開票':'・折讓另列'):''),typeText=typeLabel(row.invoiceType);
     return {...row,statusText,typeText,invoiceNumberText:row.invoiceNumber||statusText,partyText:row.party||'',projectPurpose:row.projectName||'',sourceText:row.sourceNo||'',financial,canEdit:!(financial?.hasAllowanceHistory&&row.status==='issued')&&financial?.valid!==false};
+  }
+  function inputIssue(row){
+    return !row.virtual && row.status!=='void' ? row.inputIssue||'' : '';
+  }
+  function inputReviewText(issuedRows){
+    const affected=issuedRows.filter(inputIssue);
+    if(!affected.length)return '';
+    // A conflicting legacy direction stays in its original tax bucket.
+    const notices=[];
+    for(const type of ['input','output']){
+      const rows=affected.filter(row=>row.invoiceType===type);
+      if(!rows.length)continue;
+      const amount=key=>money(rows.reduce((sum,row)=>sum+store.num(row[key]),0));
+      notices.push(`${rows.length} 筆${typeLabel(type)}發票待核對，稅額 ${amount('taxAmount')}、含稅 ${amount('grossAmount')}。`);
+    }
+    return `本月有 ${notices.join(' ')}總額仍包含這些發票，請核對原單。`;
+  }
+  function inputReviewSummary(issuedRows){
+    const text=inputReviewText(issuedRows);
+    return text?`<p role="status" data-input-review-summary style="background:#fff4e1;color:#824313;border-radius:8px;padding:10px 14px;line-height:1.6;overflow-wrap:anywhere">${esc(text)}</p>`:'';
+  }
+  function issueDetails(row){
+    const reason=inputIssue(row);
+    return reason?`<details data-invoice-issue style="max-width:18em;white-space:pre-line;overflow-wrap:anywhere;color:#824313"><summary style="cursor:pointer;font-weight:700">${typeLabel(row.invoiceType)}待核對</summary>${esc(reason)}</details>`:'';
   }
   function openOutput(row,options={}){
     const financial=billingFinancialForDisplay(row.sourceId),invoiceLocked=Boolean(financial?.hasAllowanceHistory&&row.status==='issued'),expectedFinancialSnapshot=financial?.snapshot;
@@ -85,11 +109,6 @@
       const monthly=payable?.sourceType==='material-monthly';
       amount.readOnly=monthly;
       note.hidden=true;
-      const review=payable && store.inputInvoiceReview({kind:'invoice',sourceId:source.value,editId,
-        invoiceNumber:form.elements.invoiceNumber.value,invoiceDate:form.elements.invoiceDate.value,status:form.elements.status.value});
-      warning.textContent=review?.message||'';
-      warning.hidden=!review?.blocked;
-      submit.disabled=saving || !payable || Boolean(review?.blocked);
       let values;
       if(monthly){
         try {
@@ -100,7 +119,7 @@
         } catch(error) {
           amount.value='';
           note.textContent=error.message||'無法核對月結金額，請重新開啟帳款明細。';
-          submit.disabled=true;
+          values=null;
         }
         note.hidden=false;
       }else{
@@ -113,6 +132,12 @@
           note.hidden=false;
         }
       }
+      const review=payable && store.inputInvoiceReview({kind:'invoice',sourceId:source.value,editId,
+        amount:amount.value,taxMode:mode.value,invoiceNumber:form.elements.invoiceNumber.value,
+        invoiceDate:form.elements.invoiceDate.value,status:form.elements.status.value});
+      warning.textContent=review?.message||'';
+      warning.hidden=!review?.blocked;
+      submit.disabled=saving || !payable || !values || Boolean(review?.blocked);
       $('#invoiceNet',form).textContent=values?money(values.netAmount):'—';
       $('#invoiceTax',form).textContent=values?money(values.taxAmount):'—';
       $('#invoiceGross',form).textContent=values?money(values.grossAmount):'—';
@@ -123,9 +148,7 @@
       amount.value=payable?.amount??'';
       refresh();
     };
-    mode.addEventListener('input',refresh);
-    amount.addEventListener('input',refresh);
-    for(const field of [form.elements.invoiceNumber,form.elements.status,form.elements.invoiceDate]){
+    for(const field of [mode,amount,form.elements.invoiceNumber,form.elements.status,form.elements.invoiceDate]){
       field.addEventListener('input',refresh);
       field.addEventListener('change',refresh);
     }
@@ -149,7 +172,7 @@
   }
   function mobileInvoiceCard(row){
     const meta=[['日期',row.invoiceDate||''],['未稅',money(row.netAmount)],['稅額',money(row.taxAmount)],['類型',row.typeText],['來源',row.sourceText],['案場／用途',row.projectPurpose]].filter(([,value])=>value&&value!=='—');
-    return `<article class="mobile-record-card" data-mobile-invoice="${esc(row.id)}"><header class="mobile-record-card__header"><div class="mobile-record-card__title"><strong>${esc(row.invoiceNumberText)}</strong>${row.partyText?`<span>${esc(row.partyText)}</span>`:''}</div><div class="mobile-record-card__amount"><small>含稅金額</small><strong>${money(row.grossAmount)}</strong></div></header><span class="mobile-status-badge ${row.status==='void'?'is-void':row.status==='issued'?'is-issued':''}">${esc(row.statusText)}</span><div class="mobile-card-grid">${meta.map(([label,value])=>`<div class="mobile-meta-row"><span>${label}</span><strong>${esc(value)}</strong></div>`).join('')}</div>${row.canEdit?`<div class="mobile-action-primary"><button class="mobile-primary-action" type="button" data-edit-invoice="${esc(row.id)}" data-source="${esc(row.sourceId)}">編輯</button></div>`:''}</article>`;
+    return `<article class="mobile-record-card" data-mobile-invoice="${esc(row.id)}"><header class="mobile-record-card__header"><div class="mobile-record-card__title"><strong>${esc(row.invoiceNumberText)}</strong>${row.partyText?`<span>${esc(row.partyText)}</span>`:''}</div><div class="mobile-record-card__amount"><small>含稅金額</small><strong>${money(row.grossAmount)}</strong></div></header><span class="mobile-status-badge ${row.status==='void'?'is-void':row.status==='issued'?'is-issued':''}">${esc(row.statusText)}</span>${issueDetails(row)}<div class="mobile-card-grid">${meta.map(([label,value])=>`<div class="mobile-meta-row"><span>${label}</span><strong>${esc(value)}</strong></div>`).join('')}</div>${row.canEdit?`<div class="mobile-action-primary"><button class="mobile-primary-action" type="button" data-edit-invoice="${esc(row.id)}" data-source="${esc(row.sourceId)}">編輯</button></div>`:''}</article>`;
   }
   function invoiceAllowanceRows(month=filters.month){return (store.invoiceAllowanceRows?.()||[]).filter(row=>!month||monthOf(row.date)===month)}
   function allowanceCards(){const rows=invoiceAllowanceRows(),total=key=>rows.reduce((sum,r)=>sum+store.num(r[key]),0);return [['未稅','netAmount','net'],['稅額','taxAmount','tax'],['含稅','grossAmount','gross']].map(([label,key,action])=>'<article data-kpi="invoices.allowance-'+action+'" role="button" tabindex="0" aria-label="查看本期銷項折讓與撤銷'+label+'明細" aria-expanded="false"><span>本期銷項折讓／撤銷'+label+'</span><strong>'+money(total(key))+'</strong></article>').join('')}
@@ -158,8 +181,10 @@
     return '<section class="commission-panel invoice-allowance-panel" data-invoice-allowances><header style="padding:16px"><h2>銷項折讓／撤銷明細</h2><p>已開票後的正式折讓依核定日期另列。開票前已納入發票金額的折讓不再扣除。</p></header><div class="commission-table-wrap"><table class="commission-table"><thead><tr><th>核定日期</th><th>原請款／原發票</th><th>類型／依據</th><th class="num">未稅調整</th><th class="num">稅額調整</th><th class="num">含稅調整</th></tr></thead><tbody>'+rows.map(r=>{const invoice=data.invoices.find(i=>String(i.id)===String(r.invoiceId));return '<tr><td>'+esc(r.date)+'</td><td>'+esc(r.billingNo)+'<small>'+esc(invoice?.invoiceNumber||invoice?.number||'原票待核對')+'</small></td><td>'+esc(r.eventType==='reverse'?'折讓撤銷':'正式折讓')+'<small>'+esc(r.reference)+'</small></td><td class="num">'+money(r.netAmount)+'</td><td class="num">'+money(r.taxAmount)+'</td><td class="num">'+money(r.grossAmount)+'</td></tr>'}).join('')+(rows.length?'':'<tr><td colspan="6">此月份沒有票後折讓／撤銷。</td></tr>')+'</tbody></table></div></section>';
   }
   function render(){
-    if(!active)return;const rows=visibleRows().map(buildInvoicePresentation),monthRows=store.invoiceRows().filter((row)=>row.status==='issued'&&monthOf(row.invoiceDate)===filters.month),sum=(type,key)=>monthRows.filter((row)=>row.invoiceType===type).reduce((total,row)=>total+store.num(row[key]),0);
-    $('#invoicesApp').innerHTML=`<section class="commissions-heading invoice-heading"><div><h1>發票管理</h1><p>以請款與應付為唯一來源，管理銷項、進項與開票狀態</p></div><button class="commission-primary" id="newInputInvoice" type="button">＋ 新增進項發票</button></section><section class="commission-kpis"><article data-kpi="invoices.output-net" role="button" tabindex="0" aria-label="查看銷項未稅對應明細" aria-expanded="false"><span>銷項未稅</span><strong>${money(sum('output','netAmount'))}</strong></article><article data-kpi="invoices.output-tax" role="button" tabindex="0" aria-label="查看銷項稅額對應明細" aria-expanded="false"><span>銷項稅額</span><strong>${money(sum('output','taxAmount'))}</strong></article><article data-kpi="invoices.output-gross" role="button" tabindex="0" aria-label="查看銷項含稅對應明細" aria-expanded="false"><span>銷項含稅</span><strong>${money(sum('output','grossAmount'))}</strong></article><article data-kpi="invoices.input-net" role="button" tabindex="0" aria-label="查看進項未稅對應明細" aria-expanded="false"><span>進項未稅</span><strong>${money(sum('input','netAmount'))}</strong></article><article data-kpi="invoices.input-tax" role="button" tabindex="0" aria-label="查看進項稅額對應明細" aria-expanded="false"><span>進項稅額</span><strong>${money(sum('input','taxAmount'))}</strong></article><article data-kpi="invoices.input-gross" role="button" tabindex="0" aria-label="查看進項含稅對應明細" aria-expanded="false"><span>進項含稅</span><strong>${money(sum('input','grossAmount'))}</strong></article>${allowanceCards()}</section><section class="commission-panel commission-filters"><div class="payable-filter-grid invoice-filter-grid"><label class="invoice-month-filter"><span>發票月份</span><input id="invoiceMonth" type="month" value="${esc(filters.month)}"></label><label><span>類型</span><select id="invoiceType"><option value="">全部</option><option value="output" ${filters.type==='output'?'selected':''}>銷項</option><option value="input" ${filters.type==='input'?'selected':''}>進項</option></select></label><label><span>狀態</span><select id="invoiceStatus"><option value="">全部</option><option value="pending" ${filters.status==='pending'?'selected':''}>待開票</option><option value="issued" ${filters.status==='issued'?'selected':''}>已開票</option><option value="void" ${filters.status==='void'?'selected':''}>作廢</option></select></label><label class="invoice-query-filter"><span>搜尋發票</span><input id="invoiceQuery" type="search" value="${esc(filters.query)}" placeholder="發票號碼、客戶／廠商、來源單號或備註"></label><button class="commission-clear" id="invoiceQueryClear" type="button">清除搜尋</button></div><p class="payable-fee-hint">待開票尚無正式發票日期，不受發票月份限制。上方金額依發票月份統計，下方清單套用目前篩選。</p></section><section class="commission-panel billing-list-panel invoice-list-panel"><div class="commission-table-wrap invoice-desktop-table-wrap"><table class="commission-table"><thead><tr><th>類型</th><th>日期</th><th>發票號碼</th><th>客戶／廠商</th><th>案場／用途</th><th>來源</th><th class="num">未稅</th><th class="num">稅額</th><th class="num">含稅</th><th>狀態</th><th>操作</th></tr></thead><tbody>${rows.map((row)=>`<tr><td>${esc(row.typeText)}</td><td>${esc(row.invoiceDate||'—')}</td><td><b>${esc(row.invoiceNumber||'—')}</b></td><td>${esc(row.partyText||'—')}</td><td>${esc(row.projectPurpose||'—')}</td><td>${esc(row.sourceText||'—')}</td><td class="num">${money(row.netAmount)}</td><td class="num">${money(row.taxAmount)}</td><td class="num"><b>${money(row.grossAmount)}</b></td><td><span class="commission-status ${row.status==='issued'?'settled':row.status==='void'?'overdue':''}">${esc(row.statusText)}</span></td><td>${row.canEdit?`<button class="commission-link" type="button" data-edit-invoice="${esc(row.id)}" data-source="${esc(row.sourceId)}">編輯</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="11" class="billing-empty">此篩選條件下沒有發票資料。</td></tr>'}</tbody></table></div><div class="mobile-invoices">${rows.map(mobileInvoiceCard).join('')||'<p class="mobile-invoice-empty">此篩選條件下沒有發票資料。</p>'}</div></section>${allowancePanel()}`;
+    if(!active)return;
+    const all=store.invoiceRows(),rows=visibleRows(all).map(buildInvoicePresentation);
+    const monthRows=all.filter((row)=>row.status==='issued'&&monthOf(row.invoiceDate)===filters.month),sum=(type,key)=>monthRows.filter((row)=>row.invoiceType===type).reduce((total,row)=>total+store.num(row[key]),0);
+    $('#invoicesApp').innerHTML=`<section class="commissions-heading invoice-heading"><div><h1>發票管理</h1><p>以請款與應付為唯一來源，管理銷項、進項與開票狀態</p></div><button class="commission-primary" id="newInputInvoice" type="button">＋ 新增進項發票</button></section><section class="commission-kpis"><article data-kpi="invoices.output-net" role="button" tabindex="0" aria-label="查看銷項未稅對應明細" aria-expanded="false"><span>銷項未稅</span><strong>${money(sum('output','netAmount'))}</strong></article><article data-kpi="invoices.output-tax" role="button" tabindex="0" aria-label="查看銷項稅額對應明細" aria-expanded="false"><span>銷項稅額</span><strong>${money(sum('output','taxAmount'))}</strong></article><article data-kpi="invoices.output-gross" role="button" tabindex="0" aria-label="查看銷項含稅對應明細" aria-expanded="false"><span>銷項含稅</span><strong>${money(sum('output','grossAmount'))}</strong></article><article data-kpi="invoices.input-net" role="button" tabindex="0" aria-label="查看進項未稅對應明細" aria-expanded="false"><span>進項未稅</span><strong>${money(sum('input','netAmount'))}</strong></article><article data-kpi="invoices.input-tax" role="button" tabindex="0" aria-label="查看進項稅額對應明細" aria-expanded="false"><span>進項稅額</span><strong>${money(sum('input','taxAmount'))}</strong></article><article data-kpi="invoices.input-gross" role="button" tabindex="0" aria-label="查看進項含稅對應明細" aria-expanded="false"><span>進項含稅</span><strong>${money(sum('input','grossAmount'))}</strong></article>${allowanceCards()}</section>${inputReviewSummary(monthRows)}<section class="commission-panel commission-filters"><div class="payable-filter-grid invoice-filter-grid"><label class="invoice-month-filter"><span>發票月份</span><input id="invoiceMonth" type="month" value="${esc(filters.month)}"></label><label><span>類型</span><select id="invoiceType"><option value="">全部</option><option value="output" ${filters.type==='output'?'selected':''}>銷項</option><option value="input" ${filters.type==='input'?'selected':''}>進項</option></select></label><label><span>狀態</span><select id="invoiceStatus"><option value="">全部</option><option value="pending" ${filters.status==='pending'?'selected':''}>待開票</option><option value="issued" ${filters.status==='issued'?'selected':''}>已開票</option><option value="void" ${filters.status==='void'?'selected':''}>作廢</option></select></label><label class="invoice-query-filter"><span>搜尋發票</span><input id="invoiceQuery" type="search" value="${esc(filters.query)}" placeholder="發票號碼、客戶／廠商、來源單號或備註"></label><button class="commission-clear" id="invoiceQueryClear" type="button">清除搜尋</button></div><p class="payable-fee-hint">待開票尚無正式發票日期，不受發票月份限制。上方金額依發票月份統計，下方清單套用目前篩選。</p></section><section class="commission-panel billing-list-panel invoice-list-panel"><div class="commission-table-wrap invoice-desktop-table-wrap"><table class="commission-table"><thead><tr><th>類型</th><th>日期</th><th>發票號碼</th><th>客戶／廠商</th><th>案場／用途</th><th>來源</th><th class="num">未稅</th><th class="num">稅額</th><th class="num">含稅</th><th>狀態</th><th>操作</th></tr></thead><tbody>${rows.map((row)=>`<tr><td>${esc(row.typeText)}</td><td>${esc(row.invoiceDate||'—')}</td><td><b>${esc(row.invoiceNumber||'—')}</b>${issueDetails(row)}</td><td>${esc(row.partyText||'—')}</td><td>${esc(row.projectPurpose||'—')}</td><td>${esc(row.sourceText||'—')}</td><td class="num">${money(row.netAmount)}</td><td class="num">${money(row.taxAmount)}</td><td class="num"><b>${money(row.grossAmount)}</b></td><td><span class="commission-status ${row.status==='issued'?'settled':row.status==='void'?'overdue':''}">${esc(row.statusText)}</span></td><td>${row.canEdit?`<button class="commission-link" type="button" data-edit-invoice="${esc(row.id)}" data-source="${esc(row.sourceId)}">編輯</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="11" class="billing-empty">此篩選條件下沒有發票資料。</td></tr>'}</tbody></table></div><div class="mobile-invoices">${rows.map(mobileInvoiceCard).join('')||'<p class="mobile-invoice-empty">此篩選條件下沒有發票資料。</p>'}</div></section>${allowancePanel()}`;
     $('#newInputInvoice').onclick=()=>openInput();$('#invoiceMonth').onchange=(event)=>{filters.month=event.target.value;render()};$('#invoiceType').onchange=(event)=>{filters.type=event.target.value;render()};$('#invoiceStatus').onchange=(event)=>{filters.status=event.target.value;render()};
     window.KusheSearchInput?.bind($('#invoiceQuery'),value=>{filters.query=value},render,{delay:160,active:()=>active,resolve:()=>$('#invoiceQuery')});
     $('#invoiceQueryClear').onclick=()=>{window.KusheSearchInput?.cancelWithin($('#invoicesApp'));filters.query='';render();$('#invoiceQuery')?.focus()};
@@ -182,14 +207,22 @@
     return {billingId:id,invoiceId:String(rows[0].id),readOnlyOpening:true};
   }
   window.addEventListener('kushe:data-updated',()=>{if(active)render()});
-  window.KusheInvoices={activate,deactivate,render,openOriginalBillingInvoice};
+  window.KusheInvoices={activate,deactivate,render,openOriginalBillingInvoice,inputReviewSummary};
 
   // P21: read-only KPI destinations; original calculations and save paths are unchanged.
 
   window.KusheKpi.register('invoices',{anchor:'#invoicesApp > .commission-kpis',active:()=>active,read(action,options={}){
     if(/^allowance-(net|tax|gross)$/.test(action)){const month=options.month??filters.month;return {title:(month||'全部月份')+' 銷項折讓／撤銷',scope:'只列已開票後的折讓；開票前已納入發票金額的折讓不再扣除。',columns:['核定日期','原請款','類型','依據','未稅調整','稅額調整','含稅調整'],rows:invoiceAllowanceRows(month).map(r=>({id:r.id,cells:[r.date,r.billingNo,r.eventType==='reverse'?'折讓撤銷':'正式折讓',r.reference,money(r.netAmount),money(r.taxAmount),money(r.grossAmount)]}))}}
     if(!/^(output|input)-(net|tax|gross)$/.test(action))return null;const type=action.split('-')[0],month=options.month??filters.month;
-    return {title:(month||'未選月份')+' '+typeLabel(type)+'發票明細',scope:'與字卡一致：只列本月份已開票資料，不包含待開票或作廢。未選月份時不代入今天。',columns:['發票日期','發票號碼','來源單號','客戶／廠商','案場／用途','未稅','稅額','含稅'],rows:store.invoiceRows().filter(r=>r.status==='issued'&&monthOf(r.invoiceDate)===month&&r.invoiceType===type).map(r=>({id:r.id,cells:[r.invoiceDate,r.invoiceNumber,r.sourceNo,r.party,r.projectName,money(r.netAmount),money(r.taxAmount),money(r.grossAmount)]}))};
+    const rows=store.invoiceRows().filter(r=>r.status==='issued'&&monthOf(r.invoiceDate)===month&&r.invoiceType===type);
+    const review=inputReviewText(rows);
+    return {
+      title:(month||'未選月份')+' '+typeLabel(type)+'發票明細',
+      scope:review||'只列本月份已開票資料，不包含待開票或作廢。未選月份時不代入今天。',
+      columns:['發票日期','發票號碼','來源單號','客戶／廠商','案場／用途',...(review?['待核對原因']:[]),'未稅','稅額','含稅'],
+      rows:rows.map(r=>({id:r.id,cells:[r.invoiceDate,r.invoiceNumber,r.sourceNo,r.party,r.projectName,
+        ...(review?[inputIssue(r)||'—']:[]),money(r.netAmount),money(r.taxAmount),money(r.grossAmount)]}))
+    };
   }});
 
 }());

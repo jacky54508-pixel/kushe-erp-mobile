@@ -1440,11 +1440,11 @@
       }
       const invoiceAmountChecks=inputInvoices.map((invoice)=>{
         const payableNet=sourceType==='material-monthly'?payable.settlementNetAmount:num(financialAuditFirst(payable,['preTaxAmount','amount'],0)),invoiceNet=num(financialAuditFirst(invoice,['netAmount','amount'],0)),invoiceGross=num(financialAuditFirst(invoice,['grossAmount','total'],invoiceNet+num(financialAuditFirst(invoice,['taxAmount','tax'],0)))),explicitPayableGrossValues=(sourceType==='material-monthly'?['settlementGrossAmount']:['grossTotal','taxIncludedAmount']).filter((key)=>financialAuditHas(payable,key)).map((key)=>num(payable[key])),netMatch=financialAuditMoneyEqual(payableNet,invoiceNet),explicitGrossMatch=explicitPayableGrossValues.every((value)=>financialAuditMoneyEqual(value,invoiceGross));
-        // A single purchase may be entered at the tax-inclusive invoice total.
-        // Do not apply that exception to inferred links or monthly statements.
-        const grossBasis=inventorySource&&inventoryLinkMatch&&invoice.taxMode==='含稅'
+        // Only accept the gross basis for a verified, explicitly linked purchase.
+        const manual=['manual-payable','manual'].includes(sourceType);
+        const grossBasis=(manual||inventorySource&&inventoryLinkMatch)&&invoice.taxMode==='含稅'
           &&invoiceGross===payable.amount&&coherentPurchaseInvoice(invoice,payable);
-        const mismatch=(!netMatch&&!grossBasis)||!explicitGrossMatch
+        const mismatch=(!netMatch&&!grossBasis)||!explicitGrossMatch||Boolean(inputAmountIssue(invoice))
           ||(sourceType==='material-monthly'&&!coherentPurchaseInvoice(invoice,payable));
         return {invoiceId:financialAuditText(invoice.id||invoice.invoiceId),payableNet,invoiceNet,invoiceGross,explicitPayableGrossValues,netMatch,explicitGrossMatch,grossBasis,mismatch};
       }),invoiceMismatch=invoiceAmountChecks.some((row)=>row.mismatch),orphanPayable=!payablePayments.length&&!inputInvoices.length&&!linkedMaterials.length&&!linkedInventory.length&&Boolean(sourceType)&&!/^manual/u.test(sourceType);
@@ -3853,7 +3853,14 @@
     return {...row,id:row.id||row.invoiceId,invoiceId:row.invoiceId||row.id,invoiceType:type,invoiceNumber:number,invoiceDate:date,customerId:row.customerId||row.customer||billing?.customer||'',vendorId:row.vendorId||row.vendor||payable?.vendor||'',projectId:row.projectId||row.project||billing?.project||payable?.project||'',sourceType:type==='input'?(payable?'payable':'legacy_invoice'):(row.sourceType||(row.billingId?'billing':'legacy_invoice')),sourceId:type==='input'?(payable?.id||''):(row.sourceId||row.billingId||row.payableId||''),taxMode:row.taxMode||billing?.taxMode||'未稅',netAmount:net,taxAmount:tax,grossAmount:gross,status,party:type==='output'?customerDisplayName({...row,invoiceType:type},savedCustomerName):row.party||payable?.vendorName||'',projectName:row.projectName||billing?.projectName||payable?.projectName||'',sourceNo:row.sourceNo||billing?.number||payable?.payableNo||''};
   }
   function invoiceRows() {
-    const rows=state.invoices.map(normalizedInvoice),keys=new Set(rows.filter((row)=>row.sourceId).map((row)=>`${row.sourceType}:${row.sourceId}`));
+    const index=inputInvoiceIndex(state);
+    const rows=state.invoices.map(raw=>{
+      const row=normalizedInvoice(raw),ref=index.byRow.get(raw);
+      if(!ref||!ref.active)return row;
+      // Never discard or net out a disputed original when projecting totals.
+      const issue=ref.issue||inputConflict(index,ref);
+      return {...row,inputIssue:issue};
+    }),keys=new Set(rows.filter((row)=>row.sourceId).map((row)=>`${row.sourceType}:${row.sourceId}`));
     state.billings.forEach((billing)=>{if(billingInvoiceStatus(billing)==='no_invoice')return;const key=`billing:${billing.id}`;if(keys.has(key))return;rows.push(normalizedInvoice({id:`pending-${billing.id}`,invoiceType:'output',invoiceNumber:billing.invoiceNo||'',invoiceDate:billing.invoiceDate||billing.date,customerId:billing.customer,projectId:billing.project,party:billing.customerName,projectName:billing.projectName,sourceType:'billing',sourceId:billing.id,billingId:billing.id,sourceNo:billing.number,taxMode:billing.taxMode,netAmount:billing.preTaxAmount??billing.amount,taxAmount:billing.taxAmount??billing.tax,grossAmount:billing.taxIncludedAmount??billing.grossTotal,status:billingInvoiceStatus(billing)==='invoiced'?'issued':'pending',note:billing.note||'',virtual:true}));keys.add(key)});
     const availableInputs=new Set(inputInvoiceSourceIds());
     state.payables.filter(payable=>availableInputs.has(clean(payable.id))).forEach((payable)=>{const key=`payable:${payable.id}`;if(keys.has(key))return;
@@ -3869,11 +3876,16 @@
   // Compare raw purchase invoices, including old number aliases. Projected rows
   // also contain virtual placeholders and may omit a legacy AP reference.
   function inputInvoiceKey(value) {
+    return clean(value).normalize('NFKC').toUpperCase().replace(/[\s\p{Default_Ignorable_Code_Point}\p{Cc}\p{Pd}−]/gu,'');
+  }
+  // Keep the existing sales split/confirmation rules independent of purchase keys.
+  function salesInvoiceKey(value) {
     return clean(value).normalize('NFKC').toUpperCase().replace(/[\s\u200B\uFEFF\-‐‑‒–—−]/gu,'');
   }
   // Validate only explicit writes. Old snapshots still use invoiceStatus when read.
   function invoiceEntryReview(request) {
-    const number=clean(request.invoiceNumber),key=inputInvoiceKey(number);
+    const number=clean(request.invoiceNumber);
+    const key=request.invoiceType==='input'?inputInvoiceKey(number):salesInvoiceKey(number);
     const status=clean(request.status).toLowerCase();
     const ok={blocked:false,message:''},stop=message=>({blocked:true,message});
     if(number && ['pending','invoice_pending','待開票','待開發票'].includes(status))
@@ -3884,7 +3896,11 @@
     try{billingDocumentDate(date,'發票日期')}catch{
       return stop('已開票請填寫有效的發票日期，以確認報表月份。');
     }
-    if(request.invoiceType==='input')return ok;
+    if(request.invoiceType==='input'){
+      if(hasOwn(request,'amount') && !validInputAmount(request.amount))
+        return stop('已開票的進項發票金額必須是大於零的整數，請核對原單。');
+      return ok;
+    }
     const id=clean(request.sourceId);
     const bills=new Map(),ambiguous=new Set();
     for(const bill of state.billings){
@@ -3898,7 +3914,7 @@
     const add=(bill,row)=>{
       const sourceId=clean(bill?.id||row?.billingId||row?.sourceId);
       const numbers=(row?[row.invoiceNumber,row.invoiceNo,row.number]:[bill.invoiceNo,bill.invoiceNumber]);
-      if(!numbers.some(n=>inputInvoiceKey(n)===key))return;
+      if(!numbers.some(n=>salesInvoiceKey(n)===key))return;
       if(row && invoiceStatus(row.status,number)==='void')return;
       if(!row && billingInvoiceStatus(bill)==='no_invoice')return;
       if(target && sourceId===id)return;
@@ -3915,7 +3931,7 @@
       const customerIds=[bill?.customer,bill?.customerId,row?.customerId,row?.customer].map(clean).filter(Boolean);
       ref.ambiguous=!bill || ambiguous.has(sourceId) || seen.has(sourceId) || customerIds.some(v=>v!==ref.customer) ||
         Boolean(row?.billingId && row.sourceId && clean(row.billingId)!==clean(row.sourceId)) ||
-        Boolean(row && bill.invoiceNo && inputInvoiceKey(bill.invoiceNo)!==key) ||
+        Boolean(row && bill.invoiceNo && salesInvoiceKey(bill.invoiceNo)!==key) ||
         Boolean(row && bill.invoiceDate && clean(bill.invoiceDate)!==ref.date);
       matches.push(ref);
       seen.add(sourceId);
@@ -3952,6 +3968,106 @@
     if(clean(number))requireInvoiceEntry({invoiceType:'output',status:'issued',sourceId,
       invoiceNumber:number,invoiceDate:date});
   }
+  function validInputAmount(value) {
+    return ['string','number'].includes(typeof value)&&Number.isSafeInteger(Number(value))&&Number(value)>0;
+  }
+  // Partial invoicing is valid. Check the invoice's own figures, never infer
+  // the paid principal or recompute historical tax from today's rate.
+  function inputAmountIssue(row) {
+    const bad='進項發票未稅金額、稅額或含稅合計不一致';
+    const figures=[];
+    for(const pair of [['netAmount','amount'],['taxAmount','tax'],['grossAmount','total']]){
+      const values=pair.filter(k=>hasAccountingValue(row,k)).map(k=>row[k]);
+      if(values.some(v=>!['string','number'].includes(typeof v)||!clean(v)||
+          !Number.isSafeInteger(Number(v))||Number(v)<0||Number(v)!==Number(values[0])))return bad;
+      figures.push(values.length?Number(values[0]):null);
+    }
+    const [net,tax,gross]=figures;
+    if(net===0||gross===0)return bad;
+    // A legacy number-only reference has no amounts to compare. New records
+    // have all three figures, even when the tax is zero.
+    if(row.sourceType==='payable'&&row.invoiceType==='input'&&row.sourceId&&row.payableId&&figures.includes(null))return bad;
+    if(net!==null&&gross!==null&&(tax===null?gross<net:net+tax!==gross))return bad;
+    return '';
+  }
+  function inputDirectionConflict(row) {
+    return (row.invoiceType==='input'||/進項/.test(row.type)) &&
+      (row.invoiceType==='output'||/銷項/.test(row.type));
+  }
+  const distinctInput=values=>[...new Set(values.filter(Boolean))];
+  // Index original rows, not virtual pending invoices. Include both ends of
+  // conflicting references so neither AP can appear free for another payment.
+  function inputInvoiceIndex(data) {
+    const byId=new Map(),ambiguous=new Set(),byRow=new Map(),byBill=new Map(),byNumber=new Map();
+    const append=(map,k,v)=>{
+      if(!map.has(k))map.set(k,[]);
+      map.get(k).push(v);
+    };
+    for(const ap of data.payables){
+      const id=clean(ap.id);
+      if(byId.has(id))ambiguous.add(id);
+      byId.set(id,ap);
+    }
+    const index={byId,ambiguous,byRow,byBill,byNumber};
+    function register(row,ap,ids,header=false){
+      const rawNumbers=[row.invoiceNumber,row.invoiceNo,header?'':row.number].map(clean).filter(Boolean);
+      const numbers=distinctInput(rawNumbers.map(inputInvoiceKey));
+      const vendors=distinctInput([ap?.vendor,ap?.vendorId,row.vendorId,row.vendor].map(clean));
+      const name=normalizedMasterLabel(ap?.vendorName||row.party||row.vendorName);
+      const active=invoiceStatus(header?row.invoiceStatus:row.status,rawNumbers[0])==='issued';
+      const sourceNo=clean(row.sourceNo);
+      let issue='';
+      if(!header&&inputDirectionConflict(row))issue='進項與銷項發票的類別不一致';
+      else if(ids.length>1)issue='同一張發票指向不同應付單';
+      else if(!ap||ids.some(id=>ambiguous.has(id)))issue='進項發票的應付來源無法確認';
+      else if(vendors.length>1)issue='進項發票的廠商不一致';
+      else if(!header&&sourceNo&&(row.sourceType==='payable'||/^AP-/i.test(sourceNo))&&
+          (ap.payableNo||ap.sourceNo)&&![ap.payableNo,ap.sourceNo].map(clean).includes(sourceNo))
+        issue='原應付單號不一致';
+      else if(!header&&distinctInput([row.projectId,row.project,ap.projectId,ap.project].map(clean)).length>1)
+        issue='進項發票的案場不一致';
+      else if(active&&(numbers.length!==1||rawNumbers.some(n=>!inputInvoiceKey(n))))issue='進項發票號碼不一致或缺漏';
+      else if(active&&!header){
+        issue=inputAmountIssue(row);
+        if(!issue&&ap.sourceType==='material-monthly'&&!coherentPurchaseInvoice(row,ap))
+          issue='月結進項發票的來源或金額與應付不一致';
+      }
+      const ref={row,ap,header,numbers,vendors,name,active,issue};
+      if(!header)byRow.set(row,ref);
+      if(!active)return;
+      for(const id of ids)append(byBill,id,ref);
+      for(const number of numbers)append(byNumber,number,ref);
+    }
+    for(const ap of data.payables){
+      if(clean(ap.invoiceNo)||clean(ap.invoiceNumber))register(ap,ap,[clean(ap.id)],true);
+    }
+    for(const row of data.invoices){
+      const input=row.invoiceType==='input'||/進項/.test(row.type);
+      if(!input&&(row.invoiceType==='output'||/銷項/.test(row.type)||
+          row.sourceType!=='payable'&&!clean(row.payableId)))continue;
+      const ids=distinctInput([row.sourceId,row.payableId].map(clean));
+      const paired=row.sourceType==='payable'&&clean(row.sourceId)&&clean(row.payableId);
+      const inferred=paired?null:legacyInvoicePayable(row,data);
+      if(inferred&&!ids.includes(clean(inferred.id)))ids.push(clean(inferred.id));
+      const ap=inferred||(ids.length===1&&byId.get(ids[0]));
+      register(row,ap,ids);
+    }
+    return index;
+  }
+  function inputVendorMatches(ref,vendors,name) {
+    if(vendors.length&&ref.vendors.length)return ref.vendors.some(id=>vendors.includes(id));
+    return !name||!ref.name||ref.name===name;
+  }
+  function inputConflict(index,ref) {
+    const own=index.byBill.get(clean(ref.ap?.id))||[];
+    if(own.filter(other=>!other.header).length>1||
+        own.some(other=>other.header&&(other.issue||other.numbers[0]!==ref.numbers[0])))
+      return '應付單的進項發票紀錄不唯一';
+    const others=index.byNumber.get(ref.numbers[0])||[];
+    if(others.some(other=>other.ap!==ref.ap&&inputVendorMatches(other,ref.vendors,ref.name)))
+      return '同一廠商的進項發票號碼重複';
+    return '';
+  }
   function inputInvoiceReview(request, data=state) {
     if(request.kind==='invoice' && hasOwn(request,'invoiceDate')){
       const entry=invoiceEntryReview({...request,invoiceType:'input'});
@@ -3959,68 +4075,33 @@
     }
     const payment=request.kind==='payment',id=clean(payment?request.payableId:request.sourceId);
     const ok={blocked:false,message:''},stop=message=>({blocked:true,message});
-    const byId=new Map(),ambiguous=new Set();
-    for(const ap of data.payables){
-      const key=clean(ap.id);
-      if(byId.has(key))ambiguous.add(key);
-      byId.set(key,ap);
-    }
-    const target=byId.get(id);
-    if(!id || !target || ambiguous.has(id))return stop('無法核對進項發票的應付來源，請重新開啟原單。');
+    const index=inputInvoiceIndex(data),target=index.byId.get(id);
+    if(!id || !target || index.ambiguous.has(id))return stop('無法核對進項發票的應付來源，請重新開啟原單。');
     const key=inputInvoiceKey(request.invoiceNumber);
+    let original=null;
     if(!payment){
+      // Verify the stored identity BEFORE excluding the edited row from the
+      // duplicate check, even for void/draft transitions and note-only edits.
+      const editId=clean(request.editId);
+      if(editId){
+        const matches=data.invoices.filter(row=>clean(row.id||row.invoiceId)===editId);
+        original=matches.length===1&&index.byRow.get(matches[0]);
+        if(!original||original.ap!==target||original.issue)
+          return stop('進項發票來源待核對，'+(original?.issue||'應付來源已變動')+'。請保留原單。');
+      }
       if(invoiceStatus(request.status,request.invoiceNumber)!=='issued')return ok;
       if(!key)return stop('已開票的進項發票必須填寫有效號碼。');
+      if(hasOwn(request,'amount')&&!validInputAmount(request.amount))return stop('請核對進項發票金額，已開票的金額必須是大於零的整數。');
     }
-    const distinct=values=>[...new Set(values.filter(Boolean))];
-    const refs=[],own=[],issues=[];
-    const add=(row,ap,header=false)=>{
-      const numbers=distinct([row.invoiceNumber,row.invoiceNo,header?'':row.number].map(inputInvoiceKey));
-      const status=header?row.invoiceStatus:row.status;
-      if(invoiceStatus(status,numbers[0])!=='issued')return;
-      const vendors=distinct([ap?.vendor,ap?.vendorId,row.vendorId,row.vendor].map(clean));
-      const name=normalizedMasterLabel(ap?.vendorName||row.party||row.vendorName);
-      const isTarget=ap===target;
-      if(isTarget && (vendors.length>1 || numbers.length!==1))issues.push('廠商或發票號碼不一致');
-      const sourceNo=clean(row.sourceNo);
-      if(isTarget && !header && /^AP-/i.test(sourceNo) && ap.payableNo &&
-          ![ap.payableNo,ap.sourceNo].map(clean).includes(sourceNo))issues.push('原應付單號不一致');
-      const ref={row,ap,numbers,vendors,name,header};
-      if(isTarget)own.push(ref);
-      else refs.push(ref);
-    };
-    for(const ap of data.payables){
-      if(clean(ap.invoiceNo)||clean(ap.invoiceNumber))add(ap,ap,true);
-    }
-    const editId=payment?'':clean(request.editId);
-    for(const row of data.invoices){
-      if(row.invoiceType==='output'||/銷項/.test(String(row.type||'')))continue;
-      if(row.invoiceType!=='input' && !/進項/.test(String(row.type||'')) &&
-          row.sourceType!=='payable' && !clean(row.payableId))continue;
-      if(editId && clean(row.id||row.invoiceId)===editId)continue;
-      if(invoiceStatus(row.status,[row.invoiceNumber,row.invoiceNo,row.number].map(clean).find(Boolean))!=='issued')continue;
-      const ids=distinct([row.sourceId,row.payableId].map(clean));
-      const direct=ids.length===1 && !ambiguous.has(ids[0]) && byId.get(ids[0]);
-      // Paired references include valid partial invoices. For old single links
-      // check both the saved ID and the AP inferred by the existing reader.
-      const paired=row.sourceType==='payable' && clean(row.sourceId) && clean(row.payableId);
-      const inferred=paired?null:legacyInvoicePayable(row,data);
-      if((ids.length>1 && ids.includes(id)) ||
-          (direct && inferred && direct!==inferred && (direct===target||inferred===target)))
-        issues.push('同一張發票指向不同應付單');
-      const ap=inferred||direct;
-      add(row,ap);
-    }
-    const keys=distinct(own.flatMap(ref=>ref.numbers));
+    const own=(index.byBill.get(id)||[]).filter(r=>r!==original);
+    const issues=own.map(r=>r.issue).filter(Boolean);
+    const keys=distinctInput(own.flatMap(ref=>ref.numbers));
     if(!payment)keys.push(key);
     if(!keys.length && !issues.length)return ok;
-    const vendorIds=distinct([target.vendor,target.vendorId,...own.flatMap(ref=>ref.vendors)].map(clean));
+    const vendorIds=distinctInput([target.vendor,target.vendorId,...own.flatMap(ref=>ref.vendors)].map(clean));
     const vendorName=normalizedMasterLabel(target.vendorName||own.find(ref=>ref.name)?.name);
-    const conflicts=refs.filter(ref=>{
-      if(!ref.numbers.some(number=>keys.includes(number)))return false;
-      if(vendorIds.length && ref.vendors.length)return ref.vendors.some(v=>vendorIds.includes(v));
-      return !vendorName || !ref.name || vendorName===ref.name;
-    });
+    const conflicts=distinctInput(keys.flatMap(number=>index.byNumber.get(number)||[]))
+      .filter(ref=>ref!==original&&!own.includes(ref)&&inputVendorMatches(ref,vendorIds,vendorName));
     const details=({ap,row})=>{
       const label=ap?.payableNo||ap?.sourceNo||row.sourceNo||'應付單號待核對';
       const paid=Number(ap?.paid??0),amount=Number(ap?.amount);
@@ -4033,7 +4114,7 @@
     };
     if(conflicts.length){
       const number=conflicts[0].numbers.find(n=>keys.includes(n));
-      const lines=distinct(conflicts.filter(ref=>ref.numbers.includes(number)).map(details));
+      const lines=distinctInput(conflicts.filter(ref=>ref.numbers.includes(number)).map(details));
       return stop([`進項發票 ${number} 重複登錄，已暫停${payment?'付款':'儲存'}。`,
         ...lines.slice(0,4),...(lines.length>4?[`另有 ${lines.length-4} 張應付單待核對。`]:[]),
         '請核對廠商與原單。分期付款請沿用原應付單，合併開票請核對月結單。'].join('\n'));
@@ -4089,6 +4170,7 @@
       const sources=state.billings.filter(row=>String(row.id)===sourceId),billing=sources[0];
       if(!sourceId || sources.length!==1 || (values.billingId && clean(values.billingId)!==sourceId))throw new Error('找不到唯一的來源請款單');
       const linked=billingInvoiceRecords(billing);
+      if(linked.some(inputDirectionConflict))throw new Error('進項及銷項發票的類別不一致，請核對原單。');
       if(linked.length>1 || (id && (!linked.length || clean(linked[0].id||linked[0].invoiceId)!==clean(id))))
         throw new Error('發票或來源請款單已變動，請重新開啟原發票核對。');
       if(billingAllowanceHistoryLock(billing.id))return issueBillingInvoiceAfterAllowance(billing,{...values,invoiceNo:number,invoiceDate:values.invoiceDate,invoiceChoice:'invoice_required',status},now);
@@ -4116,7 +4198,7 @@
       if(!['未稅','含稅'].includes(taxMode)||!Number.isSafeInteger(entered)||entered!==(taxMode==='未稅'?payable.settlementNetAmount:payable.settlementGrossAmount))throw new Error('發票金額必須與已確認的月結對帳單相符');
       amounts={taxMode,netAmount:payable.settlementNetAmount,taxAmount:payable.settlementTaxAmount,grossAmount:payable.settlementGrossAmount};
     }else amounts=invoiceAmounts(values.taxMode,values.amount);
-    requireInputInvoiceReview({kind:'invoice',sourceId,invoiceNumber:number,status,editId:id});
+    requireInputInvoiceReview({kind:'invoice',sourceId,invoiceNumber:number,status,editId:id,amount:values.amount});
     if(hasOwn(row,'invoiceNo'))row.invoiceNo=number;
     if(!existing)state.invoices.unshift(row);
     Object.assign(row,{invoiceId:row.invoiceId||row.id,invoiceType:'input',type:'進項',invoiceNumber:number,number,invoiceDate:values.invoiceDate||payable.date||businessDate(new Date(now)),date:values.invoiceDate||payable.date||businessDate(new Date(now)),customerId:'',vendorId:payable.vendor||'',vendor:payable.vendor||'',projectId:payable.project||'',project:payable.project||'',party:payable.vendorName||'',projectName:payable.projectName||'',sourceType:'payable',sourceId:payable.id,payableId:payable.id,sourceNo:payable.payableNo||payable.sourceNo||'',...amounts,amount:amounts.netAmount,tax:amounts.taxAmount,total:amounts.grossAmount,status,note:String(values.note||''),updatedAt:now});
@@ -5711,7 +5793,7 @@
       if(kind==='payable'){
         const bill=state.payables.find(row=>row.id===existing.payableId);
         if(!bill)throw new Error('付款找不到原應付帳款，請核對原單。');
-        if(materialBill(bill)){
+        if(materialBill(bill)||manualBill(bill)){
           requireClosedMonthlyMaterialPayable(bill);
           payableWriteBaseline(bill);
         }else payablePaymentMutationPlan(existing);
@@ -5755,7 +5837,7 @@
         throw new Error(ledger.label+'的本金、實扣或手續費與銀行流水不符');
     }
     if(ledger===payableLedger){
-      const issue=subcontractDebitIssue(state,payment,tx);
+      const issue=subcontractDebitIssue(state,payment,tx)||manualDebitIssue(state,payment,tx);
       if(issue)throw new Error(issue);
     }
     return {transaction:tx,bank,amount,actualDebit:amount};
@@ -5763,7 +5845,7 @@
   // Editing a payment can change the date, bank, fee and amount, but cannot
   // transfer it to another bill. Block both sides of a misassigned payment.
   const paymentTargetConflicts=new WeakMap();
-  function verifyMaterialPaymentTargets(bill) {
+  function verifyPaymentTargets(bill) {
     let conflicts=paymentTargetConflicts.get(state);
     if(!conflicts){
       conflicts=new Set();
@@ -5773,12 +5855,12 @@
         try{request=JSON.parse(payment.requestFingerprint)}catch(_){}
         if(request?.kind==='payable'&&request.target===payment.payableId)continue;
         const owners=[payment.payableId,request?.target].filter(Boolean);
-        if(state.payables.some(other=>owners.includes(other.id)&&materialBill(other)))
+        if(state.payables.some(other=>owners.includes(other.id)&&(manualBill(other)||materialBill(other))))
           owners.forEach(id=>conflicts.add(id));
       }
       if(state===publishedState&&Object.isFrozen(state))paymentTargetConflicts.set(state,conflicts);
     }
-    if(conflicts.has(bill.id))throw new Error('材料付款與原付款請求的應付單不符，請核對原單及銀行流水。');
+    if(conflicts.has(bill.id))throw new Error('付款與原付款請求的應付單不符，請核對原單及銀行流水。');
   }
   // Only reuse read results for the same immutable published snapshot. Draft
   // transactions always validate against their actual working state.
@@ -5798,13 +5880,47 @@
           requireClosedMonthlyMaterialPayable(bill);
           payableWriteBaseline(bill);
         }
-      }else if(bill)verifyMaterialPaymentTargets(bill);
+      }else if(bill)verifyPaymentTargets(bill);
     }catch(error){issue=error.message||'材料應付資料不完整，請先核對。'}
     if(cache)cache.set(id,issue);
     return issue;
   }
+  function manualBill(bill) {
+    return ['manual-payable','manual'].includes(clean(bill.sourceType))&&!isSubcontractCategory(bill);
+  }
+  // Block changes across the bill, but keep independently verified bank
+  // transfers visible in their own months. Never cache a draft's validation.
+  const manualReviewCache=new WeakMap();
+  function manualPaymentIssue(id) {
+    const frozen=state===publishedState&&Object.isFrozen(state);
+    if(frozen&&!manualReviewCache.has(state))manualReviewCache.set(state,new Map());
+    const cache=frozen&&manualReviewCache.get(state);
+    if(cache&&cache.has(id))return cache.get(id);
+    const bill=state.payables.find(row=>row.id===id);
+    let issue='';
+    if(bill&&manualBill(bill)){
+      try{payableWriteBaseline(bill)}
+      catch(error){issue=error.message||'應付付款資料不完整，請核對原單及銀行流水。'}
+    }
+    if(cache)cache.set(id,issue);
+    return issue;
+  }
+  function manualDebitIssue(data,payment,tx) {
+    const id=clean(payment.payableId);
+    if(!id)return '';
+    const bills=(data.payables||[]).filter(row=>clean(row.id)===id);
+    if(!bills.some(manualBill))return '';
+    const warn=reason=>'手動應付的'+reason+'，請核對應付單、付款紀錄和銀行流水。';
+    if(bills.length!==1)return warn('原單無法唯一辨識');
+    if(payment.requestFingerprint){
+      let request;
+      try{request=JSON.parse(payment.requestFingerprint)}catch(_){}
+      if(request?.kind!=='payable'||request.target!==payment.payableId)return warn('付款請求與原單不符');
+    }
+    return payableIdentityIssue(bills[0],payment,tx,warn);
+  }
   function payableWriteBaseline(payable) {
-    verifyMaterialPaymentTargets(payable);
+    verifyPaymentTargets(payable);
     if(state.payables.filter(row=>String(row.id)===String(payable.id)).length!==1)throw new Error('應付帳款編號不唯一，已停止付款');
     const rows=state.payments.filter(row=>String(row.payableId)===String(payable.id));
     const paid=safeReceiptMoneySum(rows.map(p=>strictReceiptMoney(p.amount,'應付付款金額',{minimum:1})),'付款合計');
@@ -10739,6 +10855,7 @@
   rawStore.materialUsageInventoryPreview=materialUsageInventoryPreview;
   rawStore.materialLineAmount=materialLineAmount;
   Object.assign(rawStore,{materialMonthlySettlementPreview,closeMaterialMonthlySettlement,materialPaymentIssue});
+  Object.assign(rawStore,{manualPaymentIssue,manualDebitIssue});
   const publicStore={
     getState:()=>publishedState,
     assertRetentionReversalHistory,assertReceiptReversalHistory,assertPaymentReversalHistory,

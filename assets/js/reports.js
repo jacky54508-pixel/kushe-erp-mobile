@@ -35,7 +35,8 @@
       return { net:sum(matches,'netAmount'), tax:sum(matches,'taxAmount'), gross:sum(matches,'grossAmount'), count:matches.length };
     };
     const output = values('output'), input = values('input'),allowanceRows=(store.invoiceAllowanceRows?.()||[]).filter(row=>monthOf(row.date)===month),allowances={net:sum(allowanceRows,'netAmount'),tax:sum(allowanceRows,'taxAmount'),gross:sum(allowanceRows,'grossAmount'),count:allowanceRows.length};
-    return { output, input, allowances, taxDifference: output.tax + allowances.tax - input.tax };
+    const inputReview=window.KusheInvoices?.inputReviewSummary?.(rows)||'';
+    return { output, input, allowances, inputReview, taxDifference: output.tax + allowances.tax - input.tax };
   }
   function projectRows(snapshot) {
     return Array.isArray(snapshot?.reportProjects) ? snapshot.reportProjects : [];
@@ -90,6 +91,7 @@
       </section>
       <section class="commission-panel reports-section">
         <header class="reports-section-head"><div><h2>發票稅額</h2><p>${esc(selectedMonth)} 已開發票與本期票後折讓／撤銷分列；開票前已納入票額的折讓不重複扣除。</p></div><span>唯讀</span></header>
+        ${invoices.inputReview}
         <div class="reports-tax-grid">${invoiceCards(invoices)}</div>
         <div class="reports-tax-difference"><span>銷項稅額＋本期折讓／撤銷稅額 − 進項稅額</span><strong>${money(invoices.taxDifference)}</strong></div>
         <p class="reports-tax-note">稅額差額僅為 ERP 已開票資料彙總，不等同最終申報應納稅額。</p>
