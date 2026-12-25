@@ -42,7 +42,7 @@ SETUP = """async seed => {
   if (!source.isEphemeralMode()) throw Error('Expected temporary in-memory data');
   const store = {};
   for (const key of ['getState','num','customerDisplayName','receiptCashAmount','receiptDeductions',
-      'receiptSettlementAmount','receiptDeductionAmount','employeeCashCollectionDate',
+      'reversalReview','receiptSettlementAmount','receiptDeductionAmount','employeeCashCollectionDate',
       'receivableFinancialState','receivableChequeCapacity','receivableChequeSnapshot',
       'inputInvoiceReview','subcontractPaymentIssue','subcontractPaymentSnapshot']) {
     store[key] = source[key];

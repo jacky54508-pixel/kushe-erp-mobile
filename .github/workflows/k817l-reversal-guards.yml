@@ -22,11 +22,16 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           parent=38afee5e416f901f045da2f4a3767f76c2132932
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          first=b36913f1ba2c655a38b3bec06729501ff39be562
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
+          git diff --exit-code "$first" HEAD -- assets index.html .k817l-tests
           git diff --check "$parent" HEAD
           git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817l-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817l-paths"
           .github/workflows/k817l-reversal-guards.yml
+          .k816x-tests/browser.py
+          .k817a-tests/browser.py
           .k817l-tests/browser.py
           .k817l-tests/commission.cjs
           .k817l-tests/payables.cjs
@@ -41,6 +46,8 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
+          aff6d81fd5b10a53ff943e00375493505ab297ee1c7a728d2d7525440d5bf430  .k816x-tests/browser.py
+          c433697de4dbb55e8c83fde0d6493b58a75278c0f56c45c7625e925f7224f6f4  .k817a-tests/browser.py
           be6c30db17ee7bfd3ea0f899a98f6e3141693716515a5d1957011bd954443604  .k817l-tests/browser.py
           5030242a5265245cb76c6417817c9e2954acbcc3536ef182f52d5e309b122637  .k817l-tests/commission.cjs
           e4650c26d52e27ce43745dd74c1660e274aaa54ac7d436e979fb588a7f8e6bcf  .k817l-tests/payables.cjs
