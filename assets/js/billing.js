@@ -559,6 +559,7 @@
   function deductionRowMarkup(row={}){return '<div class="customer-deduction-row" data-deduction-id="'+esc(row.id||'')+'"><label><span>類別</span><select name="deductionCategory">'+deductionOptions(row.category||customerDeductionCategories[0])+'</select></label><label><span>金額</span><input name="deductionAmount" type="number" min="1" step="1" value="'+(store.num(row.amount)||'')+'" placeholder="0"></label><label class="customer-deduction-note"><span>說明／備註</span><input name="deductionNote" value="'+esc(row.note||'')+'" placeholder="扣款原因或說明"></label><button type="button" class="customer-deduction-remove" aria-label="刪除此扣款">刪除</button></div>'}
   function receiptEditor(ar,receipt=null){
     if(receipt?.chequeId)return window.KusheCheques?.openDetail(ar.id,receipt.chequeId);
+    if(cashDeposited(receipt))return window.KushePhase1.toast('這筆代收款已繳回，無法直接編輯。請從員工代收款核對繳回紀錄。');
     const issue=receipt&&store.receiptChangeIssue?.(receipt.id);
     if(issue)return window.KushePhase1.toast(issue);
     const state=store.getState(),financial=receivableFinancialForDisplay(ar.id,state);if(financial?.valid===false){window.KushePhase1.toast((financial.issues||[]).map(x=>typeof x==='string'?x:x.message||x.code).join('；')||'帳款待核對');return}
@@ -734,14 +735,17 @@
     }).join('');
     return '<h3>原請款細項</h3><div class="receivable-house-wrap"><table class="receipt-detail-table receivable-house-table"><thead><tr><th>戶別</th><th>明細</th><th class="num">金額合計</th><th>操作</th></tr></thead><tbody>'+ (rows||'<tr><td colspan="4">原請款細項資料不完整</td></tr>')+'</tbody></table></div>';
   }
+  function customerPaymentLabel(history){
+    return history.some(r=>r.collectionType==='employee_cash')?'客戶付款':'實際匯款';
+  }
   function receivableDetailSummary(ar,row,billing,history,showRetention){
     const gap=historyReview?.gaps?.get(String(ar.id).trim());
     const cash=history.reduce((sum,receipt)=>sum+store.receiptCashAmount(receipt),0),deductions=history.reduce((sum,receipt)=>sum+store.receiptDeductionAmount(receipt),0);
     const gross=billing?row.billingGross:ar.taxIncludedAmount??ar.grossTotal;
-    const values=[...(row.financial?.hasAllowance?[['原請款總額',row.financial.original.grossTotal],['累計有效折讓',row.financial.original.grossTotal-row.financial.effective.grossTotal]]:[]),['調整後請款總額',gross],['本期應收',row.amount],['已沖銷',row.received],['未收',row.outstanding],['實際匯款',gap?NaN:cash],['客戶扣款',gap?NaN:deductions]];
+    const values=[...(row.financial?.hasAllowance?[['原請款總額',row.financial.original.grossTotal],['累計有效折讓',row.financial.original.grossTotal-row.financial.effective.grossTotal]]:[]),['調整後請款總額',gross],['本期應收',row.amount],['已沖銷',row.received],['未收',row.outstanding],[customerPaymentLabel(history),gap?NaN:cash],['客戶扣款',gap?NaN:deductions]];
     if(showRetention)values.push(['保留款',row.retention],['已收保留款',row.retentionReceived],['未收保留款',row.retentionOutstanding]);
     const recorded=history.reduce((sum,receipt)=>sum+store.receiptSettlementAmount(receipt),0),legacy=row.received!==recorded;
-    return (row.financial?.valid===false?(window.KusheBillingAllowance?.summary(row.financial)||'<p role="alert">帳款資料待核對</p>'):'')+'<h3>帳務摘要</h3><div class="receipt-history-scroll"><table class="receipt-detail-table receivable-detail-summary"><tbody>'+values.map(([label,value])=>'<tr data-summary="'+label+'"><th scope="row">'+label+'</th><td class="num">'+(Number.isNaN(value)?'待核對':detailMoney(value))+'</td></tr>').join('')+'</tbody></table></div>'+(gap?'<p role="status">收款待核對。'+esc(gap.reason)+'</p>':legacy?'<p>含歷史累計沖銷；實際匯款與客戶扣款僅列可驗證收款紀錄，無法由歷史累計推定銀行淨入帳。</p>':'');
+    return (row.financial?.valid===false?(window.KusheBillingAllowance?.summary(row.financial)||'<p role="alert">帳款資料待核對</p>'):'')+'<h3>帳務摘要</h3><div class="receipt-history-scroll"><table class="receipt-detail-table receivable-detail-summary"><tbody>'+values.map(([label,value])=>'<tr data-summary="'+label+'"><th scope="row">'+label+'</th><td class="num">'+(Number.isNaN(value)?'待核對':detailMoney(value))+'</td></tr>').join('')+'</tbody></table></div>'+(gap?'<p role="status">收款待核對。'+esc(gap.reason)+'</p>':legacy?'<p>含歷史累計沖銷，'+customerPaymentLabel(history)+'與客戶扣款僅列可驗證收款紀錄，無法由歷史累計推定銀行淨入帳。</p>':'');
   }
   receiptDetailMarkup=function(id,state){
     const {history,payments,retentions}=receivableHistoryPresentation(state,id);
@@ -749,15 +753,17 @@
     const receiptRows=payments.map(payment=>{
       const chequeReceipt=state.receipts.find(r=>r.id===payment.id&&r.chequeId);
       const issue=store.receiptChangeIssue?.(payment.id,state);
+      const edit=payment.deposited?'':'<button class="commission-link" type="button" data-edit-receipt="'+esc(payment.id)+'">編輯</button>';
+      const remove='<button class="commission-link" type="button" data-delete-receipt="'+esc(payment.id)+'">'+(payment.employeeCash?'刪除收款':'刪除')+'</button>';
       const v=payment.values,deductionHtml=payment.deductions.length?'<ul class="receipt-deduction-list">'+payment.deductions.map(item=>'<li><strong>'+esc(item.category)+'</strong><span>'+item.amount+(item.note?' · '+esc(item.note):'')+'</span></li>').join('')+'</ul>':'—';
-      return '<tr><td>'+esc(v[0])+'</td><td class="num">'+v[1]+'</td><td>'+deductionHtml+'</td><td class="num"><b>'+v[3]+'</b></td><td>'+esc(v[4])+'</td><td class="num">'+v[5]+'</td><td>'+esc(v[6])+'</td><td>'+(chequeReceipt?'<button class="commission-link" type="button" data-edit-receipt="'+esc(payment.id)+'">支票 '+esc(chequeReceipt.chequeNumber)+' 明細</button>':issue?'<span role="status">'+esc(issue)+'</span>':'<button class="commission-link" type="button" data-edit-receipt="'+esc(payment.id)+'">編輯</button><button class="commission-link" type="button" data-delete-receipt="'+esc(payment.id)+'">刪除</button>')+'</td></tr>';
+      return '<tr><td>'+esc(v[0])+'</td><td class="num">'+v[1]+'</td><td>'+deductionHtml+'</td><td class="num"><b>'+v[3]+'</b></td><td>'+esc(v[4])+'</td><td class="num">'+v[5]+'</td><td>'+esc(v[6])+'</td><td>'+(chequeReceipt?'<button class="commission-link" type="button" data-edit-receipt="'+esc(payment.id)+'">支票 '+esc(chequeReceipt.chequeNumber)+' 明細</button>':issue?'<span role="status">'+esc(issue)+'</span>':edit+remove)+'</td></tr>';
     }).join('');
     const retentionRows=retentions.map(retention=>{
       const issue=store.retentionReceiptChangeIssue?.(retention.id,state);
       const v=retention.values;
       return '<tr><td>'+esc(v[0])+'</td><td class="num">'+v[1]+'</td><td>'+esc(v[2])+'</td><td>'+esc(v[3])+'</td><td class="num">'+v[4]+'</td><td>'+esc(v[5])+'</td><td>'+(retention.chequeId?'<button class="commission-link" type="button" data-edit-retention-receipt="'+esc(retention.id)+'">支票 '+esc(retention.chequeNumber)+' 明細</button>':issue?'<span role="status">'+esc(issue)+'</span>':'<button class="commission-link" type="button" data-edit-retention-receipt="'+esc(retention.id)+'">編輯</button><button class="commission-link" type="button" data-delete-retention-receipt="'+esc(retention.id)+'">刪除</button>')+'</td></tr>';
     }).join('');
-    return '<tr class="receipt-history-row" data-receipt-detail="'+esc(id)+'"><td colspan="7"><div class="receivable-detail-panel">'+receivableDetailSummary(ar,row,billing,history,showRetention)+'<h3>本期收款紀錄</h3>'+(history.length?'<div class="receipt-history-scroll"><table class="receipt-detail-table customer-settlement-history"><thead><tr><th>收款日期</th><th class="num">實際匯款</th><th>客戶扣款</th><th class="num">本次沖銷</th><th>銀行／代收狀態</th><th class="num">銀行實際入帳</th><th>備註</th><th>操作</th></tr></thead><tbody>'+receiptRows+'</tbody></table></div>':'<div class="receipt-empty-state"><span>尚無收款紀錄</span>'+(row.outstanding>0?'<button class="commission-secondary compact" type="button" data-empty-receive="'+esc(id)+'">＋ 新增收款</button>':'')+'</div>')+(showRetention?'<h3>保留款收回紀錄</h3>'+(retentions.length?'<div class="receipt-history-scroll"><table class="receipt-detail-table"><thead><tr><th>收回日期</th><th class="num">本次收回</th><th>銀行帳戶</th><th>收款方式</th><th class="num">手續費</th><th>備註</th><th>操作</th></tr></thead><tbody>'+retentionRows+'</tbody></table></div>':'<div class="receipt-empty-state"><span>'+(row.retention>0?'尚無保留款收回紀錄':'此筆無保留款')+'</span>'+(row.retentionOutstanding>0?'<button class="commission-secondary compact" type="button" data-empty-retention-receive="'+esc(id)+'">＋ 收回保留款</button>':'')+'</div>'):'')+'</div></td></tr>';
+    return '<tr class="receipt-history-row" data-receipt-detail="'+esc(id)+'"><td colspan="7"><div class="receivable-detail-panel">'+receivableDetailSummary(ar,row,billing,history,showRetention)+'<h3>本期收款紀錄</h3>'+(history.length?'<div class="receipt-history-scroll"><table class="receipt-detail-table customer-settlement-history"><thead><tr><th>收款日期</th><th class="num">'+customerPaymentLabel(history)+'</th><th>客戶扣款</th><th class="num">本次沖銷</th><th>銀行／代收狀態</th><th class="num">銀行實際入帳</th><th>備註</th><th>操作</th></tr></thead><tbody>'+receiptRows+'</tbody></table></div>':'<div class="receipt-empty-state"><span>尚無收款紀錄</span>'+(row.outstanding>0?'<button class="commission-secondary compact" type="button" data-empty-receive="'+esc(id)+'">＋ 新增收款</button>':'')+'</div>')+(showRetention?'<h3>保留款收回紀錄</h3>'+(retentions.length?'<div class="receipt-history-scroll"><table class="receipt-detail-table"><thead><tr><th>收回日期</th><th class="num">本次收回</th><th>銀行帳戶</th><th>收款方式</th><th class="num">手續費</th><th>備註</th><th>操作</th></tr></thead><tbody>'+retentionRows+'</tbody></table></div>':'<div class="receipt-empty-state"><span>'+(row.retention>0?'尚無保留款收回紀錄':'此筆無保留款')+'</span>'+(row.retentionOutstanding>0?'<button class="commission-secondary compact" type="button" data-empty-retention-receive="'+esc(id)+'">＋ 收回保留款</button>':'')+'</div>'):'')+'</div></td></tr>';
   };
   const renderReceivablesWithoutCustomerDeductionKpi=renderReceivables;
   renderReceivables=function(){renderReceivablesWithoutCustomerDeductionKpi();if(!receivableActive)return;const state=store.getState(),month=monthOf(today()),deductionTotal=(state.receipts||[]).filter((row)=>monthOf(row.date)===month).reduce((sum,row)=>sum+store.receiptDeductionAmount(row),0),card=$$('.receivable-kpis article')[1],small=card&&$('small',card);if(small)small.textContent=month+' 實際現金｜客戶扣款 '+money(deductionTotal)};
@@ -843,8 +849,18 @@
   async function deleteReceiptAction(receiptId,receivableId,displayed){
     try{
       const preview=store.reversalReview('deleteReceipt',receiptId,displayed);
-      if(!window.confirm(preview.message))return;
-      await store.deleteReceipt(receiptId,{expectedReversalSnapshot:preview.snapshot});openReceiptHistories.add(receivableId);renderReceivables();setTimeout(()=>toggleReceivableDetail(receivableId,true),0);window.KushePhase1.toast('收款已刪除，銀行入帳已沖回')}
+      const state=store.getState(),receipt=state.receipts.find(r=>String(r.id)===String(receiptId));
+      const cash=receipt?.collectionType==='employee_cash';
+      const deposited=cashDeposited(receipt);
+      let message=preview.message;
+      if(cash){
+        message+='\n'+cashConfirmation(receipt,state)+'\n刪除整筆收款會移除客戶付款紀錄，未收金額將增加 '+money(store.receiptSettlementAmount(receipt))+'。';
+        message+=deposited?'\n若要保留客戶付款，請取消並到員工代收款選「撤銷繳回」。':'\n此筆尚未繳回，銀行餘額不變。';
+      }
+      if(!window.confirm(message))return;
+      await store.deleteReceipt(receiptId,{expectedReversalSnapshot:preview.snapshot});
+      openReceiptHistories.add(receivableId);renderReceivables();setTimeout(()=>toggleReceivableDetail(receivableId,true),0);
+      window.KushePhase1.toast(cash&&!deposited?'已刪除待繳回收款，銀行餘額不變':'收款已刪除，銀行入帳已沖回')}
     catch(error){window.KushePhase1.toast(error.message||String(error))}
   }
   async function deleteRetentionReceiptAction(receiptId,receivableId,displayed){
@@ -893,13 +909,13 @@
       const deductions=store.receiptDeductions(receipt).map(item=>({category:item.category,amount:money(item.amount),note:item.note||''}));
       const deductionText=deductions.map(item=>item.category+' '+item.amount+(item.note?' · '+item.note:'')).join('、')||'—';
       const issue=review?.byRow.get(receipt)?.issue;
-      const pending=receipt.collectionType==='employee_cash' && employeeCashStatus(receipt)==='pending';
-      const collector=state.employees.find(item=>String(item.id)===String(receipt.collectorEmployeeId||''));
-      const bankOrCollector=pending ? (collector?.name||receipt.collectorEmployeeName||'未指定員工')+'｜待繳回'
-        : bank?.name||bank?.bank||bank?.account||(store.receiptCashAmount(receipt)>0?'—':'無銀行入帳');
+      const employeeCash=receipt.collectionType==='employee_cash',deposited=cashDeposited(receipt),pending=employeeCash&&!deposited;
+      const identity=employeeCash?cashIdentity(receipt,state):null;
+      const bankName=bank?.name||bank?.bank||bank?.account||(store.receiptCashAmount(receipt)>0?'—':'無銀行入帳');
+      const bankOrCollector=identity?[identity.employee,identity.receipt,pending?'待繳回':bankName].join(' · '):bankName;
       const label=issue ? bankOrCollector+' · '+issue.reason
         : receipt.handedOverAt ? bankOrCollector+' · '+receipt.handedOverAt+' 已繳回' : bankOrCollector;
-      return {id:receipt.id,deductions,values:[receipt.date||'—',money(store.receiptCashAmount(receipt)),
+      return {id:receipt.id,employeeCash,deposited,deductions,values:[receipt.date||'—',money(store.receiptCashAmount(receipt)),
         deductionText,money(store.receiptSettlementAmount(receipt)),label,
         issue?'待核對':money(pending?0:receiptDisplayNet(receipt)),receipt.note||'—']};
     });
@@ -944,12 +960,13 @@
       const actions=mobileReceivableNode('div','mobile-action-row');
       const edit=mobileReceivableNode('button','mobile-secondary-action','編輯');
       edit.type='button';edit.onclick=()=>kind==='payment'?openEditReceipt(entry.id):openEditRetentionReceipt(entry.id);
-      const remove=mobileReceivableNode('button','mobile-danger-action','刪除');
+      const remove=mobileReceivableNode('button','mobile-danger-action',entry.employeeCash?'刪除收款':'刪除');
       remove.type='button';remove.onclick=()=>kind==='payment'?deleteReceiptAction(entry.id,id,displayed):deleteRetentionReceiptAction(entry.id,id,displayed);
       const chequeReceipt=kind==='payment'?(store.getState().receipts||[]).find(r=>r.id===entry.id&&r.chequeId):entry.chequeId&&entry;
       const issue=kind==='payment'?store.receiptChangeIssue?.(entry.id):store.retentionReceiptChangeIssue?.(entry.id);
       if(chequeReceipt){edit.textContent='支票 '+chequeReceipt.chequeNumber+' 明細';actions.append(edit)}
       else if(issue)actions.append(mobileReceivableNode('span','mobile-detail-note',issue));
+      else if(entry.deposited)actions.append(remove);
       else actions.append(edit,remove);
       item.append(actions);stack.append(item);
     });
@@ -1055,21 +1072,40 @@
     return result;
   };
   // P19-2A-3: employee cash collection visibility and management view.
+  function cashDeposited(receipt){
+    return receipt?.collectionType==='employee_cash'&&receipt.handoverStatus==='completed';
+  }
+  function cashIdentity(receipt,state){
+    if(store.employeeCashIdentity)return store.employeeCashIdentity(receipt,state);
+    const id=String(receipt.collectorEmployeeId||'');
+    const name=state.employees?.find(e=>String(e.id)===id)?.name||receipt.collectorEmployeeName||'未指定員工';
+    return {employee:id?name+'（編號 '+id+'）':name,receipt:'代收單號 '+(receipt.id||'待核對')};
+  }
+  function cashConfirmation(receipt,state){
+    const identity=cashIdentity(receipt,state);
+    const note=String(receipt.note||'').trim().replace(/\s+/g,' ');
+    const summary=note.length>100?note.slice(0,100)+'…':note;
+    return ['代收員工　'+identity.employee,identity.receipt,summary&&'原收款備註　'+summary].filter(Boolean).join('\n');
+  }
+  function cashReference(identity,receipt){
+    const note=receipt.note?'<small style="display:block;white-space:normal;overflow-wrap:anywhere">原收款備註　'+esc(receipt.note)+'</small>':'';
+    return '<small data-employee-cash-identity style="display:block;white-space:normal;overflow-wrap:anywhere">'+esc(identity.receipt)+'</small>'+note;
+  }
   const employeeCashFilters={month:'',monthBasis:'collected',employee:'',project:'',status:'',query:''};
   const employeeCashStatus=(receipt)=>receipt?.handoverStatus==='completed'?'completed':'pending';
   const employeeCashStatusLabel=(receipt)=>employeeCashStatus(receipt)==='completed'?'已繳回':'待繳回';
   function employeeCashReceiptRows(state=store.getState()){
     const query=String(employeeCashFilters.query||'').trim().toLocaleLowerCase('zh-Hant');
     return (state.receipts||[]).filter((receipt)=>receipt?.collectionType==='employee_cash').map((receipt)=>{
-      const ar=(state.receivables||[]).find((row)=>String(row.id||'')===String(receipt.receivableId||'')),billing=(state.billings||[]).find((row)=>String(row.id||'')===String(receipt.billingId||ar?.billingId||'')||String(row.number||'')===String(ar?.sourceNo||'')),employee=(state.employees||[]).find((row)=>String(row.id||'')===String(receipt.collectorEmployeeId||'')),projectId=String(ar?.project||billing?.project||''),project=(state.projects||[]).find((row)=>String(row.id||'')===projectId),customerId=String(ar?.customer||billing?.customer||project?.customer||''),customer=(state.customers||[]).find((row)=>String(row.id||'')===customerId),status=employeeCashStatus(receipt);
+      const ar=(state.receivables||[]).find((row)=>String(row.id||'')===String(receipt.receivableId||'')),billing=(state.billings||[]).find((row)=>String(row.id||'')===String(receipt.billingId||ar?.billingId||'')||String(row.number||'')===String(ar?.sourceNo||'')),identity=cashIdentity(receipt,state),projectId=String(ar?.project||billing?.project||''),project=(state.projects||[]).find((row)=>String(row.id||'')===projectId),customerId=String(ar?.customer||billing?.customer||project?.customer||''),customer=(state.customers||[]).find((row)=>String(row.id||'')===customerId),status=employeeCashStatus(receipt);
       const handoverBank=(state.banks||[]).find((row)=>String(row.id||'')===String(receipt.handoverBankId||receipt.bankAccountId||receipt.bankId||''));
-      return {receipt,receivableId:String(receipt.receivableId||''),date:String(receipt.collectedAt||receipt.date||''),employeeId:String(receipt.collectorEmployeeId||''),employeeName:employee?.name||receipt.collectorEmployeeName||'未指定員工',projectId,projectName:ar?.projectName||billing?.projectName||project?.name||'—',customerName:store.customerDisplayName?.(receipt,ar?.customerName||billing?.customerName||'—',state)??(ar?.customerName||billing?.customerName||customer?.name||'—'),billingNo:ar?.sourceNo||billing?.number||'—',amount:store.receiptCashAmount(receipt),status,statusLabel:employeeCashStatusLabel(receipt),handoverDate:String(receipt.handedOverAt||receipt.handoverDate||''),handoverBankName:handoverBank?.name||handoverBank?.bank||handoverBank?.account||''};
+      return {receipt,receivableId:String(receipt.receivableId||''),date:String(receipt.collectedAt||receipt.date||''),employeeId:String(receipt.collectorEmployeeId||''),employeeName:identity.employee,identity,projectId,projectName:ar?.projectName||billing?.projectName||project?.name||'—',customerName:store.customerDisplayName?.(receipt,ar?.customerName||billing?.customerName||'—',state)??(ar?.customerName||billing?.customerName||customer?.name||'—'),billingNo:ar?.sourceNo||billing?.number||'—',amount:store.receiptCashAmount(receipt),status,statusLabel:employeeCashStatusLabel(receipt),handoverDate:String(receipt.handedOverAt||receipt.handoverDate||''),handoverBankName:handoverBank?.name||handoverBank?.bank||handoverBank?.account||''};
     }).filter((row)=>{
       const filterDate=employeeCashFilters.monthBasis==='handover'?row.handoverDate:row.date;if(employeeCashFilters.month&&monthOf(filterDate)!==employeeCashFilters.month)return false;
       if(employeeCashFilters.employee&&row.employeeId!==employeeCashFilters.employee)return false;
       if(employeeCashFilters.project&&row.projectId!==employeeCashFilters.project)return false;
       if(employeeCashFilters.status&&row.status!==employeeCashFilters.status)return false;
-      return !query||`${row.employeeName} ${row.projectName} ${row.customerName} ${row.billingNo} ${row.handoverBankName}`.toLocaleLowerCase('zh-Hant').includes(query);
+      return !query||`${row.employeeName} ${row.identity.receipt} ${row.receipt.note||''} ${row.projectName} ${row.customerName} ${row.billingNo} ${row.handoverBankName}`.toLocaleLowerCase('zh-Hant').includes(query);
     }).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.receipt.createdAt||'').localeCompare(String(a.receipt.createdAt||'')));
   }
   function pendingEmployeeCashForReceivable(state,receivableId){
@@ -1078,7 +1114,7 @@
   function employeeCashInlineText(rows){
     if(!rows.length)return '';
     const total=rows.reduce((sum,row)=>sum+store.receiptCashAmount(row),0);
-    if(rows.length===1){const row=rows[0],name=(store.getState().employees||[]).find((employee)=>String(employee.id||'')===String(row.collectorEmployeeId||''))?.name||row.collectorEmployeeName||'未指定員工';return `${name}｜${String(row.collectedAt||row.date||'').replaceAll('-','/')}｜代收 ${money(store.receiptCashAmount(row))}｜待繳回`}
+    if(rows.length===1){const row=rows[0],name=cashIdentity(row,store.getState()).employee;return `${name}｜${String(row.collectedAt||row.date||'').replaceAll('-','/')}｜代收 ${money(store.receiptCashAmount(row))}｜待繳回`}
     return `員工代收 ${rows.length} 筆｜待繳回 ${money(total)}`;
   }
   function enhanceEmployeeCashReceivableRows(){
@@ -1102,28 +1138,30 @@
     if(receipt.collectionType!=='employee_cash'||employeeCashStatus(receipt)!=='pending')return window.KushePhase1.toast('此筆員工代收款目前不可執行繳回');
     const day=today(),collected=store.employeeCashCollectionDate?.(receipt);
     if(!collected||collected>day)return window.KushePhase1.toast('代收日期待核對，請先確認原收款紀錄。');
-    const employee=(state.employees||[]).find((row)=>String(row.id||'')===String(receipt.collectorEmployeeId||'')),ar=(state.receivables||[]).find((row)=>String(row.id||'')===String(receipt.receivableId||'')),amount=store.receiptCashAmount(receipt);
+    const identity=cashIdentity(receipt,state),ar=(state.receivables||[]).find((row)=>String(row.id||'')===String(receipt.receivableId||'')),amount=store.receiptCashAmount(receipt);
     closeOverlay();const overlay=document.createElement('div');overlay.className='erp-detail-overlay';
-    overlay.innerHTML='<section class="erp-detail-card receipt-card" role="dialog" aria-modal="true"><header><div><span>員工代收款</span><h2>確認繳回</h2><p>'+esc(employee?.name||receipt.collectorEmployeeName||'未指定員工')+'｜'+esc(collected)+'｜'+money(amount)+'</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="employeeCashHandoverForm"><div class="erp-detail-body"><div class="billing-detail-summary receipt-preview"><span>代收員工<b>'+esc(employee?.name||receipt.collectorEmployeeName||'—')+'</b></span><span>代收日期<b>'+esc(collected)+'</b></span><span>代收金額<b>'+money(amount)+'</b></span><span>請款單<b>'+esc(ar?.sourceNo||'—')+'</b></span></div><div class="receipt-form-grid"><label><span>繳回日期</span><input name="date" type="date" data-posting-date min="'+esc(collected)+'" max="'+day+'" value="'+day+'" required></label><label><span>入帳帳戶</span><select name="bankId" required><option value="">請選擇帳戶</option>'+state.banks.map((bank)=>'<option value="'+esc(bank.id)+'">'+esc(bank.name||bank.bank||bank.account||'銀行帳戶')+'</option>').join('')+'</select></label><label class="receipt-note-field"><span>備註</span><input name="note" placeholder="例如：現金已繳回公司"></label></div><p style="margin:12px 0 0;color:#63758a;font-size:11px">確認後只增加公司資金帳戶；不會再次沖銷應收。</p></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">確認繳回</button></footer></form></section>';
+    overlay.innerHTML='<section class="erp-detail-card receipt-card" role="dialog" aria-modal="true"><header><div><span>員工代收款</span><h2>確認繳回</h2></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="employeeCashHandoverForm"><div class="erp-detail-body">'+cashReference(identity,receipt)+'<div class="billing-detail-summary receipt-preview"><span>代收員工<b style="white-space:normal;overflow-wrap:anywhere">'+esc(identity.employee)+'</b></span><span>代收日期<b>'+esc(collected)+'</b></span><span>代收金額<b>'+money(amount)+'</b></span><span>請款單<b>'+esc(ar?.sourceNo||'—')+'</b></span></div><div class="receipt-form-grid"><label><span>繳回日期</span><input name="date" type="date" data-posting-date min="'+esc(collected)+'" max="'+day+'" value="'+day+'" required></label><label><span>入帳帳戶</span><select name="bankId" required><option value="">請選擇帳戶</option>'+state.banks.map((bank)=>'<option value="'+esc(bank.id)+'">'+esc(bank.name||bank.bank||bank.account||'銀行帳戶')+'</option>').join('')+'</select></label><label class="receipt-note-field"><span>繳回備註</span><input name="note" placeholder="例如：現金已繳回公司"></label></div><p style="margin:12px 0 0;color:#63758a;font-size:11px">確認後款項將存入所選帳戶，已沖銷的應收金額不變。</p></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">確認繳回</button></footer></form></section>';
     document.body.appendChild(overlay);$$('[data-close-detail]',overlay).forEach((button)=>button.onclick=closeOverlay);
     const form=$('#employeeCashHandoverForm',overlay);form.onsubmit=async(event)=>{event.preventDefault();const submit=event.submitter;if(submit.disabled)return;submit.disabled=true;try{await store.completeEmployeeCashHandover(receipt.id,{expectedReversalSnapshot:preview.snapshot,date:form.elements.date.value,bankId:form.elements.bankId.value,note:form.elements.note.value})}catch(error){window.KushePhase1.toast(error.message||String(error));submit.disabled=false;return}try{closeOverlay();renderReceivables();const result=store.getLastStoreTransactionResult?.();if(result?.status==='COMMITTED_WITH_NOTIFICATION_WARNING')committedPresentationWarning();else window.KushePhase1.toast('員工代收款已確認繳回並完成入帳')}catch(error){committedPresentationWarning(error)}};
   }
   async function cancelEmployeeCashHandoverAction(receiptId,displayed){
     const state=store.getState(),receipt=(state.receipts||[]).find((row)=>String(row.id||'')===String(receiptId||''));if(!receipt)return window.KushePhase1.toast('找不到員工代收紀錄');
     if(receipt.collectionType!=='employee_cash'||employeeCashStatus(receipt)!=='completed')return window.KushePhase1.toast('此筆目前不是已繳回狀態');
-    const employee=(state.employees||[]).find((row)=>String(row.id||'')===String(receipt.collectorEmployeeId||''));
     try{
       const preview=store.reversalReview('cancelEmployeeCashHandover',receipt.id,displayed);
-      if(!window.confirm(preview.message+'\n員工　'+(employee?.name||receipt.collectorEmployeeName||'未指定員工')))return;
+      if(!window.confirm(preview.message+'\n'+cashConfirmation(receipt,state)))return;
       await store.cancelEmployeeCashHandover(receipt.id,{expectedReversalSnapshot:preview.snapshot});renderReceivables();window.KushePhase1.toast('已撤銷繳回，這筆代收款已恢復為待繳回')}catch(error){window.KushePhase1.toast(error.message||String(error))}
   }
   function renderEmployeeCashPanel(){
     const app=$('#receivablesApp'),state=store.getState();if(!app)return;
     const rows=employeeCashReceiptRows(state),pending=rows.filter((row)=>row.status==='pending'),completed=rows.filter((row)=>row.status==='completed'),pendingTotal=pending.reduce((sum,row)=>sum+row.amount,0),completedTotal=completed.reduce((sum,row)=>sum+row.amount,0),holders=new Set(pending.map((row)=>row.employeeId||row.employeeName).filter(Boolean)).size;
     const panel=document.createElement('section');panel.id='employeeCashReceivablePanel';panel.className='commission-panel employee-cash-panel';
-    const desktopRows=rows.map((row)=>'<tr class="employee-cash-row '+(row.status==='completed'?'is-completed':'is-pending')+'"><td class="employee-cash-date-cell"><span>代收日期</span><strong>'+esc(row.date||'—')+'</strong></td><td><strong>'+esc(row.employeeName)+'</strong></td><td><strong>'+esc(row.customerName)+'</strong><small>'+esc(row.projectName)+'</small></td><td>'+esc(row.billingNo)+'</td><td class="num"><strong>'+money(row.amount)+'</strong></td><td><span class="employee-cash-status '+(row.status==='pending'?'is-pending':'is-completed')+'">'+esc(row.statusLabel)+'</span></td><td class="employee-cash-handover-cell"><span>繳回日期</span><strong>'+esc(row.handoverDate||'—')+'</strong></td><td class="employee-cash-handover-cell"><span>入帳帳戶</span><strong>'+esc(row.handoverBankName||'—')+'</strong></td><td>'+(row.status==='pending'?'<button type="button" class="commission-primary compact" data-employee-cash-handover="'+esc(row.receipt.id)+'">確認繳回</button>':'<div class="employee-cash-completed-actions"><span class="employee-cash-status is-completed">已完成</span><button type="button" class="employee-cash-cancel-button" data-employee-cash-cancel="'+esc(row.receipt.id)+'"><span aria-hidden="true">↶</span> 撤銷繳回</button></div>')+'</td></tr>').join('')||'<tr><td colspan="9" class="billing-empty">目前沒有符合條件的員工代收款。</td></tr>';
-    const mobileRows=rows.map((row)=>'<article class="employee-cash-mobile-card '+(row.status==='completed'?'is-completed':'is-pending')+'"><header><div><span>代收日期 '+esc(row.date||'—')+'</span><h3>'+esc(row.employeeName)+'</h3></div><strong>'+money(row.amount)+'</strong></header><dl><div><dt>案場</dt><dd>'+esc(row.projectName)+'</dd></div><div><dt>請款單</dt><dd>'+esc(row.billingNo)+'</dd></div><div><dt>客戶</dt><dd>'+esc(row.customerName)+'</dd></div><div><dt>狀態</dt><dd>'+esc(row.statusLabel)+'</dd></div><div class="employee-cash-handover-info"><dt>繳回日期</dt><dd>'+esc(row.handoverDate||'—')+'</dd></div><div class="employee-cash-handover-info"><dt>入帳帳戶</dt><dd>'+esc(row.handoverBankName||'—')+'</dd></div></dl>'+(row.status==='pending'?'<button type="button" class="commission-primary compact" data-employee-cash-handover="'+esc(row.receipt.id)+'">確認繳回</button>':'<button type="button" class="employee-cash-cancel-button is-mobile" data-employee-cash-cancel="'+esc(row.receipt.id)+'"><span aria-hidden="true">↶</span> 撤銷繳回</button>')+'</article>').join('')||'<p class="employee-cash-empty">目前沒有符合條件的員工代收款。</p>';
-    panel.innerHTML='<header class="employee-cash-heading"><div><h2>員工代收款</h2><p>直接查看哪位員工在什麼日期代收多少工程款，以及是否已繳回公司。</p></div></header><div class="employee-cash-kpis"><article data-kpi="employee-cash.pending" role="button" tabindex="0" aria-label="查看待繳回總額對應明細" aria-expanded="false"><span>待繳回總額</span><strong>'+money(pendingTotal)+'</strong><small>'+pending.length+' 筆待辦</small></article><article data-kpi="employee-cash.pending-count" role="button" tabindex="0" aria-label="查看待繳回筆數對應明細" aria-expanded="false"><span>待繳回筆數</span><strong>'+pending.length+'</strong><small>尚未入公司帳戶</small></article><article data-kpi="employee-cash.completed" role="button" tabindex="0" aria-label="查看已繳回總額對應明細" aria-expanded="false"><span>已繳回總額</span><strong>'+money(completedTotal)+'</strong><small>'+completed.length+' 筆已入帳</small></article><article data-kpi="employee-cash.completed-count" role="button" tabindex="0" aria-label="查看已繳回筆數對應明細" aria-expanded="false"><span>已繳回筆數</span><strong>'+completed.length+'</strong><small>可依繳回月份稽核</small></article><article data-kpi="employee-cash.holders" role="button" tabindex="0" aria-label="查看持有現金員工對應明細" aria-expanded="false"><span>持有現金員工</span><strong>'+holders+'</strong><small>目前仍有待繳回</small></article></div><div class="employee-cash-filters"><label><span>月份依據</span><select id="employeeCashMonthBasis"><option value="collected" '+(employeeCashFilters.monthBasis==='collected'?'selected':'')+'>依代收月份</option><option value="handover" '+(employeeCashFilters.monthBasis==='handover'?'selected':'')+'>依繳回月份</option></select></label><label><span>月份</span><input id="employeeCashMonth" type="month" value="'+esc(employeeCashFilters.month)+'"></label><label><span>員工</span><select id="employeeCashEmployee">'+employeeCashFilterOptions(store.masterOptions('employees'),employeeCashFilters.employee,'員工')+'</select></label><label><span>案場</span><select id="employeeCashProject">'+employeeCashFilterOptions(store.masterOptions('projects'),employeeCashFilters.project,'案場')+'</select></label><label><span>狀態</span><select id="employeeCashStatus"><option value="">全部狀態</option><option value="pending" '+(employeeCashFilters.status==='pending'?'selected':'')+'>待繳回</option><option value="completed" '+(employeeCashFilters.status==='completed'?'selected':'')+'>已繳回</option></select></label><label class="employee-cash-search"><span>搜尋</span><input id="employeeCashQuery" type="search" value="'+esc(employeeCashFilters.query)+'" placeholder="員工、案場、客戶、請款單、入帳帳戶"></label><button class="commission-clear" id="employeeCashClear" type="button">清除篩選</button></div><div class="employee-cash-table-wrap"><table class="commission-table employee-cash-table"><thead><tr><th>代收日期</th><th>員工</th><th>客戶／案場</th><th>請款單</th><th class="num">代收金額</th><th>狀態</th><th>繳回日期</th><th>入帳帳戶</th><th>操作</th></tr></thead><tbody>'+desktopRows+'</tbody></table></div><div class="employee-cash-mobile-list">'+mobileRows+'</div>';
+    const employees=store.masterOptions('employees').map(row=>({
+      id:row.id,name:cashIdentity({collectorEmployeeId:row.id,collectorEmployeeName:row.name},state).employee
+    }));
+    const desktopRows=rows.map((row)=>'<tr class="employee-cash-row '+(row.status==='completed'?'is-completed':'is-pending')+'"><td class="employee-cash-date-cell"><span>代收日期</span><strong>'+esc(row.date||'—')+'</strong></td><td><strong style="white-space:normal;overflow-wrap:anywhere">'+esc(row.employeeName)+'</strong></td><td><strong>'+esc(row.customerName)+'</strong><small>'+esc(row.projectName)+'</small></td><td>'+esc(row.billingNo)+cashReference(row.identity,row.receipt)+'</td><td class="num"><strong>'+money(row.amount)+'</strong></td><td><span class="employee-cash-status '+(row.status==='pending'?'is-pending':'is-completed')+'">'+esc(row.statusLabel)+'</span></td><td class="employee-cash-handover-cell"><span>繳回日期</span><strong>'+esc(row.handoverDate||'—')+'</strong></td><td class="employee-cash-handover-cell"><span>入帳帳戶</span><strong>'+esc(row.handoverBankName||'—')+'</strong></td><td>'+(row.status==='pending'?'<button type="button" class="commission-primary compact" data-employee-cash-handover="'+esc(row.receipt.id)+'">確認繳回</button>':'<div class="employee-cash-completed-actions"><span class="employee-cash-status is-completed">已完成</span><button type="button" class="employee-cash-cancel-button" data-employee-cash-cancel="'+esc(row.receipt.id)+'"><span aria-hidden="true">↶</span> 撤銷繳回</button></div>')+'</td></tr>').join('')||'<tr><td colspan="9" class="billing-empty">目前沒有符合條件的員工代收款。</td></tr>';
+    const mobileRows=rows.map((row)=>'<article class="employee-cash-mobile-card '+(row.status==='completed'?'is-completed':'is-pending')+'"><header><div><span>代收日期 '+esc(row.date||'—')+'</span><h3 style="white-space:normal;overflow-wrap:anywhere">'+esc(row.employeeName)+'</h3></div><strong>'+money(row.amount)+'</strong></header><dl><div><dt>案場</dt><dd>'+esc(row.projectName)+'</dd></div><div><dt>請款單</dt><dd>'+esc(row.billingNo)+cashReference(row.identity,row.receipt)+'</dd></div><div><dt>客戶</dt><dd>'+esc(row.customerName)+'</dd></div><div><dt>狀態</dt><dd>'+esc(row.statusLabel)+'</dd></div><div class="employee-cash-handover-info"><dt>繳回日期</dt><dd>'+esc(row.handoverDate||'—')+'</dd></div><div class="employee-cash-handover-info"><dt>入帳帳戶</dt><dd>'+esc(row.handoverBankName||'—')+'</dd></div></dl>'+(row.status==='pending'?'<button type="button" class="commission-primary compact" data-employee-cash-handover="'+esc(row.receipt.id)+'">確認繳回</button>':'<button type="button" class="employee-cash-cancel-button is-mobile" data-employee-cash-cancel="'+esc(row.receipt.id)+'"><span aria-hidden="true">↶</span> 撤銷繳回</button>')+'</article>').join('')||'<p class="employee-cash-empty">目前沒有符合條件的員工代收款。</p>';
+    panel.innerHTML='<header class="employee-cash-heading"><div><h2>員工代收款</h2><p>直接查看哪位員工在什麼日期代收多少工程款，以及是否已繳回公司。</p></div></header><div class="employee-cash-kpis"><article data-kpi="employee-cash.pending" role="button" tabindex="0" aria-label="查看待繳回總額對應明細" aria-expanded="false"><span>待繳回總額</span><strong>'+money(pendingTotal)+'</strong><small>'+pending.length+' 筆待辦</small></article><article data-kpi="employee-cash.pending-count" role="button" tabindex="0" aria-label="查看待繳回筆數對應明細" aria-expanded="false"><span>待繳回筆數</span><strong>'+pending.length+'</strong><small>尚未入公司帳戶</small></article><article data-kpi="employee-cash.completed" role="button" tabindex="0" aria-label="查看已繳回總額對應明細" aria-expanded="false"><span>已繳回總額</span><strong>'+money(completedTotal)+'</strong><small>'+completed.length+' 筆已入帳</small></article><article data-kpi="employee-cash.completed-count" role="button" tabindex="0" aria-label="查看已繳回筆數對應明細" aria-expanded="false"><span>已繳回筆數</span><strong>'+completed.length+'</strong><small>可依繳回月份稽核</small></article><article data-kpi="employee-cash.holders" role="button" tabindex="0" aria-label="查看持有現金員工對應明細" aria-expanded="false"><span>持有現金員工</span><strong>'+holders+'</strong><small>目前仍有待繳回</small></article></div><div class="employee-cash-filters"><label><span>月份依據</span><select id="employeeCashMonthBasis"><option value="collected" '+(employeeCashFilters.monthBasis==='collected'?'selected':'')+'>依代收月份</option><option value="handover" '+(employeeCashFilters.monthBasis==='handover'?'selected':'')+'>依繳回月份</option></select></label><label><span>月份</span><input id="employeeCashMonth" type="month" value="'+esc(employeeCashFilters.month)+'"></label><label><span>員工</span><select id="employeeCashEmployee">'+employeeCashFilterOptions(employees,employeeCashFilters.employee,'員工')+'</select></label><label><span>案場</span><select id="employeeCashProject">'+employeeCashFilterOptions(store.masterOptions('projects'),employeeCashFilters.project,'案場')+'</select></label><label><span>狀態</span><select id="employeeCashStatus"><option value="">全部狀態</option><option value="pending" '+(employeeCashFilters.status==='pending'?'selected':'')+'>待繳回</option><option value="completed" '+(employeeCashFilters.status==='completed'?'selected':'')+'>已繳回</option></select></label><label class="employee-cash-search"><span>搜尋</span><input id="employeeCashQuery" type="search" value="'+esc(employeeCashFilters.query)+'" placeholder="員工、單號、備註、案場、客戶或帳戶"></label><button class="commission-clear" id="employeeCashClear" type="button">清除篩選</button></div><div class="employee-cash-table-wrap"><table class="commission-table employee-cash-table"><thead><tr><th>代收日期</th><th>員工</th><th>客戶／案場</th><th>請款單</th><th class="num">代收金額</th><th>狀態</th><th>繳回日期</th><th>入帳帳戶</th><th>操作</th></tr></thead><tbody>'+desktopRows+'</tbody></table></div><div class="employee-cash-mobile-list">'+mobileRows+'</div>';
     const list=$('.billing-list-panel',app),kpis=$('.receivable-kpis',app),filterGrid=$('.receivable-filter-grid',app),mobileFilter=$('.mobile-filter-bar',app);if(list)list.style.display='none';if(kpis)kpis.style.display='none';if(filterGrid)filterGrid.style.display='none';if(mobileFilter)mobileFilter.style.display='none';const filters=$('.commission-filters',app);if(filters)filters.after(panel);else app.append(panel);
     $('#employeeCashMonthBasis',panel).onchange=(event)=>{employeeCashFilters.monthBasis=event.target.value==='handover'?'handover':'collected';renderReceivables()};$('#employeeCashMonth',panel).onchange=(event)=>{employeeCashFilters.month=event.target.value;renderReceivables()};
     $('#employeeCashEmployee',panel).onchange=(event)=>{employeeCashFilters.employee=event.target.value;renderReceivables()};
@@ -1217,7 +1255,7 @@
     }else{
       const {history,payments,retentions}=receivableHistoryPresentation(state,source.id);
       content=receivableDetailSummary(source,row,row.billing,history,row.retention>0||retentions.length>0);
-      if(payments.length)content+='<h3>本期收款紀錄</h3><div class="receipt-history-scroll"><table class="receipt-detail-table"><thead><tr><th>日期</th><th class="num">實際匯款</th><th class="num">本次沖銷</th></tr></thead><tbody>'+payments.map(payment=>'<tr><td>'+esc(payment.values[0])+'</td><td class="num">'+esc(payment.values[1])+'</td><td class="num">'+esc(payment.values[3])+'</td></tr>').join('')+'</tbody></table></div>';
+      if(payments.length)content+='<h3>本期收款紀錄</h3><div class="receipt-history-scroll"><table class="receipt-detail-table"><thead><tr><th>日期</th><th class="num">'+customerPaymentLabel(history)+'</th><th class="num">本次沖銷</th></tr></thead><tbody>'+payments.map(payment=>'<tr><td>'+esc(payment.values[0])+'</td><td class="num">'+esc(payment.values[1])+'</td><td class="num">'+esc(payment.values[3])+'</td></tr>').join('')+'</tbody></table></div>';
     }
     const overlay=document.createElement('div');overlay.className='erp-detail-overlay k42-search-detail-overlay';overlay.dataset.searchDetailKind=kind;overlay.dataset.searchDetailId=String(id);
     overlay.innerHTML='<section class="erp-detail-card" role="dialog" aria-modal="true" aria-labelledby="searchDocumentTitle"><header><div><span>'+label+' · 唯讀明細</span><h2 id="searchDocumentTitle">'+esc(number||'未編號')+'</h2><p>'+esc(row.customerName||'—')+'｜'+esc(row.projectName||'—')+'</p></div><button type="button" data-close-search-document aria-label="關閉並返回搜尋結果">×</button></header><div class="erp-detail-body"><div class="billing-detail-meta"><span>日期<b>'+esc(source.date||'—')+'</b></span><span>發票號碼<b>'+esc(source.invoiceNo||'—')+'</b></span></div>'+content+(source.note?'<h3>備註</h3><p>'+esc(source.note)+'</p>':'')+'</div><footer><button type="button" class="commission-secondary" data-close-search-document>返回搜尋結果</button></footer></section>';
@@ -1281,7 +1319,8 @@
         if (row.collectionType!=='employee_cash') return '一般收款';
         const handover = employeeCashStatus(row)==='completed' ?
           '繳回入帳日 '+(row.handedOverAt || row.handoverDate || '待核對') : '待繳回';
-        return '員工代收 · 代收日 '+(row.collectedAt || row.date || '待核對')+' · '+handover;
+        const identity=cashIdentity(row,data);
+        return '員工代收 · 代收日 '+(row.collectedAt || row.date || '待核對')+' · '+handover+' · '+identity.employee+' · '+identity.receipt;
       };
       const cells=(row,type)=>{const ar=data.receivables.find(x=>x.id===row.receivableId)||{},cash=type==='保留款收回'?store.num(row.amount):store.receiptCashAmount(row);return {id:row.id,cells:[row.date,ar.sourceNo,store.customerDisplayName?.(row,ar.customerName||'',data)??ar.customerName,ar.projectName,type,money(row.amount),money(cash),money(type==='保留款收回'?0:store.receiptDeductionAmount(row)),review?.byRow.get(row)?.issue?'入帳待核對':row.collectionType==='employee_cash'&&employeeCashStatus(row)==='pending'?'待繳回（未入銀行）':money(receiptDisplayNet(row))]}};
       return {title:month+' 收款來源明細',scope:'依收款日列示一般收款、保留款及已核對歷史本金。員工代收按代收月列示，繳回後首頁與報表按銀行入帳月列示。',columns:['收款日期','請款單','客戶','案場','來源','字卡計入金額','實際現金','客戶扣款','銀行入帳／狀態'],rows:[...data.receipts.filter(r=>monthOf(r.date)===month).map(r=>cells(r,sourceLabel(r))),...(data.retentionReceipts||[]).filter(r=>monthOf(r.date)===month).map(r=>cells(r,'保留款收回')),...kpiLegacyReceiptRows(data,month),...pending]};
@@ -1326,7 +1365,7 @@
       const groups=new Map();matches.forEach(r=>{const k=r.employeeId||r.employeeName,e=groups.get(k)||{id:k,name:r.employeeName,count:0,amount:0};e.count++;e.amount+=r.amount;groups.set(k,e)});
       return {title:'持有現金員工',scope:'沿用目前代收款篩選；同一員工只列一筆，不執行繳回。',columns:['員工','待繳回筆數','待繳回金額'],rows:[...groups.values()].map(r=>({id:r.id,cells:[r.name,r.count,money(r.amount)]}))};
     }
-    return {title:completed?'已繳回代收款':'待繳回代收款',scope:'沿用目前代收款月份、員工、案場與搜尋條件；只供查看。',columns:['代收日期','員工','請款單','客戶','案場','金額','狀態','繳回日期'],rows:matches.map(r=>({id:r.receipt.id,cells:[r.date,r.employeeName,r.billingNo,r.customerName,r.projectName,money(r.amount),r.statusLabel,r.handoverDate]}))};
+    return {title:completed?'已繳回代收款':'待繳回代收款',scope:'沿用目前代收款月份、員工、案場與搜尋條件；只供查看。',columns:['代收日期','員工','請款單','客戶','案場','金額','狀態','繳回日期','代收識別'],rows:matches.map(r=>({id:r.receipt.id,cells:[r.date,r.employeeName,r.billingNo,r.customerName,r.projectName,money(r.amount),r.statusLabel,r.handoverDate,r.identity.receipt]}))};
   }});
 
 }());

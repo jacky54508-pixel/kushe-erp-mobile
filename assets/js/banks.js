@@ -99,8 +99,31 @@
     return '<span class="bank-muted">—</span>';
   }
 
+  function cashIdentity(row,state) {
+    const label=store.employeeCashIdentity?.(row,state);
+    if (label) return label;
+    const employee=collection(state,'employees').find(e=>cleanId(e.id)===cleanId(row.collectorEmployeeId));
+    return {employee:employee?.name||row.collectorEmployeeName||'未指定員工',receipt:''};
+  }
+
   function descriptionLabel(row) {
-    return row.description || row.note || row.sourceNo || '—';
+    const original=row.description || row.note || row.sourceNo || '—';
+    // Present older handovers with the same identifiers, only if both sides agree.
+    if (row.category!=='員工代收繳回' || !store.employeeCashIdentity || !row.id ||
+        !row.receiptId || row.receiptId!==row.sourceId || row.sourceType!=='receivable_receipt') return original;
+    const state=store.getState(), matches=collection(state,'receipts').filter(r=>r.id===row.receiptId);
+    if (matches.length!==1 || collection(state,'bankTransactions').filter(t=>t.id===row.id).length!==1) return original;
+    const r=matches[0];
+    if (r.collectionType!=='employee_cash' || r.handoverStatus!=='completed' ||
+        r.bankTransactionId!==row.id || r.handoverTransactionId!==row.id ||
+        r.receivableId!==row.receivableId || r.handedOverAt!==row.date ||
+        !r.handoverBankId || [row.bankId,row.bankAccountId,r.bankId,r.bankAccountId].some(id=>id && id!==r.handoverBankId) ||
+        r.handoverBankId!==transactionBankId(row) || transactionDirection(row)!=='in' || r.amount!==row.amount) return original;
+    const label=cashIdentity(r,state);
+    if (String(original).includes(label.receipt)) return original;
+    if (original===r.collectorEmployeeName+' 代收工程款繳回')
+      return label.employee+' 代收工程款繳回 · '+label.receipt;
+    return original+' · '+label.employee+' · '+label.receipt;
   }
 
   function collection(state, key) {
@@ -713,12 +736,15 @@
   function sourceReconciliationItem(state, row, kind, review) {
     const legacy = row?.legacy === true;
     const matches = review?.matches || sourceTransactions(state, row, kind);
-    const pending = kind === 'receipt' && row.collectionType === 'employee_cash' && row.handoverStatus === 'pending';
+    const employeeCash = kind==='receipt' && row.collectionType==='employee_cash';
+    const pending = employeeCash && row.handoverStatus === 'pending';
+    const identity = employeeCash ? cashIdentity(row,state) : null;
+    const collector = identity && [identity.employee,identity.receipt].filter(Boolean).join(' · ');
     if (pending && !matches.length && !review?.issue) {
-      const context=sourceContext(state,row,kind,null),employee=collection(state,'employees').find((item)=>cleanId(item.id)===cleanId(row.collectorEmployeeId)),collector=employee?.name||row.collectorEmployeeName||'未指定員工';
+      const context=sourceContext(state,row,kind,null);
       return finishReconciliationItem({id:`source:${kind}:${cleanId(row.id)}`,date:row.date||'',status:'employee-cash-pending',direction:'in',sourceKind:kind,sourceLabel:'員工現金代收',party:context.party,project:context.project,sourceNo:context.sourceNo,accountingAmount:store.receiptCashAmount?store.receiptCashAmount(row):store.num(row.cashAmount??row.amount),bankAmount:null,difference:null,description:`${collector} 代收現金，目前仍待繳回公司；這筆尚未產生銀行交易，屬正常待辦狀態。`,transactionIds:[],sourceId:cleanId(row.id),rawSourceType:'employee_cash_pending'});
     }
-    const employeeCashCompleted=kind==='receipt'&&row?.collectionType==='employee_cash'&&row?.handoverStatus==='completed',employee=employeeCashCompleted?collection(state,'employees').find((item)=>cleanId(item.id)===cleanId(row.collectorEmployeeId)):null,collector=employee?.name||row?.collectorEmployeeName||'未指定員工';
+    const employeeCashCompleted=employeeCash&&row.handoverStatus==='completed';
     const deduction = kind === 'receipt' && verifiedDeductionOnly(row);
     const expected = sourceBankAmount(row, kind);
     const bankTotal = matches.reduce((sum, transaction) => sum + transactionAmount(transaction), 0);

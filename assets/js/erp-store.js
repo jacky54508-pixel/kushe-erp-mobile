@@ -2690,6 +2690,7 @@
     if(rows.length!==1||snapshot!==reversalEvidence(displayed,operation,id).snapshot)throw staleReversal();
     const row=rows[0],date=checkReversalDates(row,txs);
     if(txs.length>1)throw storeError('同一筆收付款有多筆銀行流水，請先核對。','REVERSAL_BANK_CONFLICT');
+    if(reversalKinds.get(operation)[0]==='receipts'&&isEmployeeCashReceipt(row))verifyEmployeeCashMovement(row);
     const tx=txs[0],bankId=tx?.bankId||tx?.bankAccountId||row.handoverBankId||row.bankId||row.bankAccountId;
     const bank=(state.banks||[]).find(b=>bankId&&String(b.id)===String(bankId));
     const money=value=>'NT$ '+Number(value).toLocaleString('zh-TW');
@@ -4429,6 +4430,17 @@
     if(date>today)throw new Error(label+'不可晚於今天，請填寫實際收付日期');
     return date;
   }
+  // Both labels use existing IDs. Never allocate a second receipt number or
+  // rewrite a historical posting just to distinguish two collections.
+  function employeeCashIdentity(receipt, data=state) {
+    const people=data?.employees||[],id=String(receipt?.collectorEmployeeId||'').trim();
+    const matches=id?people.filter(e=>String(e.id||'')===id):[];
+    const recorded=String(receipt?.collectorEmployeeName||'').trim();
+    const name=recorded||String(matches.length===1?matches[0].name||'':'').trim()||'未指定員工';
+    const ambiguous=matches.length!==1||people.some(e=>String(e.id||'')!==id&&String(e.name||'').trim()===name);
+    const key=String(receipt?.id||'').trim();
+    return {employee:id&&ambiguous?name+'（編號 '+id+'）':name,receipt:key?'代收單號 '+key:'代收單號待核對'};
+  }
   function employeeCashCollectionDate(receipt) {
     const date=receipt?.date, collected=receipt?.collectedAt;
     if(collected!=null && collected!=='' && collected!==date)return '';
@@ -4897,7 +4909,7 @@
   // Check only this AR and this kind of receipt. Equal amounts or dates alone
   // never identify an installment. A disconnected credit still bearing the AR
   // reference must be reconciled before a retry can recreate a missing entry.
-  function verifyPriorReceiptCredits(ar,retained,restoring=null) {
+  function verifyPriorReceiptCredits(ar,retained,restoring=null,checkingHandover=false) {
     const rows=retained?state.retentionReceipts:state.receipts;
     const types=retained?['retention_receipt']:['receipt','receivable_receipt'];
     const matched=new Set(),ids=new Set();
@@ -4910,7 +4922,9 @@
         assertReceiptCreditOwner(receipt,{},retained);
         continue;
       }
-      if(!receipt.requestFingerprint&&!receipt.bankTransactionId){
+      const employeeCash=checkingHandover&&isEmployeeCashReceipt(receipt);
+      if(employeeCash)verifyStoredHandover(receipt);
+      if(!employeeCash&&!receipt.requestFingerprint&&!receipt.bankTransactionId){
         const {candidates}=linkedBankTransactionCandidates(receipt,types);
         if(!candidates.length)continue; // Historical summary without a bank link.
       }
@@ -4922,9 +4936,49 @@
       const alias=retained?tx.retentionReceiptId:tx.receiptId;
       const sameSource=tx.receivableId===ar.id||ar.billingId&&tx.billingId===ar.billingId||
         ar.sourceNo&&tx.sourceNo===ar.sourceNo;
-      if(alias&&ids.has(alias)||types.includes(tx.sourceType)&&(ids.has(tx.sourceId)||sameSource))
+      const orphanHandover=checkingHandover&&sameSource&&
+        (tx.category==='員工代收繳回'||tx.paymentMethod==='員工現金繳回');
+      if(orphanHandover||alias&&ids.has(alias)||types.includes(tx.sourceType)&&(ids.has(tx.sourceId)||sameSource))
         throw new Error('原應收仍有無法對應收款的銀行流水，請先核對，避免重複入帳');
     }
+  }
+  // Inspect raw custody evidence before receiptCollectionPlan can clear pending
+  // fields or infer completed links from the general bank aliases.
+  function verifyStoredHandover(receipt) {
+    const collected=employeeCashCollectionDate(receipt);
+    if(!collected)throw new Error('代收日期缺漏或不一致，請先核對原收款');
+    // A valid edit regenerates this intent. Older receipts may have no collector
+    // in their intent, in which case the existing employee master checks apply.
+    if(receipt.requestFingerprint){
+      let intent;
+      try{intent=JSON.parse(receipt.requestFingerprint)}catch(_){}
+      if(intent?.collectionType==='employee_cash'&&hasAccountingValue(intent,'collectorEmployeeId')&&
+         (String(intent.collectorEmployeeId)!==String(receipt.collectorEmployeeId)||!String(receipt.collectorEmployeeName||'').trim()))
+        throw new Error('代收員工與原收款資料不一致或姓名缺漏，請先核對原單');
+    }
+    const fields=['handedOverAt','handoverBankId','handoverTransactionId'];
+    if(receipt.handoverStatus==='pending'){
+      if(fields.some(key=>hasAccountingValue(receipt,key)))
+        throw new Error('待繳回的代收款已有繳回日期、帳戶或流水編號，請先核對銀行入帳');
+      return;
+    }
+    if(receipt.handoverStatus!=='completed'||fields.some(key=>!hasAccountingValue(receipt,key)))
+      throw new Error('員工代收繳回狀態或銀行關聯不完整，請先核對');
+    collectionDate(receipt.handedOverAt,'繳回日期');
+    if(receipt.handedOverAt<collected)throw new Error('繳回日期早於代收日期，請先核對原始紀錄');
+    if(state.receipts.some(other=>other!==receipt&&other.handoverTransactionId===receipt.handoverTransactionId))
+      throw new Error('同一筆銀行流水對應多筆員工代收，請先核對');
+  }
+  // Run at review and again on the actual writer's draft. A linked receipt
+  // snapshot alone cannot see an earlier credit with both receipt IDs lost.
+  function verifyEmployeeCashMovement(receipt) {
+    const issue=receiptChangeIssue(receipt.id);
+    if(issue)throw new Error(issue);
+    const matches=state.receivables.filter(row=>String(row.id||'')===String(receipt.receivableId||''));
+    if(matches.length!==1||!receipt.receivableId)throw new Error('員工代收無法確認唯一應收帳款，請先核對原單');
+    const ar=matches[0],beforeReceived=assertReceivableSettlementBaseline(ar).received;
+    verifyPriorReceiptCredits(ar,false,null,true);
+    return {ar,beforeReceived};
   }
   function receiptMutationPlan(receipt) {
     const stored=strictStoredReceiptPlan(receipt),cashAmount=stored.cashAmount,matches=linkedBankTransactionCandidates(receipt,['receipt','receivable_receipt']).candidates;
@@ -5533,6 +5587,7 @@
     if(hasOwn(values,'expectedSnapshot'))requireChequeSnapshot(ar,values.expectedSnapshot);
     if(storedPlan.deductionAmount>0||input.deductionAmount>0)strictReceivableBillingRelation(ar,receipt);
     const issue=receiptChangeIssue(id);if(issue)throw new Error(issue);
+    if(isEmployeeCashReceipt(receipt))verifyPriorReceiptCredits(ar,false,null,true);
     if(input.paymentMethod==='支票'&&storedPlan.paymentMethod!=='支票')throw new Error('已入帳收款不可直接改為待兌現支票');
     const otherReceived=receivableSettlementTruth(ar,receipt);
     if(input.settlementAmount>baseline.amount-otherReceived-pendingChequeAmount(ar))throw new Error('修改後金額會占用待兌現支票預留，已停止修改');
@@ -5546,6 +5601,7 @@
     const issue=receiptChangeIssue(id);if(issue)throw new Error(issue);
     const receiptMatches=state.receipts.filter((row)=>String(row.id||'')===String(id||''));if(receiptMatches.length!==1)throw new Error(receiptMatches.length?'收款紀錄編號不唯一，已停止刪除':'找不到收款紀錄');const receipt=receiptMatches[0];
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止刪除':'找不到對應應收帳款');const ar=arMatches[0],storedPlan=strictStoredReceiptPlan(receipt);if(storedPlan.deductionAmount>0)strictReceivableBillingRelation(ar,receipt);assertReceivableSettlementBaseline(ar);receiptMutationPlan(receipt);const now=new Date().toISOString();let mutationReceipt=null,mutationAr=null,mutationPlan=null;
+    if(isEmployeeCashReceipt(receipt))verifyPriorReceiptCredits(ar,false,null,true);
     const mutate=()=>{mutationReceipt=state.receipts.find((row)=>String(row.id||'')===String(receipt.id||''));mutationAr=state.receivables.find((row)=>String(row.id||'')===String(ar.id||''));mutationPlan=receiptMutationPlan(mutationReceipt);
       rememberReversal(mutationReceipt,now,currentLedger);
       if(mutationPlan.transaction){
@@ -5566,9 +5622,7 @@
     const receipt=receiptMatches[0],stored=strictStoredReceiptPlan(receipt);
     if(stored.collectionType!=='employee_cash')throw new Error('只有員工現金代收可以執行確認繳回');
     if(stored.handoverStatus!=='pending')throw new Error('此員工代收款已完成繳回，禁止重複入帳');
-    const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止繳回':'找不到對應應收帳款');
-    const ar=arMatches[0],beforeReceived=assertReceivableSettlementBaseline(ar).received;
-    receiptMutationPlan(receipt);
+    const {ar,beforeReceived}=verifyEmployeeCashMovement(receipt);
     const handoverBankId=String(values.bankId||values.bankAccountId||'').trim(),bankRef=strictBankIncomeBaseline(handoverBankId),handedOverAt=handoverDate(receipt,values);
     strictBankReference(values,'繳回帳戶');
     const amount=stored.cashAmount,now=new Date().toISOString();
@@ -5577,7 +5631,8 @@
       if(currentStored.collectionType!=='employee_cash'||currentStored.handoverStatus!=='pending')throw new Error('員工代收款狀態已改變，停止重複繳回');
       receiptMutationPlan(currentReceipt);
       const currentBankRef=strictBankIncomeBaseline(handoverBankId),transaction={id:uid(),createdAt:now};
-      Object.assign(transaction,{date:handedOverAt,bankId:currentBankRef.id,bankAccountId:currentBankRef.id,type:'收入',direction:'in',category:'員工代收繳回',amount,receiptAmount:amount,fee:0,feePayer:'company',netAmount:amount,actualCredit:amount,paymentMethod:'員工現金繳回',sourceType:'receivable_receipt',sourceId:currentReceipt.id,receiptId:currentReceipt.id,receivableId:currentAr.id,billingId:currentAr.billingId||'',customer:currentAr.customer,customerName:currentAr.customerName||'',project:currentAr.project,projectName:currentAr.projectName||'',sourceNo:currentAr.sourceNo||'',description:`${currentReceipt.collectorEmployeeName||'員工'} 代收工程款繳回`,note:String(values.note||`${currentAr.sourceNo||''} 員工代收繳回`),updatedAt:now});
+      const identity=employeeCashIdentity(currentReceipt);
+      Object.assign(transaction,{date:handedOverAt,bankId:currentBankRef.id,bankAccountId:currentBankRef.id,type:'收入',direction:'in',category:'員工代收繳回',amount,receiptAmount:amount,fee:0,feePayer:'company',netAmount:amount,actualCredit:amount,paymentMethod:'員工現金繳回',sourceType:'receivable_receipt',sourceId:currentReceipt.id,receiptId:currentReceipt.id,receivableId:currentAr.id,billingId:currentAr.billingId||'',customer:currentAr.customer,customerName:currentAr.customerName||'',project:currentAr.project,projectName:currentAr.projectName||'',sourceNo:currentAr.sourceNo||'',description:`${identity.employee} 代收工程款繳回 · ${identity.receipt}`,note:String(values.note||`${currentAr.sourceNo||''} 員工代收繳回`),updatedAt:now});
       state.bankTransactions.unshift(transaction);
       Object.assign(currentReceipt,{handoverStatus:'completed',handedOverAt,handoverBankId:currentBankRef.id,handoverTransactionId:transaction.id,bankId:currentBankRef.id,bankAccountId:currentBankRef.id,bankTransactionId:transaction.id,netAmount:amount,handoverNote:String(values.note||''),updatedAt:now});
       adjustBankIncome(currentBankRef.bank,amount,now);
@@ -5596,8 +5651,8 @@
     const receipt=receiptMatches[0],stored=strictStoredReceiptPlan(receipt);
     if(stored.collectionType!=='employee_cash')throw new Error('只有員工現金代收可以撤銷繳回');
     if(stored.handoverStatus!=='completed')throw new Error('此員工代收款目前不是已繳回狀態，禁止重複撤銷');
-    const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止撤銷':'找不到對應應收帳款');
-    const ar=arMatches[0],beforeReceived=assertReceivableSettlementBaseline(ar).received,plan=receiptMutationPlan(receipt),now=new Date().toISOString();
+    const {ar,beforeReceived}=verifyEmployeeCashMovement(receipt);
+    const plan=receiptMutationPlan(receipt),now=new Date().toISOString();
     if(!plan.transaction||!plan.bank||plan.amount!==stored.cashAmount)throw new Error('員工代收繳回銀行流水無法唯一驗證，已停止撤銷');
     if(String(plan.transaction.id||'')!==String(receipt.handoverTransactionId||'')||String(plan.transaction.bankId||plan.transaction.bankAccountId||'')!==String(receipt.handoverBankId||''))throw new Error('員工代收繳回銀行流水與繳回欄位不一致，已停止撤銷');
     return executeReceiptMutationDraft(`撤銷員工代收繳回 ${ar.sourceNo||''}`,()=>{
@@ -11329,7 +11384,7 @@
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
-  Object.assign(rawStore,{employeeCashCollectionDate,businessDate});
+  Object.assign(rawStore,{employeeCashIdentity,employeeCashCollectionDate,businessDate});
   rawStore.receiptChangeIssue=receiptChangeIssue;
   rawStore.retentionReceiptChangeIssue=retentionReceiptChangeIssue;
   rawStore.payrollTransferIssue=payrollTransferIssue;
