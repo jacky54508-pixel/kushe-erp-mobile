@@ -185,9 +185,28 @@
     if(group.paymentEvidenceIssue)return window.KushePhase1.toast(group.paymentEvidenceIssue);
     if(payment){
       if(Number(payment.paymentAllocationVersion)===2)return window.KushePhase1.toast('新版來源式付款如需修改，請刪除後重新建立。');
+      let expectedSalarySnapshot;
+      try{
+        expectedSalarySnapshot=store.salaryEditSnapshot?.(payment.id);
+        if(!expectedSalarySnapshot)throw new Error('薪資付款核對功能尚未載入，請重新整理後再開啟。');
+      }catch(error){return window.KushePhase1.toast(error.message||String(error))}
       const token='salary-edit-'+payment.id+'-'+Date.now(),overlay=document.createElement('div');overlay.className='erp-detail-overlay';overlay.innerHTML=legacyPaymentForm(group,payment,state,token);document.body.appendChild(overlay);$$('[data-close-detail]',overlay).forEach((button)=>button.onclick=closeModal);
       const form=$('form',overlay),refresh=()=>{const amount=Math.max(0,Number($('[name="amount"]',form).value)||0),fee=Math.max(0,Number($('[name="fee"]',form).value)||0),company=$('[name="feePayer"]',form).value==='company';$('#salaryActualDebit',overlay).textContent=money(company?amount+fee:amount)};['amount','fee','feePayer'].forEach((name)=>$('[name="'+name+'"]',form).oninput=refresh);
-      form.onsubmit=async(event)=>{event.preventDefault();const button=$('button[type="submit"]',form);if(button.disabled)return;button.disabled=true;try{const fd=new FormData(form);await store.updateSalaryPayment(payment.id,{date:fd.get('date'),amount:fd.get('amount'),bankId:fd.get('bankId'),paymentMethod:fd.get('paymentMethod'),fee:fd.get('fee'),feePayer:fd.get('feePayer'),note:fd.get('note')})}catch(error){window.KushePhase1.toast(error.message||String(error));button.disabled=false;return}try{closeModal();expanded=group.key;render();const result=store.getLastStoreTransactionResult?.();if(result?.status==='COMMITTED_WITH_NOTIFICATION_WARNING')committedPresentationWarning();else window.KushePhase1.toast('歷史薪資付款已更新')}catch(error){committedPresentationWarning(error)}};return;
+      form.onsubmit=async(event)=>{
+        event.preventDefault();
+        const button=$('button[type="submit"]',form);
+        if(button.disabled)return;
+        button.disabled=true;
+        try{
+          if(store.salaryEditSnapshot(payment.id)!==expectedSalarySnapshot)
+            throw new Error('薪資付款或銀行紀錄已變更，已保留輸入。請核對付款歷程，取消後重新開啟。');
+          const fd=new FormData(form);
+          await store.updateSalaryPayment(payment.id,{expectedSalarySnapshot,date:fd.get('date'),amount:fd.get('amount'),
+            bankId:fd.get('bankId'),paymentMethod:fd.get('paymentMethod'),fee:fd.get('fee'),feePayer:fd.get('feePayer'),note:fd.get('note')});
+        }catch(error){window.KushePhase1.toast(error.message||String(error));button.disabled=false;return}
+        try{closeModal();expanded=group.key;render();const result=store.getLastStoreTransactionResult?.();if(result?.status==='COMMITTED_WITH_NOTIFICATION_WARNING')committedPresentationWarning();else window.KushePhase1.toast('歷史薪資付款已更新')}catch(error){committedPresentationWarning(error)}
+      };
+      return;
     }
     if(!window.KusheCommissionPicker)return window.KushePhase1.toast('抽成選取介面尚未完整載入，請重新整理後再操作。');
     const initialPlan=store.salaryPaymentPlan(group.key,[]);if(!initialPlan.allowed)return window.KushePhase1.toast(initialPlan.blockers[0]?.message||'此月份目前不可付款');
