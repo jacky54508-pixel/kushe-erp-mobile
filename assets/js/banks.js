@@ -91,16 +91,43 @@
     return row.category || row.type || '銀行交易';
   }
 
-  function counterpartyLabel(row) {
-    const party = customerCounterparty(row, row.customerName || row.vendorName || row.employeeName || '');
+  function counterpartyLabel(row, state) {
+    const party = customerCounterparty(row, row.customerName || row.vendorName || row.employeeName || '', state);
     const project = row.projectName || '';
     if (party && project && party !== project) return `<strong>${esc(party)}</strong><small>${esc(project)}</small>`;
     if (party || project) return `<strong>${esc(party || project)}</strong>`;
     return '<span class="bank-muted">—</span>';
   }
 
-  function descriptionLabel(row) {
-    return row.description || row.note || row.sourceNo || '—';
+  function cashIdentity(row,state) {
+    const label=store.employeeCashIdentity?.(row,state);
+    if (label) return label;
+    const employee=collection(state,'employees').find(e=>cleanId(e.id)===cleanId(row.collectorEmployeeId));
+    return {employee:employee?.name||row.collectorEmployeeName||'未指定員工',receipt:''};
+  }
+
+  function descriptionLabel(row, state=store.getState()) {
+    const original=row.description || row.note || row.sourceNo || '—';
+    // Present older handovers with the same identifiers, only if both sides agree.
+    if (row.category!=='員工代收繳回' || !store.employeeCashIdentity || !row.id ||
+        !row.receiptId || row.receiptId!==row.sourceId || row.sourceType!=='receivable_receipt') return original;
+    const matches=collection(state,'receipts').filter(r=>r.id===row.receiptId);
+    if (matches.length!==1 || collection(state,'bankTransactions').filter(t=>t.id===row.id).length!==1) return original;
+    const r=matches[0];
+    if (r.collectionType!=='employee_cash' || r.handoverStatus!=='completed' ||
+        r.bankTransactionId!==row.id || r.handoverTransactionId!==row.id ||
+        r.receivableId!==row.receivableId || r.handedOverAt!==row.date ||
+        !r.handoverBankId || [row.bankId,row.bankAccountId,r.bankId,r.bankAccountId].some(id=>id && id!==r.handoverBankId) ||
+        r.handoverBankId!==transactionBankId(row) || transactionDirection(row)!=='in' || r.amount!==row.amount ||
+        store.employeeCashRecordIssue?.(r,state)) return original;
+    const label=cashIdentity(r,state);
+    // A namesake may have joined since the posting. Refresh only the two
+    // system-generated formats and keep custom descriptions intact.
+    const generated=r.collectorEmployeeName+' 代收工程款繳回';
+    if (original===generated || original===generated+' · '+label.receipt)
+      return label.employee+' 代收工程款繳回 · '+label.receipt;
+    if (String(original).includes(label.receipt)) return original;
+    return original+' · '+label.employee+' · '+label.receipt;
   }
 
   function collection(state, key) {
@@ -589,6 +616,7 @@
       const {row,kind,id,matches,ar,tickets} = entry, tx = matches[0];
       const employeeCash = kind === 'receipt' && row.collectionType === 'employee_cash';
       const collected = employeeCash && store.employeeCashCollectionDate?.(row);
+      const custodyIssue = kind === 'receipt' && store.employeeCashRecordIssue?.(row,state,matches);
       const pending = employeeCash && row.handoverStatus === 'pending';
       const deduction = kind === 'receipt' && verifiedDeductionOnly(row);
       // A valid receipt can still prove principal when its bank link is bad.
@@ -599,6 +627,10 @@
         flag(entry,'conflict','代收日期缺漏、不一致或晚於今天，請核對原收款。');
       } else if (employeeCash && row.handedOverAt && row.handedOverAt < collected) {
         flag(entry,'conflict','繳回日期早於代收日期，請核對原收款及銀行入帳日。');
+      } else if (custodyIssue) {
+        flag(entry,'conflict',custodyIssue);
+      } else if (pending && cleanId(row.handoverBankId)) {
+        flag(entry,'conflict','待繳回的代收款已有繳回帳戶，請核對原收款及銀行入帳。');
       } else if (entry.invalidPrincipalDate) {
         flag(entry,'conflict','收款日期缺漏或無效，請核對原收款及銀行入帳日。');
       } else if (deduction && row.date > today) {
@@ -713,12 +745,15 @@
   function sourceReconciliationItem(state, row, kind, review) {
     const legacy = row?.legacy === true;
     const matches = review?.matches || sourceTransactions(state, row, kind);
-    const pending = kind === 'receipt' && row.collectionType === 'employee_cash' && row.handoverStatus === 'pending';
+    const employeeCash = kind==='receipt' && row.collectionType==='employee_cash';
+    const pending = employeeCash && row.handoverStatus === 'pending';
+    const identity = employeeCash ? cashIdentity(row,state) : null;
+    const collector = identity && [identity.employee,identity.receipt].filter(Boolean).join(' · ');
     if (pending && !matches.length && !review?.issue) {
-      const context=sourceContext(state,row,kind,null),employee=collection(state,'employees').find((item)=>cleanId(item.id)===cleanId(row.collectorEmployeeId)),collector=employee?.name||row.collectorEmployeeName||'未指定員工';
+      const context=sourceContext(state,row,kind,null);
       return finishReconciliationItem({id:`source:${kind}:${cleanId(row.id)}`,date:row.date||'',status:'employee-cash-pending',direction:'in',sourceKind:kind,sourceLabel:'員工現金代收',party:context.party,project:context.project,sourceNo:context.sourceNo,accountingAmount:store.receiptCashAmount?store.receiptCashAmount(row):store.num(row.cashAmount??row.amount),bankAmount:null,difference:null,description:`${collector} 代收現金，目前仍待繳回公司；這筆尚未產生銀行交易，屬正常待辦狀態。`,transactionIds:[],sourceId:cleanId(row.id),rawSourceType:'employee_cash_pending'});
     }
-    const employeeCashCompleted=kind==='receipt'&&row?.collectionType==='employee_cash'&&row?.handoverStatus==='completed',employee=employeeCashCompleted?collection(state,'employees').find((item)=>cleanId(item.id)===cleanId(row.collectorEmployeeId)):null,collector=employee?.name||row?.collectorEmployeeName||'未指定員工';
+    const employeeCashCompleted=employeeCash&&row.handoverStatus==='completed';
     const deduction = kind === 'receipt' && verifiedDeductionOnly(row);
     const expected = sourceBankAmount(row, kind);
     const bankTotal = matches.reduce((sum, transaction) => sum + transactionAmount(transaction), 0);
@@ -749,7 +784,7 @@
       accountingAmount: expected,
       bankAmount: matches.length ? bankTotal : null,
       difference: matches.length ? bankTotal - expected : null,
-      description: review?.issue ? review.issue.reason : status === 'duplicate' ? reconciliationDescription(status, row, kind, matches.length)
+      description: review?.issue ? (employeeCash ? '代收紀錄所列 '+collector+' · ' : '') + review.issue.reason : status === 'duplicate' ? reconciliationDescription(status, row, kind, matches.length)
         : conflict ? conflict : deduction ? '全額以客戶扣款沖銷，無銀行入帳。' : linkMismatch ? '銀行有這筆交易，但目前無法確認它對應哪筆帳務，請人工確認。' : employeeCashCompleted&&status==='normal' ? `${collector} 代收款已於 ${row.handedOverAt||transaction?.date||'—'} 繳回公司並完成入帳。` : reconciliationDescription(status, row, kind, matches.length, matches.length ? bankTotal - expected : null),
       transactionIds: matches.map((transactionRow) => cleanId(transactionRow.id)),
       sourceId: cleanId(row.id),
@@ -1046,7 +1081,7 @@
     return `<section class="bank-month-summary" aria-label="${esc(monthLabel(view.month))}銀行摘要">${cards.map(([label, amount, note, className = '', key]) => `<article class="${className}"${window.KusheKpi.attrs('banks.'+key,label)}><span>${esc(label)}</span><strong>${money(amount)}</strong><small>${esc(note)}</small></article>`).join('')}</section>`;
   }
 
-  function renderRows(view) {
+  function renderRows(view, state=store.getState()) {
     if (!view.rows.length) return '<tr><td colspan="9" class="billing-empty">此月份尚無銀行交易。</td></tr>';
     return view.rows.map(({ row, bank, direction }) => {
       const running = view.runningBalances.get(row);
@@ -1056,8 +1091,8 @@
         <td class="bank-date">${esc(row.date || '—')}</td>
         <td><span class="bank-direction ${directionClass}">${esc(directionText)}</span></td>
         <td><span class="bank-source">${esc(sourceLabel(row))}</span></td>
-        <td class="bank-counterparty">${counterpartyLabel(row)}</td>
-        <td class="bank-description">${esc(descriptionLabel(row))}</td>
+        <td class="bank-counterparty">${counterpartyLabel(row,state)}</td>
+        <td class="bank-description">${esc(descriptionLabel(row,state))}</td>
         <td class="num bank-income-amount">${direction === 'in' ? money(transactionAmount(row)) : '—'}</td>
         <td class="num bank-expense-amount">${direction === 'out' ? money(transactionAmount(row)) : '—'}</td>
         <td class="num bank-running-balance">${running === null || running === undefined ? '—' : money(running)}</td>
@@ -1073,7 +1108,7 @@
     </nav>`;
   }
 
-  function renderLedgerMobileCards(view) {
+  function renderLedgerMobileCards(view, state=store.getState()) {
     if (!view.rows.length) return '<p class="bank-ledger-mobile-empty">此月份尚無銀行交易。</p>';
     return view.rows.map(({ row, bank, direction }) => {
       const running = view.runningBalances.get(row);
@@ -1081,8 +1116,8 @@
       const directionClass = direction === 'in' ? 'is-income' : direction === 'out' ? 'is-expense' : 'is-unknown';
       return `<article class="bank-ledger-mobile-card" data-bank-transaction-id="${esc(row.id)}">
         <header class="bank-ledger-mobile-head"><div><span>日期</span><strong>${esc(row.date || '—')}</strong></div><span class="bank-direction ${directionClass}">${esc(directionText)}</span></header>
-        <div class="bank-ledger-mobile-primary"><div><span>來源</span><strong>${esc(sourceLabel(row))}</strong></div><div class="bank-counterparty"><span>對象／案場</span>${counterpartyLabel(row)}</div></div>
-        <div class="bank-ledger-mobile-description"><span>說明</span><p>${esc(descriptionLabel(row))}</p></div>
+        <div class="bank-ledger-mobile-primary"><div><span>來源</span><strong>${esc(sourceLabel(row))}</strong></div><div class="bank-counterparty"><span>對象／案場</span>${counterpartyLabel(row,state)}</div></div>
+        <div class="bank-ledger-mobile-description"><span>說明</span><p>${esc(descriptionLabel(row,state))}</p></div>
         <div class="bank-ledger-mobile-amounts">
           <div><span>收入</span><strong class="bank-income-amount">${direction === 'in' ? money(transactionAmount(row)) : '—'}</strong></div>
           <div><span>支出</span><strong class="bank-expense-amount">${direction === 'out' ? money(transactionAmount(row)) : '—'}</strong></div>
@@ -1112,9 +1147,9 @@
       <header class="project-section-title"><div><h2>${esc(monthLabel(selectedMonth))}交易明細</h2><p>共 ${view.rows.length} 筆；交易後餘額依日期、建立時間及系統編號穩定計算。</p></div></header>
       <div class="commission-table-wrap bank-ledger-scroll bank-ledger-desktop"><table class="commission-table bank-ledger-table">
         <thead><tr><th>日期</th><th>收／支</th><th>來源</th><th>對象／案場</th><th>說明</th><th class="num">收入</th><th class="num">支出</th><th class="num">交易後餘額</th><th>帳戶</th></tr></thead>
-        <tbody>${renderRows(view)}</tbody>
+        <tbody>${renderRows(view,state)}</tbody>
       </table></div>
-      <div class="bank-ledger-mobile-list" aria-label="銀行交易清單">${renderLedgerMobileCards(view)}</div>
+      <div class="bank-ledger-mobile-list" aria-label="銀行交易清單">${renderLedgerMobileCards(view,state)}</div>
     </section>`;
   }
 
@@ -1647,7 +1682,7 @@
     const data=store.getState(),month=selectedMonth,problems=bankPostingIssues(data),view=bankMonthView(data,month,data.banks,problems);
     if(['opening','closing'].includes(action))return {title:month+' 各銀行餘額明細',scope:'沿用月初＋本月收入－本月支出；不是修改銀行餘額。',columns:['銀行','月初餘額','本月收入','本月支出','期末餘額'],rows:data.banks.map(bank=>{const v=bankMonthView(data,month,[bank],problems);return {id:bank.id,cells:[bankName(bank),money(v.monthOpening),money(v.monthIncome),money(v.monthExpense),money(v.monthClosing)]}})};
     if(!['income','expense'].includes(action))return null;
-    return {title:month+' '+(action==='income'?'銀行收入':'銀行支出')+'流水',scope:'與銀行摘要同一月份及正式銀行帳戶；只查看，不新增入帳。',columns:['日期','銀行','來源','對象','案場','說明','金額'],rows:view.rows.filter(r=>r.direction===(action==='income'?'in':'out')).map(({row,bank})=>({id:row.id,cells:[row.date,bankName(bank),sourceLabel(row),customerCounterparty(row,row.customerName||row.vendorName||row.employeeName||'',data),row.projectName,descriptionLabel(row),money(transactionAmount(row))]}))};
+    return {title:month+' '+(action==='income'?'銀行收入':'銀行支出')+'流水',scope:'與銀行摘要同一月份及正式銀行帳戶；只查看，不新增入帳。',columns:['日期','銀行','來源','對象','案場','說明','金額'],rows:view.rows.filter(r=>r.direction===(action==='income'?'in':'out')).map(({row,bank})=>({id:row.id,cells:[row.date,bankName(bank),sourceLabel(row),customerCounterparty(row,row.customerName||row.vendorName||row.employeeName||'',data),row.projectName,descriptionLabel(row,data),money(transactionAmount(row))]}))};
   }});
   window.KusheKpi.register('reconciliation',{anchor:'.bank-reconciliation-summary,.bank-reconciliation-breakdown',active:()=>active,read(action){
     const v=bankReconciliationView(store.getState()),tests={issues:r=>r.statusGroup==='abnormal',history:r=>r.status==='history-pending','normal-group':r=>r.status==='normal'||r.status==='history-normal'};

@@ -1,0 +1,90 @@
+name: K81.7R employee cash custody and bank integrity
+on:
+  push:
+    branches: [codex/k81-7r-employee-cash-20261225]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  employee-cash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=661ab2d922947027e0d2c0938bf9c30a9fed639f
+          first=d98cec7199d9cce37a573af70aac362566b3f8df
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817r-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817r-paths"
+          .github/workflows/k817r-employee-cash.yml
+          .k817r-tests/banks.cjs
+          .k817r-tests/browser.py
+          .k817r-tests/display.cjs
+          .k817r-tests/integrity.cjs
+          assets/js/banks.js
+          assets/js/billing.js
+          assets/js/erp-store.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          151ec896521b3fbdc10a692981c0aec4e8c86ad1b7d1462a2e62fcf240b33631  .k817r-tests/banks.cjs
+          f7218fa72a2909d26f2a9cf7b41223c42e4a40615c957e2c6e5b439f7587e4f2  .k817r-tests/browser.py
+          389010123b98d6737d8702bf33f727f418bf7bd695f10e72852e87b5d176a763  .k817r-tests/display.cjs
+          785920859170087b1231e49c877b02698aa98ea31e4f62f3eb9e11669f798259  .k817r-tests/integrity.cjs
+          0b88192bf81c85bb9713bfc7e10a48f2ee7bd862bcfc27fc8da1f10d231910dc  assets/js/banks.js
+          d5d7d07af5d015cfed623c201fb0691964952045d81a5b4a799f1908c4f5e853  assets/js/billing.js
+          aa5332ef1471c4c6a73de711445acfe40b5ae36d1ce915a0e856baeb2c5ac65b  assets/js/erp-store.js
+          36fc9428425377b1c179298bf359339abbc83529d53fde794f99b3fea50d46ad  index.html
+          HASHES
+          for f in assets/js/{banks,billing,erp-store}.js .k817r-tests/*.cjs; do node --check "$f"; done
+          mkdir "$RUNNER_TEMP/k817r-parent"
+          git archive "$parent" assets/js .k46-tests/store_fixture.cjs .p41-k31-tests/fixture.py .p41-k30-tests/k30_fixture.py .p41-k28-tests/{k28_browser_store,k28_fixture}.py | tar -x -C "$RUNNER_TEMP/k817r-parent"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce K81.7Q findings with synthetic data on the parent
+        shell: bash
+        working-directory: ${{ runner.temp }}/k817r-parent
+        run: |
+          set -euo pipefail
+          for suite in "$GITHUB_WORKSPACE"/.k817r-tests/*.cjs; do node "$suite" --baseline; done
+      - name: Check deposits, rollbacks, broken links and employee identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k817r-tests/*.cjs; do node "$suite"; done
+      - name: Check handover and reversal with simulated desktop and mobile devices offline
+        run: python .k817r-tests/browser.py
+      - name: Run existing in-memory regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' .k81[1-6]*-tests/*.cjs .k817{a,c,d,f,h,j,l,n,p}-tests/*.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs .k50-tests/payment_calendar_store.cjs | xargs -r -P 3 -n 1 node
+      - name: Check monthly materials, subcontract expenses, invoices, posting dates and payroll
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k815-tests/browser.py .k816{x,m,t,u,y}-tests/browser.py .k817{a,c,d,f,h,j,l,n,p}-tests/browser.py; do
+            python "$suite"
+          done
