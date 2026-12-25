@@ -331,7 +331,7 @@
       const host=$(selector,$('#payrollApp'));$$('[data-salary-expand]',host||$('#payrollApp')).find(node=>node.dataset.salaryExpand===key)?.focus({preventScroll:true});
     });
     $$('[data-salary-edit]').forEach((button)=>button.onclick=()=>{const payment=state.salaryPayments.find((row)=>row.id===button.dataset.salaryEdit);if(payment)openPayment('',payment.id)});
-    $$('[data-salary-delete]').forEach((button)=>button.onclick=async()=>{if(!window.confirm('確定刪除此薪資付款？銀行支出會同步沖回。'))return;try{await store.deleteSalaryPayment(button.dataset.salaryDelete);render();window.KushePhase1.toast('薪資付款已刪除，銀行餘額已還原')}catch(error){window.KushePhase1.toast(error.message||String(error))}});
+    $$('[data-salary-delete]').forEach((button)=>button.onclick=async()=>{try{const id=button.dataset.salaryDelete,preview=store.reversalReview('deleteSalaryPayment',id,state);if(!window.confirm(preview.message))return;await store.deleteSalaryPayment(id,{expectedReversalSnapshot:preview.snapshot});render();window.KushePhase1.toast('薪資付款已刪除，銀行餘額已還原')}catch(error){window.KushePhase1.toast(error.message||String(error))}});
     window.KusheIcons?.render($('#payrollApp'));
   }
   function cancelNavigationFrame(){
