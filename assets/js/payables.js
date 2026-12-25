@@ -1503,6 +1503,9 @@
     if (row.materialIssue) return window.KushePhase1.toast(row.materialIssue);
     if (row.sourceType === 'material-monthly' && row.settlementStatus !== 'closed') return openMonthlySettlement(id);
     if (!row.outstanding) return window.KushePhase1.toast('此筆應付已付清');
+    let expectedPayableSnapshot;
+    try { expectedPayableSnapshot=store.payablePostingSnapshot?.(id); }
+    catch (error) { return window.KushePhase1.toast(error.message || String(error)); }
     closeModal();
     const token = `payment-${id}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const overlay = document.createElement('div');
@@ -1531,8 +1534,12 @@
       if(button.disabled || !checkSubcontract())return;
       button.disabled = true;
       try {
+        if (!expectedPayableSnapshot) throw new Error('付款核對功能尚未載入，本次未扣款。請先保留輸入再重新整理。');
+        const retry = store.getState().payments.some(payment => payment.idempotencyKey === token);
+        if (!retry && store.payablePostingSnapshot(id) !== expectedPayableSnapshot)
+          throw new Error('應付原單或付款紀錄已變更，本次未扣款。已保留輸入，請核對付款歷程，取消後重新開啟。');
         const fd = new FormData(form);
-        await store.addPayablePayment({expectedSubcontractSource,payableId:id,date:fd.get('date'),amount:fd.get('amount'),bankId:fd.get('bankId'),paymentMethod:fd.get('paymentMethod'),fee:fd.get('fee'),feePayer:fd.get('feePayer'),note:fd.get('note'),idempotencyKey:token});
+        await store.addPayablePayment({expectedPayableSnapshot,expectedSubcontractSource,payableId:id,date:fd.get('date'),amount:fd.get('amount'),bankId:fd.get('bankId'),paymentMethod:fd.get('paymentMethod'),fee:fd.get('fee'),feePayer:fd.get('feePayer'),note:fd.get('note'),idempotencyKey:token});
       } catch (error) {
         window.KushePhase1.toast(error.message || String(error));
         button.disabled = false;
