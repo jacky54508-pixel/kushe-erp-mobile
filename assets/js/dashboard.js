@@ -563,6 +563,12 @@
         if (!issues.has(month)) issues.set(month, []);
         issues.get(month).push(item);
       }
+      // Source-specific checks already account for a linked faulty credit.
+      // Standalone postings still need a cash-flow hold for a known period.
+      for (const item of credits.postingIssues || []) {
+        if (!item.month || issues.has(item.month)) continue;
+        issues.set(item.month,[{ref:item.sourceNo || item.id,reason:item.reason,periodOnly:true}]);
+      }
     } else {
       // A failed module load must not silently substitute modern receipts for deposits.
       for (const row of [...(data.receipts || []), ...(data.retentionReceipts || [])]) {
@@ -713,7 +719,12 @@
     const principalSources = { current: 0, prior: 0, retention: 0, review: 0 };
     const credits = window.KusheBanks?.receiptReview?.(data);
     const gaps = Array.from(credits?.gaps?.values() || []);
-    const missingIn = period => gaps.some(item=>item.months.includes(period));
+    const invalidPrincipalMonths = new Set();
+    for (const entry of credits?.byRow?.values() || []) {
+      if (entry.invalidPrincipalDate)
+        for (const key of entry.issue?.months || []) invalidPrincipalMonths.add(key);
+    }
+    const missingIn = period => invalidPrincipalMonths.has(period) || gaps.some(item=>item.months.includes(period));
     const principal = collectionPrincipalForMonth(data, month, principalSources);
     const collected = missingIn(month) ? NaN : principal;
     if (missingIn(month)) principalSources.review = NaN;
@@ -796,6 +807,7 @@
     return {
       data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP,
       cash, cashIssues,
+      periodReview: {retentionIssues:credits?.retentionIssues,postingIssues:credits?.postingIssues},
       deltas: {
         bank: { text: '即時', className: 'neutral' }, revenue: delta(verifiedRevenue, monthRevenue(data, prev)),
         collected: delta(collected, missingIn(prev) ? NaN : collectionPrincipalForMonth(data, prev)),
@@ -824,10 +836,11 @@
     $('#kpiGrid').innerHTML = cards.map(([label, value, key, module, tone, icon]) => `<button class="kpi-card tone-${tone}" type="button" data-module="${module}"><div class="kpi-top"><span class="kpi-icon"><i data-icon="${icon}"></i></span><div><span class="kpi-label">${escapeHtml(label)}</span><strong class="kpi-value">${money(value)}</strong></div></div><div class="kpi-meta"><span>${scopes[key] || '較上月'}</span><em class="${vm.deltas[key].className}">${vm.deltas[key].text}</em></div></button>`).join('');
     const review = $('#cashFlowReview');
     if (review) {
-      const items = vm.cashIssues || [];
+      const notice = window.KusheBanks?.periodNotice?.(vm.periodReview,vm.month) || '';
+      const items = (vm.cashIssues || []).filter(item=>!item.periodOnly);
       const line = item => escapeHtml([item.date, item.ref, item.reason].filter(Boolean).join(' · '));
-      review.hidden = !items.length;
-      review.innerHTML = !items.length ? '' : `<div data-cash-review role="status">
+      review.hidden = !items.length && !notice;
+      review.innerHTML = notice + (!items.length ? '' : `<div data-cash-review role="status">
         <div><strong>${escapeHtml(vm.month)} 淨現金流待核對</strong>
           <p>${line(items[0])}</p>
           ${items.length > 1 ? `<details><summary>另有 ${items.length-1} 筆待核對</summary>
@@ -836,7 +849,7 @@
         <div>${items.some(row=>row.payroll) ? '<button type="button" data-module="payroll">查薪資</button>' : ''}
           ${items.some(row=>row.receipt) ? '<button type="button" data-module="receivables">查應收帳款</button>' : ''}
           ${items.some(row=>!row.payroll&&!row.receipt) ? '<button type="button" data-module="payables">查應付帳款</button>' : ''}
-          <button type="button" data-module="banks">查銀行流水</button></div></div>`;
+          <button type="button" data-module="banks">查銀行流水</button></div></div>`);
     }
     const sources = $('#principalSources');
     if (sources) {
@@ -1059,7 +1072,14 @@
   window.KusheKpi.register('collection',{anchor:'#kpiGrid',read(action,options={}){
     if(action!=='month')return null;const data=dashboardData(),month=options.month||selectedMonth(),used=new Set(),rows=[];
     const review=window.KusheBanks?.receiptReview?.(data);
-    const add=(r,retention=false)=>{if(actualCollectionMonth(data,r,retention)!==month)return;const keys=collectionIdentityKeys(data,r,retention);if([...keys].some(k=>used.has(k)))return;keys.forEach(k=>used.add(k));const ar=data.receivables.find(a=>text(a.id)===text(r.receivableId))||{};const transaction=collectionTransaction(data,r,retention);rows.push({id:r.id,cells:[transaction?.date||r.date,ar.sourceNo,window.KuSheERPStore?.customerDisplayName?.(r,ar.customerName||'',data)??ar.customerName,ar.projectName,(retention?'保留款本金':'收款本金')+(review?.byRow.get(r)?.issue?' · 入帳待核對':''),money(r.amount)]})};
+    const sourceLabel = (row,retention,tx) => {
+      if (retention) return '保留款本金';
+      if (row.collectionType!=='employee_cash') return '收款本金';
+      const date = row.collectedAt || row.date || '待核對';
+      const deposit = row.handoverStatus==='completed' ? '繳回入帳日 '+(tx?.date || row.handedOverAt || '待核對') : '待繳回';
+      return '員工代收 · 代收日 '+date+' · '+deposit;
+    };
+    const add=(r,retention=false)=>{if(actualCollectionMonth(data,r,retention)!==month)return;const keys=collectionIdentityKeys(data,r,retention);if([...keys].some(k=>used.has(k)))return;keys.forEach(k=>used.add(k));const ar=data.receivables.find(a=>text(a.id)===text(r.receivableId))||{};const transaction=collectionTransaction(data,r,retention);rows.push({id:r.id,cells:[transaction?.date||r.date,ar.sourceNo,window.KuSheERPStore?.customerDisplayName?.(r,ar.customerName||'',data)??ar.customerName,ar.projectName,sourceLabel(r,retention,transaction)+(review?.byRow.get(r)?.issue?' · 入帳待核對':''),review?.byRow.get(r)?.invalidPrincipalDate?'待核對':money(r.amount)]})};
     data.receipts.forEach(r=>add(r));(data.retentionReceipts||[]).forEach(r=>add(r,true));rows.push(...kpiLegacyCollectionRows(data,month));
     for (const [id,issue] of review?.gaps || []) {
       if (!issue.months.includes(month)) continue;
@@ -1067,7 +1087,7 @@
       rows.push({cells:[issue.date,ar.sourceNo,window.KuSheERPStore?.customerDisplayName?.(ar,ar.customerName||'',data)??ar.customerName,
         ar.projectName,'收款明細與銀行流水缺漏','待核對']});
     }
-    return {title:month+' 實收本金來源',scope:'沿用報表既有正式來源辨識與銀行日期月份；本金與銀行扣除手續費後的入帳額不同。',columns:['入帳／收款日期','請款單','客戶','案場','來源','本金'],rows};
+    return {title:month+' 實收本金來源',scope:'依銀行入帳月列示本金。員工代收待繳回時按代收月，繳回後按入帳月。銀行實際入帳另扣手續費。',columns:['入帳／收款日期','請款單','客戶','案場','來源','本金'],rows};
   }});
 
 }());
