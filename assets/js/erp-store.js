@@ -5053,7 +5053,20 @@
     if(employeeMatches.length!==1)throw new Error(employeeMatches.length?'代收員工資料不唯一':'請選擇有效的代收員工');
     const employee=employeeMatches[0],employeeName=String(employee.name||'').trim();
     if(!employeeName)throw new Error('代收員工姓名不可空白');
-    if(existingReceipt?.collectorEmployeeName&&String(existingReceipt.collectorEmployeeName)!==employeeName)throw new Error('既有代收員工姓名與員工主檔不一致，已停止操作');
+    if(!employeeId)throw new Error('代收員工編號不可空白，請先核對');
+    if(existingReceipt){
+      // Check the recorded name against its own ID, never against a replacement.
+      const priorId=String(existingReceipt.collectorEmployeeId||'');
+      const original=priorId===employeeId?employeeMatches:(sourceState.employees||[]).filter(row=>String(row.id||'')===priorId);
+      if(!priorId||original.length!==1)throw new Error('原代收員工無法唯一確認，請先核對');
+      const priorName=String(original[0].name||'').trim();
+      if(existingReceipt.collectorEmployeeName&&String(existingReceipt.collectorEmployeeName)!==priorName)
+        throw new Error('既有代收員工姓名與員工主檔不一致，已停止操作');
+      if(priorId!==employeeId&&(!existingReceipt.collectorEmployeeName||existingReceipt.handoverStatus!=='pending'))
+        throw new Error('原代收員工或繳回狀態未能確認，無法更換代收員工');
+      if(hasOwn(values,'expectedCollectorName')&&values.expectedCollectorName!==employeeName)
+        throw new Error('所選代收員工資料已變動，請重新開啟核對');
+    }
     const collectedAt=String(hasDefinedReceiptInput(values,'collectedAt')?values.collectedAt:existingReceipt?.collectedAt||values.date||existingReceipt?.date||businessDate()).trim();
     const handoverStatus=String(existingReceipt?.handoverStatus||values.handoverStatus||'pending');
     if(!['pending','completed'].includes(handoverStatus)||handoverStatus==='completed'&&!allowCompleted)throw new Error('員工代收繳回狀態不可由一般收款流程修改');
@@ -5348,7 +5361,13 @@
     const retentionReceipts=state.retentionReceipts.filter(r=>r.receivableId===ar.id||r.billingId&&r.billingId===ar.billingId);
     const currentReversals=(state.meta.receiptReversals||[]).filter(row=>row.receivableId===String(ar.id));
     const reversals=(state.meta.retentionReceiptReversals||[]).filter(row=>row.receivableId===String(ar.id));
-    return storeStateFingerprint({ar,receipts:(state.receipts||[]).filter(r=>String(r.receivableId)===String(ar.id)),retentionReceipts,billings:receivableBillingCandidates(ar),...(allowances.length?{allowances}:{}),...(reversals.length?{reversals}:{}),...(currentReversals.length?{currentReversals}:{})});
+    const receipts=(state.receipts||[]).filter(r=>String(r.receivableId)===String(ar.id));
+    const rows=[...receipts,...retentionReceipts];
+    const ids=new Set(rows.flatMap(r=>[r.id,r.retentionReceiptId]).filter(Boolean).map(String));
+    const links=new Set(rows.flatMap(r=>[r.bankTransactionId,r.handoverTransactionId]).filter(Boolean).map(String));
+    const credits=(state.bankTransactions||[]).filter(tx=>links.has(String(tx.id))||
+      [tx.sourceId,tx.receiptId,tx.retentionReceiptId].some(id=>id&&ids.has(String(id))));
+    return storeStateFingerprint({ar,receipts,retentionReceipts,credits,billings:receivableBillingCandidates(ar),...(allowances.length?{allowances}:{}),...(reversals.length?{reversals}:{}),...(currentReversals.length?{currentReversals}:{})});
   }
   function requireChequeSnapshot(ar,expected) {
     if(typeof expected!=='string'||expected!==receivableChequeSnapshot(ar.id))throw new Error('此筆應收或支票資料已變動；請保留輸入、取消後重新開啟核對');
@@ -5511,6 +5530,7 @@
     requireStoreTransactionDraft();
     const receiptMatches=state.receipts.filter((row)=>String(row.id||'')===String(id||''));if(receiptMatches.length!==1)throw new Error(receiptMatches.length?'收款紀錄編號不唯一，已停止修改':'找不到收款紀錄');const receipt=receiptMatches[0];
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止修改':'找不到對應應收帳款');const ar=arMatches[0],storedPlan=strictStoredReceiptPlan(receipt);if(storedPlan.collectionType==='employee_cash'&&storedPlan.handoverStatus==='completed')throw new Error('已繳回員工代收款不可由一般收款編輯修改');const baseline=assertReceivableSettlementBaseline(ar),input=receiptInputPlan(values,receipt);
+    if(hasOwn(values,'expectedSnapshot'))requireChequeSnapshot(ar,values.expectedSnapshot);
     if(storedPlan.deductionAmount>0||input.deductionAmount>0)strictReceivableBillingRelation(ar,receipt);
     const issue=receiptChangeIssue(id);if(issue)throw new Error(issue);
     if(input.paymentMethod==='支票'&&storedPlan.paymentMethod!=='支票')throw new Error('已入帳收款不可直接改為待兌現支票');
@@ -5716,9 +5736,24 @@
     syncRetentionSummary(ar,billing,now);
     persist(`收回保留款 ${ar.sourceNo}`);return receipt;
   }
+  // A broken link must not turn a cleared cheque into an editable bank transfer.
+  // Look in both directions, including historical receipt IDs and bank-only evidence.
+  function retentionReceiptChangeIssue(id,data=state) {
+    const {rows,txs}=reversalEvidence(data,'deleteRetentionReceipt',id);
+    if(rows.length!==1)return '保留款收回紀錄無法唯一確認，請先核對';
+    const receipt=rows[0];
+    const ids=new Set([receipt.id,receipt.retentionReceiptId].filter(Boolean).map(String));
+    const links=new Set([receipt.bankTransactionId,...txs.map(tx=>tx.id)].filter(Boolean).map(String));
+    const evidence=row=>row.chequeId||row.chequeNumber||row.chequeDueDate||row.chequeReceivedDate||chequeText(row.paymentMethod)==='支票';
+    const linked=ar=>Array.isArray(ar.receivableCheques)&&ar.receivableCheques.some(q=>q&&(
+      ids.has(String(q.receiptId||''))||ids.has(String(q.retentionReceiptId||''))||links.has(String(q.bankTransactionId||''))));
+    if(evidence(receipt)||txs.some(evidence)||(data.receivables||[]).some(linked))
+      return '可能涉及已兌現保留款支票，請先核對票據、收回紀錄與銀行流水，禁止直接修改或刪除';
+    return '';
+  }
   function protectRetentionCheque(receipt) {
-    if(receipt.chequeId||state.receivables.some(ar=>ar.id===receipt.receivableId&&chequeList(ar).some(c=>c.purpose==='retention'&&c.receiptId===receipt.id)))
-      throw new Error('已兌現保留款支票須保留票據、收回與銀行關聯，禁止直接修改或刪除');
+    const issue=retentionReceiptChangeIssue(receipt.retentionReceiptId||receipt.id);
+    if(issue)throw new Error(issue);
   }
   function updateRetentionReceipt(id, values = {}) {
     requireStoreTransactionDraft();
@@ -6456,6 +6491,10 @@
   async function updatePayablePayment(id, values={}) {
     requireStoreTransactionDraft();const paymentMatches=state.payments.filter((row)=>String(row.id||'')===String(id||''));if(paymentMatches.length!==1)throw new Error(paymentMatches.length?'付款紀錄編號不唯一，已停止修改':'找不到付款紀錄');const payment=paymentMatches[0];if(payment.legacy)throw new Error('歷史付款紀錄不可直接修改');
     const payableMatches=state.payables.filter((row)=>String(row.id||'')===String(payment.payableId||''));if(payableMatches.length!==1)throw new Error(payableMatches.length?'對應應付帳款不唯一，已停止修改':'找不到這筆應付帳款');const payable=payableMatches[0];
+    // Compare against the payment's current owner inside the transaction.
+    // The snapshot includes the bill ID, its instalments, bank links and reversals.
+    if(hasOwn(values,'expectedPayableSnapshot') && values.expectedPayableSnapshot!==payablePostingSnapshot(payable.id))
+      throw storeError('應付原單或付款紀錄已變更，本次未修改。請保留輸入並重新開啟核對。','STALE_PAYABLE_EDIT');
     requireClosedMonthlyMaterialPayable(payable);
     requireSubcontractPaymentSource(payable, values);
     requireInputInvoiceReview({kind:'payment',payableId:payable.id});
@@ -7285,8 +7324,21 @@
     const {bank}=bankWriteBaseline(values,'expense');const now=new Date().toISOString(),payment={id:uid(),idempotencyKey:idempotencyKey||uid(),requestFingerprint:replay.requestFingerprint,paymentAllocationVersion:2,payrollId:payroll.id,date:replay.date,amount,baseAmount,commissionAmount,commissionSelectionKeys:commissionAmount>0?[...plan.selectionKeys]:[],fee,feePayer,actualDebit,bankId:bank.id,bankAccountId:bank.id,paymentMethod:values.paymentMethod||'銀行轉帳',note:String(values.note||''),createdAt:now,updatedAt:now};
     state.salaryPayments.unshift(payment);syncSalaryBankTransaction(payment,payroll,now);syncSalarySummary(payroll,now);persist(`新增薪資付款 ${payroll.month||''}`);return payment;
   }
+  // Only the employee/month being edited and this payment's debit matter here.
+  // A change to the bank's overall balance is not an edit to the salary transfer.
+  function salaryEditSnapshot(id) {
+    const {rows,txs}=reversalEvidence(state,salaryLedger.writer,id);
+    if(rows.length!==1||txs.length!==1)throw new Error('薪資付款或銀行流水無法唯一確認，請先核對。');
+    const sources=state.payroll.filter(row=>String(row.id)===String(rows[0].payrollId));
+    if(sources.length!==1)throw new Error('薪資來源無法唯一確認，請先核對。');
+    const records=payrollGroupRows(sources[0]),history=salaryPaymentSummary(sources[0]).history;
+    return storeStateFingerprint({id,records,history,txs});
+  }
   async function updateSalaryPayment(id, values={}) {
-    requireStoreTransactionDraft();const payment=state.salaryPayments.find((row)=>row.id===id);if(!payment)throw new Error('找不到薪資付款紀錄');if(Number(payment.paymentAllocationVersion)===2)throw new Error('新版來源式薪資付款不可直接修改；請刪除後重新建立，避免日薪／抽成來源失配。');const payroll=state.payroll.find((row)=>row.id===payment.payrollId);if(!payroll)throw new Error('找不到薪資紀錄');const summary=salaryPaymentSummary(payroll),otherPaid=summary.history.filter((row)=>row!==payment).reduce((sum,row)=>sum+num(row.amount),0),amount=Math.round(num(values.amount));if(amount>num(payment.amount))throw new Error('舊式薪資付款不可增加金額；如需新增付款請使用新版來源式付款。');const fee=values.fee===undefined?num(payment.fee):Math.max(0,Math.round(num(values.fee))),feePayer=(values.feePayer===undefined?payment.feePayer:values.feePayer)==='recipient'?'recipient':'company',actualDebit=feePayer==='company'?amount+fee:amount,bankId=String(values.bankAccountId||values.bankId||'');if(amount<=0||otherPaid+amount>summary.total)throw new Error('本次付款不可超過未付薪資');if(feePayer==='recipient'&&fee>amount)throw new Error('員工負擔的手續費不可高於本次付款');if(!state.banks.some((row)=>row.id===bankId))throw new Error('請選擇薪資付款銀行帳戶');
+    requireStoreTransactionDraft();
+    if(hasOwn(values,'expectedSalarySnapshot')&&values.expectedSalarySnapshot!==salaryEditSnapshot(id))
+      throw storeError('薪資付款或銀行紀錄已變更，本次未修改。請核對付款歷程，取消後重新開啟。','STALE_SALARY_EDIT');
+    const payment=state.salaryPayments.find((row)=>row.id===id);if(!payment)throw new Error('找不到薪資付款紀錄');if(Number(payment.paymentAllocationVersion)===2)throw new Error('新版來源式薪資付款不可直接修改；請刪除後重新建立，避免日薪／抽成來源失配。');const payroll=state.payroll.find((row)=>row.id===payment.payrollId);if(!payroll)throw new Error('找不到薪資紀錄');const summary=salaryPaymentSummary(payroll),otherPaid=summary.history.filter((row)=>row!==payment).reduce((sum,row)=>sum+num(row.amount),0),amount=Math.round(num(values.amount));if(amount>num(payment.amount))throw new Error('舊式薪資付款不可增加金額；如需新增付款請使用新版來源式付款。');const fee=values.fee===undefined?num(payment.fee):Math.max(0,Math.round(num(values.fee))),feePayer=(values.feePayer===undefined?payment.feePayer:values.feePayer)==='recipient'?'recipient':'company',actualDebit=feePayer==='company'?amount+fee:amount,bankId=String(values.bankAccountId||values.bankId||'');if(amount<=0||otherPaid+amount>summary.total)throw new Error('本次付款不可超過未付薪資');if(feePayer==='recipient'&&fee>amount)throw new Error('員工負擔的手續費不可高於本次付款');if(!state.banks.some((row)=>row.id===bankId))throw new Error('請選擇薪資付款銀行帳戶');
     requireSalaryEvidence(payroll,num(payment.amount)-amount);
     const plan=salaryPaymentDeletionPlan(payment);
     const date=actualPostingDate(values.date,'付款日期',payment.date??'');
@@ -11279,6 +11331,7 @@
   // K33 RETENTION EXPORTS END
   Object.assign(rawStore,{employeeCashCollectionDate,businessDate});
   rawStore.receiptChangeIssue=receiptChangeIssue;
+  rawStore.retentionReceiptChangeIssue=retentionReceiptChangeIssue;
   rawStore.payrollTransferIssue=payrollTransferIssue;
   rawStore.commissionSourceReviews=commissionSourceReviews;
   rawStore.dailyAttendanceReviews=dailyAttendanceReviews;
@@ -11291,6 +11344,7 @@
   Object.assign(rawStore,{materialMonthlySettlementPreview,closeMaterialMonthlySettlement,materialPaymentIssue});
   Object.assign(rawStore,{manualPaymentIssue,manualDebitIssue,reversalReview});
   rawStore.payablePostingSnapshot=payablePostingSnapshot;
+  rawStore.salaryEditSnapshot=salaryEditSnapshot;
   const publicStore={
     getState:()=>publishedState,
     assertRetentionReversalHistory,assertReceiptReversalHistory,assertPaymentReversalHistory,

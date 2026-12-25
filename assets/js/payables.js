@@ -1564,6 +1564,9 @@
     if(!payable)return;
     const row=payableView(payable,state);
     if(row.materialIssue)return window.KushePhase1.toast(row.materialIssue);
+    let expectedPayableSnapshot;
+    try { expectedPayableSnapshot=store.payablePostingSnapshot?.(payable.id); }
+    catch (error) { return window.KushePhase1.toast(error.message || String(error)); }
     const otherPaid=state.payments.filter((item)=>item!==payment&&item.payableId===payable.id).reduce((sum,item)=>sum+store.num(item.amount),0),maximum=Math.max(0,row.amount-otherPaid),selectedBank=payment.bankAccountId||payment.bankId||'';
     closeModal();
     const overlay=document.createElement('div');overlay.className='erp-detail-overlay';
@@ -1573,7 +1576,38 @@
     ['amount','fee','feePayer'].forEach((name)=>{$(`[name="${name}"]`,form).oninput=refresh});
     const expectedSubcontractSource=store.subcontractPaymentSnapshot?.(payable);
     const checkSubcontract=bindSubcontractReview(form,{kind:'editPayment',payableId:payable.id,paymentId:id,expectedSubcontractSource});
-    form.onsubmit=async(event)=>{event.preventDefault();const button=$('button[type="submit"]',form);if(button.disabled||!checkSubcontract())return;button.disabled=true;try{const fd=new FormData(form);await store.updatePayablePayment(id,{expectedSubcontractSource,date:fd.get('date'),amount:fd.get('amount'),bankId:fd.get('bankId'),paymentMethod:fd.get('paymentMethod'),fee:fd.get('fee'),feePayer:fd.get('feePayer'),note:fd.get('note')})}catch(error){window.KushePhase1.toast(error.message||String(error));button.disabled=false;return}try{closeModal();render();setTimeout(()=>toggleDetail(payable.id),0);const result=store.getLastStoreTransactionResult?.();if(result?.status==='COMMITTED_WITH_NOTIFICATION_WARNING')committedPresentationWarning();else window.KushePhase1.toast('付款與銀行交易已同步更新')}catch(error){committedPresentationWarning(error)}};
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const button = $('button[type="submit"]',form);
+      if (button.disabled || !checkSubcontract()) return;
+      button.disabled = true;
+      try {
+        if (!expectedPayableSnapshot || typeof store.payablePostingSnapshot !== 'function')
+          throw new Error('付款核對功能尚未載入，本次未修改。請先保留輸入再重新整理。');
+        if (store.payablePostingSnapshot(payable.id) !== expectedPayableSnapshot)
+          throw new Error('應付原單或付款紀錄已變更，本次未修改。已保留輸入，請核對付款歷程，取消後重新開啟。');
+        const fd = new FormData(form);
+        await store.updatePayablePayment(id,{
+          expectedPayableSnapshot,expectedSubcontractSource,
+          date:fd.get('date'),amount:fd.get('amount'),bankId:fd.get('bankId'),paymentMethod:fd.get('paymentMethod'),
+          fee:fd.get('fee'),feePayer:fd.get('feePayer'),note:fd.get('note')
+        });
+      } catch (error) {
+        window.KushePhase1.toast(error.message || String(error));
+        button.disabled = false;
+        return;
+      }
+      try {
+        closeModal();
+        render();
+        setTimeout(() => toggleDetail(payable.id), 0);
+        const result = store.getLastStoreTransactionResult?.();
+        if (result?.status==='COMMITTED_WITH_NOTIFICATION_WARNING') committedPresentationWarning();
+        else window.KushePhase1.toast('付款與銀行交易已同步更新');
+      } catch (error) {
+        committedPresentationWarning(error);
+      }
+    };
   }
   async function activate() {
     active = true;
