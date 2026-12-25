@@ -5493,6 +5493,9 @@
     }
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(values.receivableId||''));
     if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止新增':'找不到對應應收帳款');
+    // Let a verified retry return its original receipt. Only a new posting
+    // must still match the evidence shown when its form was opened.
+    if(values.expectedSnapshot!==undefined)requireChequeSnapshot(arMatches[0],values.expectedSnapshot);
     const ar=arMatches[0],baseline=assertReceivableSettlementBaseline(ar),input=receiptInputPlan(values),outstanding=baseline.outstanding;
     verifyPriorReceiptCredits(ar,false);
     if(input.deductionAmount>0)strictReceivableBillingRelation(ar);
@@ -5688,14 +5691,14 @@
     if(idempotencyKey&&reversalRows(state,retentionLedger).some(row=>row.idempotencyKey===idempotencyKey))
       throw storeError('這筆保留款已沖回，未再次入帳。若為新收款，請核對後重新開啟收保留款。','RETENTION_RECEIPT_REVERSED');
     const replay=paymentReplay('retention',state.retentionReceipts,values);
-    if(replay.existing){
-      if(ticket)throw new Error('此支票已有收回紀錄，禁止重複入帳');
-      return replay.existing;
-    }
-    const ar=state.receivables.find((row)=>row.id===values.receivableId);if(!ar)throw new Error('找不到對應應收帳款');
-    const billing=state.billings.find((row)=>row.id===ar.billingId||String(row.number||'')===String(ar.sourceNo||''));
+    if(replay.existing&&ticket)throw new Error('此支票已有收回紀錄，禁止重複入帳');
+    const receivableId=replay.existing?.receivableId??values.receivableId;
+    const ar=state.receivables.find(row=>row.id===receivableId);if(!ar)throw new Error('找不到對應應收帳款');
     verifyPriorReceiptCredits(ar,true);
     const {retentionAmount,retentionReceived}=retentionWriteBaseline(ar);
+    // Check the ledger even on retries. Only new postings need the pre-payment snapshot and available balance.
+    if(replay.existing)return replay.existing;
+    const billing=state.billings.find((row)=>row.id===ar.billingId||String(row.number||'')===String(ar.sourceNo||''));
     if(values.expectedSnapshot!==undefined)requireChequeSnapshot(ar,values.expectedSnapshot);
     const reserved=pendingChequeAmount(ar,ticket?.id,'retention');
     const remaining=Math.max(0,retentionAmount-retentionReceived-reserved),settlement=incomeSettlement(values.amount,values.fee,values.feePayer),{amount,fee,feePayer,netAmount}=settlement;
@@ -6259,6 +6262,21 @@
   }
   const isSubcontractCategory = row => ['外包','外包/協力廠商','協力廠商'].includes(clean(row.category).normalize('NFKC'));
   // A short-lived form token only. Never write it to the payment or bank ledger.
+  // A replacement instalment can leave bill.paid unchanged. Bind the form to
+  // this bill's evidence, including add-then-reverse cycles, not bank totals.
+  function payablePostingSnapshot(payableId) {
+    const id=String(payableId||'');
+    const bills=state.payables.filter(row=>String(row.id)===id);
+    if(!id||bills.length!==1)throw new Error('應付原單無法唯一確認，請重新核對。');
+    const payments=state.payments.filter(row=>String(row.payableId)===id);
+    const reversals=reversalRows(state,payableLedger).filter(row=>row.payableId===id);
+    const ids=new Set(payments.map(row=>row.id).filter(Boolean).map(String));
+    const links=new Set(payments.map(row=>row.bankTransactionId).filter(Boolean).map(String));
+    const debits=state.bankTransactions.filter(tx=>
+      String(tx.payableId||'')===id || links.has(String(tx.id)) || ids.has(String(tx.paymentId||'')) ||
+      ids.has(String(tx.sourceId||'')) || (tx.sourceType==='payable'&&String(tx.sourceId||'')===id));
+    return storeStateFingerprint({bill:bills[0],payments,debits,reversals});
+  }
   function subcontractPaymentSnapshot(bill) {
     return isSubcontractCategory(bill)
       ? JSON.stringify([bill.id, bill.sourceType, bill.sourceId, bill.vendor, bill.project, bill.date,
@@ -6385,6 +6403,10 @@
     const idempotencyKey = String(values.idempotencyKey || '').trim();
     rejectReversedPayment(payableLedger,idempotencyKey);
     const replay=paymentReplay('payable',state.payments,values);if(replay.existing)return replay.existing;
+    // An exact retry above is already committed. New intents must still match
+    // the displayed state after acquiring the transaction lock.
+    if(hasOwn(values,'expectedPayableSnapshot') && values.expectedPayableSnapshot!==payablePostingSnapshot(values.payableId))
+      throw storeError('應付原單或付款紀錄已變更，本次未扣款。請保留輸入，重新開啟原單核對。','STALE_PAYABLE_POSTING');
     values={...values,bankId:values.bankAccountId||values.bankId};
     const payable = state.payables.find((row) => row.id === values.payableId);
     if (!payable) throw new Error('找不到這筆應付帳款');
@@ -7315,8 +7337,8 @@
       if(prior.length!==1||old.employeeId!==employeeId||JSON.stringify(keys)!==JSON.stringify(requestedSelectionKeys)||
         paymentIntentFingerprint('project',old)!==intent||hasAccountingValue(values,'amount')&&strictReceiptMoney(values.amount,'抽成付款')!==old.amount)
         throw storeError('相同抽成付款識別碼的內容不一致，請先核對原付款','IDEMPOTENCY_CONFLICT');
-      requireSettlementSalaryEvidence(old);
-      projectDebitPlan(old);
+      const {transaction}=projectDebitPlan(old);
+      requireProjectSettlementEvidence(old,transaction,false);
       return old;
     }
     const preview=projectCommissionSettlementPreview(employeeId,projectId,selections);
@@ -7347,9 +7369,9 @@
   }
   // Reconcile the whole transfer before deriving the list of months to
   // refresh. A missing share can otherwise hide its own payroll summary.
-  function requireProjectReversalEvidence(settlement,tx) {
+  function requireProjectSettlementEvidence(settlement,tx,reversing) {
     const issue=payrollTransferIssue(settlement,tx,'commission');
-    if(issue)throw new Error('案場抽成撤銷前請先核對。'+issue);
+    if(issue)throw new Error((reversing?'案場抽成撤銷前請先核對。':'案場抽成重送前請先核對。')+issue);
     const {allocations,employeeId,projectId,sourceCommissionIds}=settlement;
     const invalid='案場抽成的來源、分攤或薪資引用不符，請先核對。';
     if(!Array.isArray(allocations)||!allocations.length)throw new Error(invalid);
@@ -7377,14 +7399,14 @@
     if(state.payroll.some(row=>row.paymentTransactionId===tx.id &&
         (payrollEmployeeId(row)!==employeeId || (row.employeeId && row.employeeId!==employeeId) ||
          !months.has(row.month))))throw new Error(invalid);
-    requireSettlementSalaryEvidence(settlement,true);
+    requireSettlementSalaryEvidence(settlement,reversing);
     return [...months];
   }
   async function deleteProjectCommissionSettlement(id) {
     requireStoreTransactionDraft();
     const settlement=(state.commissionSettlements||[]).find((row)=>String(row.id)===String(id||''));if(!settlement)throw new Error('找不到案場抽成結算紀錄');
     const settlementId=String(settlement.id),{transaction,bank}=projectDebitPlan(settlement);
-    const months=requireProjectReversalEvidence(settlement,transaction),now=new Date().toISOString();
+    const months=requireProjectSettlementEvidence(settlement,transaction,true),now=new Date().toISOString();
     rememberReversal(settlement,now,projectLedger);
     adjustBankExpense(bank,-num(settlement.actualDebit),now);state.bankTransactions=state.bankTransactions.filter((row)=>row!==transaction);state.commissionSettlements=state.commissionSettlements.filter((row)=>row!==settlement);
     months.forEach((month)=>{const payroll=state.payroll.find((row)=>payrollEmployeeId(row)===String(settlement.employeeId||settlement.employee||'')&&String(row.month||'')===month);if(payroll)syncSalarySummary(payroll,now)});
@@ -11268,6 +11290,7 @@
   rawStore.materialLineAmount=materialLineAmount;
   Object.assign(rawStore,{materialMonthlySettlementPreview,closeMaterialMonthlySettlement,materialPaymentIssue});
   Object.assign(rawStore,{manualPaymentIssue,manualDebitIssue,reversalReview});
+  rawStore.payablePostingSnapshot=payablePostingSnapshot;
   const publicStore={
     getState:()=>publishedState,
     assertRetentionReversalHistory,assertReceiptReversalHistory,assertPaymentReversalHistory,
