@@ -378,6 +378,28 @@
     return '';
   }
 
+  // The payment method alone also occurs on historical manual receipts.
+  function unlinkedChequeCredit(tx) {
+    return !cleanId(tx.sourceType) && transactionDirection(tx)==='in' &&
+      (tx.chequeId || (tx.chequeNumber && tx.chequeDueDate) ||
+       (tx.paymentMethod==='支票' && tx.receivableId && tx.billingId &&
+        (tx.chequeDueDate || ['應收收款','保留款收回'].includes(tx.category))));
+  }
+  function chequeEvidence(row) {
+    return row.chequeId || row.chequeNumber || row.chequeDueDate || row.chequeReceivedDate ||
+      (row.paymentMethod === '支票' && /^(retention-)?cheque-clear-./.test(row.idempotencyKey));
+  }
+
+  // Stored confirmation dates only identify other periods to review. They
+  // never replace a posting date or assign cash to a different month.
+  function confirmationDate(fingerprint) {
+    if (typeof fingerprint !== 'string') return '';
+    try {
+      const date = JSON.parse(fingerprint)?.date;
+      return typeof date === 'string' && isValidHistoryDate(date) ? date : '';
+    } catch (_) { return ''; }
+  }
+
   // Compare the stored cash principal (not the settlement including deductions)
   // with one bank credit. Old rows may omit aliases; current writers emit them.
   function receiptCreditIssue(state, row, kind, tx, ar, tickets) {
@@ -417,7 +439,7 @@
           row.netAmount !== net || tx.amount !== net || tx.actualCredit !== net ||
           tx.netAmount !== net || tx.receiptAmount !== principal || tx.fee !== fee || !tx.feePayer)))
       return '收款本金、手續費或銀行實際入帳金額不符';
-    if (row.chequeId || tx.chequeId || tickets.length) {
+    if (chequeEvidence(row) || chequeEvidence(tx) || tickets.length) {
       const q = tickets[0];
       if (tickets.length !== 1 || q.status !== 'cleared' || q.id !== row.chequeId || q.id !== tx.chequeId ||
           q.receiptId !== row.id || q.bankTransactionId !== tx.id || q.clearedDate !== tx.date ||
@@ -526,9 +548,11 @@
     const retention = review?.retentionIssues || [];
     const postings = (review?.postingIssues || []).filter(p =>
       !month || !p.month || p.month===month || (ledger && p.month<month));
-    const all = [...retention,...postings];
+    const cheques = (review?.chequeIssues || []).filter(p =>
+      !month || !p.months.length || p.months.includes(month));
+    const all = [...retention,...postings,...cheques];
     if (!all.length) return '';
-    const line = p => esc([p.month || '月份未定', p.sourceNo || p.id, p.reason].filter(Boolean).join(' · '));
+    const line = p => esc([p.month || p.months?.join('、') || '月份未定', p.sourceNo || p.id || p.ref, p.reason].filter(Boolean).join(' · '));
     const note = postings.length && ledger ? '異常流水未計入銀行月結，原始餘額保留。' :
       postings.some(p=>p.month===month) ? '該月淨現金流待核對。' : '';
     return `<div role="status" data-period-review style="min-width:0;margin:10px 0;padding:12px 16px;border-radius:10px;background:#fff6e5;color:#78420f;overflow-wrap:anywhere">
@@ -536,7 +560,7 @@
       <div>${line(all[0])}</div>
       ${all.length>1 ? `<details><summary>查看其餘 ${all.length-1} 筆</summary>
         <ul>${all.slice(1).map(p=>`<li>${line(p)}</li>`).join('')}</ul></details>` : ''}
-      <small>${note}${all.some(p=>!p.month) ? '月份未定的款項不另行分配，請核對原單與銀行流水。' : ''}</small>
+      <small>${note}${cheques.length ? '支票入帳待核對，保留原始紀錄及金額。' : ''}${all.some(p=>!p.month && !p.months?.length) ? '月份未定的款項不另行分配，請核對原單與銀行流水。' : ''}</small>
     </div>`;
   }
 
@@ -545,7 +569,7 @@
   function receiptReview(state) {
     const txs = collection(state,'bankTransactions'), byRow = new Map(), issues = [];
     const sources = [], byLink = new Map(), ars = new Map(), counts = new Map();
-    const linked = new Set(), claims = new Map(), byId = new Map(), cleared = [];
+    const linked = new Set(), claims = new Map(), byId = new Map(), postedCheques = [], chequeIssues = [];
     function index(key, value) {
       if (!byLink.has(key)) byLink.set(key, []);
       byLink.get(key).push(value);
@@ -553,7 +577,12 @@
     for (const ar of collection(state,'receivables')) {
       const id = cleanId(ar.id);
       ars.set(id, ars.has(id) ? null : ar);
-      for (const q of collection(ar,'receivableCheques')) if (q?.status === 'cleared') cleared.push({ar,q});
+      for (const q of collection(ar,'receivableCheques')) {
+        // A broken status must not hide an existing clearance. Unposted
+        // pending/cancelled tickets remain outside the bank ledger.
+        if (q && (q.status === 'cleared' || q.receiptId || q.retentionReceiptId || q.bankTransactionId || q.clearedDate))
+          postedCheques.push({ar,q});
+      }
     }
     for (const [kind, field] of [['receipt','receipts'],['retention','retentionReceipts']]) {
       for (const row of collection(state,field)) {
@@ -580,11 +609,24 @@
       if (date > (lastDates.get(ar)||'')) lastDates.set(ar,date);
     }
     const absent = [];
-    for (const {ar,q} of cleared) {
+    // Validate the same snapshot once for all posted tickets. Older partial
+    // readers without the shared Store check still use the link checks below.
+    const today = store.businessDate?.();
+    const checked = new Map();
+    if (postedCheques.length && store.receivableChequeIssue && store.receivableChequeRows) {
+      for (const ticket of store.receivableChequeRows('',today,state))
+        checked.set(ticket.id,ticket.issue || '');
+    }
+    for (const {ar,q} of postedCheques) {
       const key = q.purpose === 'retention' ? 'retention:' : 'receipt:';
-      const found = new Set([...(byLink.get(key+cleanId(q.receiptId))||[]), ...(byLink.get('cheque:'+cleanId(q.id))||[])]);
+      const refs = [key+cleanId(q.receiptId),'retention:'+cleanId(q.retentionReceiptId),
+        'cheque:'+cleanId(q.id),'bank:'+cleanId(q.bankTransactionId)];
+      const found = new Set(refs.flatMap(ref=>byLink.get(ref)||[]));
       const sameAr = [...found].filter(entry=>entry.ar===ar);
-      for (const entry of sameAr) entry.tickets.push(q);
+      for (const entry of sameAr) {
+        entry.tickets.push(q);
+        entry.chequeIssue = checked.get(q.id) ?? store.receivableChequeIssue?.(ar.id,q.id,state);
+      }
       if (!sameAr.length) absent.push({ar,q});
     }
     txs.forEach((tx,i) => {
@@ -602,16 +644,26 @@
       const {row,kind,ar,matches,tickets} = entry;
       const dates = [row.handedOverAt || row.date, ...matches.map(t=>t.date), ...tickets.map(q=>q.clearedDate)]
         .map(cleanId).filter(Boolean);
+      const cheque = tickets.length || chequeEvidence(row) || matches.some(chequeEvidence) ||
+        (status==='missing-source' && unlinkedChequeCredit(row));
+      if (cheque) {
+        const confirmations = [row.requestFingerprint,...tickets.map(q=>q.clearFingerprint)];
+        dates.push(...confirmations.map(confirmationDate).filter(Boolean));
+      }
       const ref = cleanId(ar?.sourceNo || row.sourceNo || matches[0]?.sourceNo || row.id || ar?.id);
       const issue = {status, reason, receipt:true, ref:reconciliationSourceLabel(kind)+' '+ref,
         date:dates[0] || '', months:[...new Set(dates.map(d=>d.slice(0,7)))]};
       entry.issue = issue;
       issues.push(issue);
+      if (cheque) {
+        // No usable month means a general warning, never an inferred deposit.
+        issue.months = issue.months.filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m));
+        chequeIssues.push(issue);
+      }
     }
     // Only annotate existing records. Never adjust a balance or invent a collection day.
     const postingIssues = bankPostingIssues(state);
     const postingByRow = new Map(postingIssues.map(p=>[txs[p.index],p]));
-    const today = store.businessDate?.();
     for (const entry of sources) {
       const {row,kind,id,matches,ar,tickets} = entry, tx = matches[0];
       const employeeCash = kind === 'receipt' && row.collectionType === 'employee_cash';
@@ -641,7 +693,7 @@
       } else if (!tx) {
         flag(entry,row.legacy ? 'history-pending' : 'missing-bank','找不到對應的銀行入帳流水');
       } else {
-        const reason = receiptCreditIssue(state,row,kind,tx,ar,tickets) || postingByRow.get(tx)?.reason;
+        const reason = receiptCreditIssue(state,row,kind,tx,ar,tickets) || entry.chequeIssue || postingByRow.get(tx)?.reason;
         const mismatch = transactionAmount(tx) !== sourceBankAmount(row,kind);
         if (reason || mismatch) flag(entry,mismatch ? 'mismatch' : 'conflict',reason || '收款與銀行金額不符');
       }
@@ -734,11 +786,15 @@
       flag(entry,'missing-source',reason);
       gaps.set(id,entry.issue);
     }
-    return {byRow,issues,missingCheques,repeated,gaps,retentionIssues:retentionSummaryIssues(state),postingIssues};
+    return {byRow,issues,missingCheques,repeated,gaps,retentionIssues:retentionSummaryIssues(state),postingIssues,chequeIssues};
   }
   function receiptTransactionKind(tx) {
     if (tx.sourceType==='retention_receipt' || tx.retentionReceiptId) return 'retention';
     if (['receipt','receivable_receipt'].includes(tx.sourceType) || tx.receiptId) return 'receipt';
+    // A cheque credit may have lost both its source type and receipt ID.
+    // Leave old direct transfers and outgoing payments on their own paths.
+    if (unlinkedChequeCredit(tx))
+      return tx.category==='保留款收回' ? 'retention' : 'receipt';
     return '';
   }
 
@@ -961,7 +1017,7 @@
     for (const {ar,row,kind,issue} of review.missingCheques) {
       const context = sourceContext(state,{receivableId:ar.id},kind,null);
       items.push(finishReconciliationItem({
-        id:'cheque:'+cleanId(row.id), date:row.clearedDate || '', status:issue.status, direction:'in',
+        id:'cheque:'+cleanId(row.id), date:row.clearedDate || '', reviewMonths:issue.months, status:issue.status, direction:'in',
         sourceKind:kind, sourceLabel:reconciliationSourceLabel(kind), party:context.party,
         project:context.project, sourceNo:context.sourceNo, accountingAmount:null, bankAmount:null,
         difference:null, description:issue.reason, transactionIds:[], sourceId:'', rawSourceType:'cleared_cheque'

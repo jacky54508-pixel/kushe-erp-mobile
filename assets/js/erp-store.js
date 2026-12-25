@@ -5485,7 +5485,13 @@
     const rows=[...receipts,...retentionReceipts];
     const ids=new Set(rows.flatMap(r=>[r.id,r.retentionReceiptId]).filter(Boolean).map(String));
     const links=new Set(rows.flatMap(r=>[r.bankTransactionId,r.handoverTransactionId]).filter(Boolean).map(String));
+    // Orphan postings can still identify this ticket without a receipt pointer.
+    const tickets=chequeList(ar),ticketIds=new Set(tickets.map(q=>chequeText(q?.id)).filter(Boolean));
+    const numbers=new Set(tickets.map(q=>chequeKey(q?.number)).filter(Boolean));
     const credits=(state.bankTransactions||[]).filter(tx=>links.has(String(tx.id))||
+      ticketIds.has(chequeText(tx.chequeId))||numbers.has(chequeKey(tx.chequeNumber))||
+      (tx.paymentMethod==='支票'||tx.chequeDueDate||tx.chequeReceivedDate)&&
+        (tx.receivableId===ar.id||ar.billingId&&tx.billingId===ar.billingId)||
       [tx.sourceId,tx.receiptId,tx.retentionReceiptId].some(id=>id&&ids.has(String(id))));
     return storeStateFingerprint({ar,receipts,retentionReceipts,credits,billings:receivableBillingCandidates(ar),...(allowances.length?{allowances}:{}),...(reversals.length?{reversals}:{}),...(currentReversals.length?{currentReversals}:{})});
   }
@@ -5497,12 +5503,147 @@
     if(rows.length!==1)throw new Error('找不到唯一支票紀錄');
     return strictCheque(rows[0]);
   }
-  function checkChequeDuplicate(spec,exceptId='') {
-    const normalize=value=>chequeText(value).replace(/\s+/g,'').toLocaleUpperCase('en-US');
+  // Fold only fullwidth Latin letters and digits for comparison. Preserve the
+  // original spelling, leading zeros and punctuation on the actual instrument.
+  const chequeKey=value=>chequeText(value).replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0))
+    .replace(/\s+/g,'').toLocaleUpperCase('en-US');
+  function chequeCollision(a,b) {
+    const left=chequeKey(a.issuerBank),right=chequeKey(b.issuerBank);
+    return chequeKey(a.number)===chequeKey(b.number)&&(!left||!right||left===right);
+  }
+  function checkChequeDuplicate(spec,except=null) {
     for(const ar of state.receivables||[])for(const row of chequeList(ar)){
-      if(row.id===exceptId)continue;
-      if(normalize(row.number)===normalize(spec.number)&&(!normalize(row.issuerBank)||!normalize(spec.issuerBank)||normalize(row.issuerBank)===normalize(spec.issuerBank)))throw new Error('已有相同票號的支票紀錄（含已兌現／取消）。請核對付款銀行與原紀錄，勿重複登記');
+      if(row!==except&&chequeCollision(row,spec))throw new Error('已有相同票號的支票紀錄（含已兌現／取消）。請核對付款銀行與原紀錄，勿重複登記');
     }
+  }
+  // Separator changes and branch names are hints only. Never infer ownership
+  // from a similar bank label or overwrite a manually entered number.
+  function receivableChequeHint(values,exceptId='') {
+    const compact=value=>chequeKey(value).replace(/[-‐‑–—－.．／/]/g,'');
+    const number=compact(values.number),bank=compact(values.issuerBank);
+    if(!number)return '';
+    for(const ar of state.receivables||[])for(const row of chequeList(ar)){
+      if(!row||row.id===exceptId||compact(row.number)!==number||chequeCollision(row,values))continue;
+      const other=compact(row.issuerBank);
+      if(!bank||!other||other.includes(bank)||bank.includes(other))
+        return '已有票號或銀行名稱相似的支票，請核對付款銀行、票號及原票再登記。';
+    }
+    return '';
+  }
+  // Build indexes for one snapshot only. Use the same checks for the detail,
+  // reports and the transaction draft (including an idempotent retry).
+  function chequeReview(data) {
+    const ars=data.receivables||[],ordinary=data.receipts||[],retained=data.retentionReceipts||[];
+    const receipts=[...ordinary,...retained],credits=data.bankTransactions||[];
+    const tickets=ars.flatMap(ar=>Array.isArray(ar.receivableCheques)?ar.receivableCheques:[]).filter(Boolean);
+    function index(rows,keys) {
+      const groups=new Map();
+      for(const row of rows)for(const key of new Set(keys(row).map(chequeText))){
+        if(!key)continue;
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(row);
+      }
+      return key=>groups.get(chequeText(key))||[];
+    }
+    const byId=list=>index(list,r=>[r.id]);
+    const arById=byId(ars),bankById=byId(data.banks||[]),ticketById=byId(tickets);
+    const byNumber=index(tickets,q=>[chequeKey(q.number)]);
+    const evidence=index([...receipts,...credits],r=>[chequeKey(r.chequeNumber)]);
+    const receiptById=index(receipts,r=>[r.id,r.retentionReceiptId]),creditById=byId(credits);
+    const receiptByTicket=index(receipts,r=>[r.chequeId,chequeText(r.idempotencyKey).match(/^(?:retention-)?cheque-clear-(.+)$/)?.[1]]);
+    const creditByTicket=index(credits,t=>[t.chequeId]);
+    const byReceipt=index(credits,t=>[t.sourceId,t.receiptId,t.retentionReceiptId]);
+    const byCredit=index(receipts,r=>[r.bankTransactionId,r.handoverTransactionId]);
+    // If both ticket keys were lost, a cheque credit belonging to this AR
+    // still needs review. Do not confuse independently linked legacy income
+    // or unrelated instalments with this ticket.
+    const unassigned=credits.filter(t=>{
+      if(chequeText(t.chequeId)||chequeText(t.chequeNumber)||
+         !(t.paymentMethod==='支票'||t.chequeDueDate||t.chequeReceivedDate))return false;
+      try{if(bankEntrySide(t)==='expense')return false}catch(_){/* unknown direction must be reviewed */}
+      const rows=byCredit(t.id),r=rows[0];
+      return rows.length!==1||r.receivableId!==t.receivableId||r.id!==t.sourceId||
+        r.bankTransactionId!==t.id||r.bankId!==t.bankId||r.date!==t.date||r.netAmount!==t.amount;
+    });
+    const unassignedByAr=index(unassigned,t=>[t.receivableId]);
+    const unassignedByBill=index(unassigned,t=>[t.billingId]);
+    const retentionSet=new Set(retained);
+    const only=(list,row)=>list.length===1&&list[0]===row;
+    const different=(...ids)=>new Set(ids.map(chequeText).filter(Boolean)).size>1;
+    const linked='支票與收款或銀行入帳關聯不一致，請先核對原單';
+    function clearedIssue(ar,q) {
+      const r=receiptById(q.receiptId)[0],t=creditById(q.bankTransactionId)[0],ret=q.purpose==='retention';
+      if(!r||!t||!only(receiptById(q.receiptId),r)||!only(creditById(q.bankTransactionId),t)||
+         !only(receiptByTicket(q.id),r)||!only(creditByTicket(q.id),t)||!only(byCredit(t.id),r)||!only(byReceipt(r.id),t)||
+         q.receiptId!==r.id||q.bankTransactionId!==t.id||r.bankTransactionId!==t.id||t.sourceId!==r.id||
+         r.chequeId!==q.id||t.chequeId!==q.id||r.chequeNumber!==q.number||t.chequeNumber!==q.number||
+         r.receivableId!==ar.id||t.receivableId!==ar.id||ret!==retentionSet.has(r)||
+         different(ar.billingId,r.billingId,t.billingId)||ar.billingId&&(!r.billingId||!t.billingId)||
+         different(ar.project,ar.projectId,r.projectId,t.project,t.projectId)||different(ar.customer,ar.customerId,r.customerId,t.customer,t.customerId)||
+         different(ar.sourceNo,t.sourceNo)||r.paymentMethod!=='支票'||t.paymentMethod!=='支票'||t.direction!=='in'||t.type!=='收入'||
+         r.idempotencyKey!==(ret?'retention-cheque-clear-':'cheque-clear-')+q.id||
+         (ret?t.sourceType!=='retention_receipt'||t.receiptId||[q,r,t].some(x=>x.retentionReceiptId!==r.id)
+             :t.sourceType!=='receivable_receipt'||different(r.id,t.receiptId)||[q,r,t].some(x=>x.retentionReceiptId)))return linked;
+      const date=chequeDate(q.clearedDate,'兌現日');
+      if(date!==r.date||date!==t.date||date<q.dueDate||date<q.receivedDate||date>businessDate()||
+         r.chequeReceivedDate!==q.receivedDate||q.dueDate!==r.chequeDueDate||q.dueDate!==t.chequeDueDate)
+        return '支票收票日、到期日或兌現入帳日期待核對';
+      const {bankId,fee,feePayer,clearNote:note}=q;
+      if(!chequeText(q.clearRequestKey)||q.clearFingerprint!==JSON.stringify({date,bankId,fee,feePayer,note}))
+        return '支票兌現內容與原確認紀錄不一致，請核對入帳日期及金額';
+      const net=incomeSettlement(q.amount,fee,feePayer).netAmount;
+      if(!Number.isSafeInteger(fee)||fee<0||!['company','counterparty'].includes(feePayer)||bankById(bankId).length!==1||
+         [r,t].some(x=>x.bankId!==bankId||x.bankAccountId!==bankId||x.fee!==fee||x.feePayer!==feePayer||x.netAmount!==net)||
+         q.amount!==r.amount||t.receiptAmount!==q.amount||t.amount!==net||t.actualCredit!==net)
+        return '支票本金、手續費或實際入帳帳戶與金額待核對';
+      if(ret){
+        if(r.requestFingerprint!==paymentIntentFingerprint('retention',r))return linked;
+      }else{
+        const plan=strictStoredReceiptPlan(r,data);
+        const deductions=items=>JSON.stringify(items.map(x=>[x.category,x.amount,x.note]));
+        if(r.collectionType!=='bank'||r.requestFingerprint!==receiptIntentFingerprint(ar.id,plan)||
+           r.cashAmount!==q.amount||r.settlementAmount!==q.reservedAmount||
+           deductions(plan.deductions)!==deductions(q.deductions||[]))return '支票與本期收款、扣款或沖銷內容待核對';
+      }
+      return '';
+    }
+    // Same number at another bank can be legitimate. Exempt only evidence
+    // actually owned by a separate, fully linked cleared ticket.
+    function numberIssue(q) {
+      for(const item of evidence(chequeKey(q.number))){
+        if(q.id&&item.chequeId===q.id)continue;
+        const owners=ticketById(item.chequeId),owner=owners[0],sources=arById(item.receivableId);
+        if(owners.length!==1||sources.length!==1||owner.status!=='cleared'||chequeCollision(owner,q)||
+           !sources[0].receivableCheques?.includes(owner)||clearedIssue(sources[0],owner))
+          return '同票號已有收款或銀行流水，無法確認是否為另一張支票，請先核對';
+      }
+      return '';
+    }
+    function issue(ar,q) {
+      try{
+        strictCheque(q);
+        if(!only(arById(ar.id),ar)||!only(ticketById(q.id),q))return '應收或支票識別重複，請先核對';
+        if(byNumber(chequeKey(q.number)).some(other=>other!==q&&chequeCollision(other,q)))
+          return '已有相同票號的支票紀錄，請核對付款銀行與原紀錄';
+        if(q.status==='cleared')return clearedIssue(ar,q)||numberIssue(q);
+        if(unassignedByAr(ar.id).length||unassignedByBill(ar.billingId).length)
+          return '此筆應收有支票入帳流水無法對應原票，請核對銀行與收款紀錄';
+        if(['receiptId','retentionReceiptId','bankTransactionId','clearedDate','bankId','clearRequestKey','clearFingerprint','fee','feePayer','clearNote'].some(k=>chequeText(q[k]))||
+           receiptByTicket(q.id).length||creditByTicket(q.id).length)
+          return '支票已有收款或銀行入帳關聯，請先核對，勿重複入帳';
+        return numberIssue(q);
+      }catch(_){return '支票資料或入帳關聯待核對，已停止操作'}
+    }
+    return {issue,numberIssue};
+  }
+  function receivableChequeIssue(receivableId,id,sourceState=state) {
+    const ar=(sourceState.receivables||[]).find(item=>item.id===receivableId);
+    const row=Array.isArray(ar?.receivableCheques)&&ar.receivableCheques.find(q=>q?.id===id);
+    return row?chequeReview(sourceState).issue(ar,row):'找不到支票，請重新開啟核對';
+  }
+  function assertChequeEvidence(ar,row,review=chequeReview(state)) {
+    const problem=review.issue(ar,row);
+    if(problem)throw new Error(problem);
   }
   function saveReceivableCheque(receivableId,values={},chequeId='') {
     requireStoreTransactionDraft();
@@ -5517,12 +5658,16 @@
       if(!request||request.length>160)throw new Error('支票操作識別不存在，請重新開啟');
       const replay=rows.filter(row=>row.idempotencyKey===request);
       if(replay.length>1)throw new Error('支票操作識別重複');
-      if(replay.length===1){strictCheque(replay[0]);if(replay[0].registrationFingerprint!==intent)throw new Error('相同操作識別的支票內容不同，已停止重送');return replay[0]}
+      if(replay.length===1){assertChequeEvidence(ar,replay[0]);if(replay[0].registrationFingerprint!==intent)throw new Error('相同操作識別的支票內容不同，已停止重送');return replay[0]}
     }
     requireChequeSnapshot(ar,values.expectedSnapshot);
     if(row&&row.status!=='pending')throw new Error('只有待兌現支票可編輯；已入帳及取消紀錄保留原狀');
     strictReceivableBillingRelation(ar);
-    checkChequeDuplicate(spec,row?.id||'');
+    const review=chequeReview(state);
+    if(row)assertChequeEvidence(ar,row,review);
+    checkChequeDuplicate(spec,row);
+    const problem=review.numberIssue(spec);
+    if(problem)throw new Error(problem);
     const {available}=chequeCapacity(ar,purpose,row?.id);
     if(spec.reservedAmount>available)throw new Error(retention?'支票金額不可超過可收保留款餘額':'票面金額加本次扣款不可超過未被其他支票預留的應收餘額');
     const now=new Date().toISOString(),target=row||{id:uid(),...(retention?{purpose,schema:RETENTION_CHEQUE_SCHEMA}:{schema:CHEQUE_SCHEMA}),status:'pending',revision:0,idempotencyKey:request,registrationFingerprint:intent,createdAt:now};
@@ -5537,6 +5682,7 @@
     const ar=chequeAR(receivableId),row=uniqueCheque(ar,chequeId),reason=chequeText(values.reason);
     requireChequeSnapshot(ar,values.expectedSnapshot);
     if(row.status!=='pending')throw new Error('只有待兌現支票可取消；已兌現紀錄不可直接取消');
+    assertChequeEvidence(ar,row);
     if(!reason)throw new Error('請填寫取消／退回原因');
     Object.assign(row,{status:'cancelled',cancelReason:reason,cancelledAt:new Date().toISOString(),updatedAt:new Date().toISOString(),revision:row.revision+1});
     persist('取消待兌現支票 '+row.number,{receivableId:ar.id,chequeId:row.id,reason,bankEntry:false});return row;
@@ -5551,6 +5697,7 @@
     const clearIntent=JSON.stringify({date,bankId,fee,feePayer,note});
     if(row.status==='cleared'){
       if(row.clearRequestKey!==request||row.clearFingerprint!==clearIntent)throw new Error('這張支票已兌現入帳，禁止重複確認');
+      assertChequeEvidence(ar,row);
       if(retention){assertRetentionClearance(ar,row);return row}
       const receipt=state.receipts.find(r=>r.id===row.receiptId);if(!receipt||receipt.chequeId!==row.id)throw new Error('已兌現支票關聯待核對');
       assertReceiptPostCondition(receipt,ar);return row;
@@ -5560,10 +5707,9 @@
     if(date<row.receivedDate||date<row.dueDate)throw new Error('實際入帳日期不可早於收票日期或票面日期');
     if(date>businessDate())throw new Error('實際入帳日期不可晚於今天；到期不代表已兌現');
     strictBankIncomeBaseline(bankId);
+    assertChequeEvidence(ar,row);
     if(retention){
-      checkChequeDuplicate(row,row.id);
       if(chequeCapacity(ar,'retention').inconsistent)throw new Error('待兌現金額超過保留款餘額，請先核對');
-      if(row.receiptId||row.retentionReceiptId||row.bankTransactionId||state.retentionReceipts.some(r=>r.chequeId===row.id)||state.bankTransactions.some(t=>t.chequeId===row.id))throw new Error('保留款支票已有入帳關聯，請先核對');
       // All three records are part of this one Store transaction. No public receipt
       // parameter can authorize the cheque path or release another ticket's reservation.
       const receipt=recordRetentionReceipt({receivableId:ar.id,date,amount:row.amount,bankId,paymentMethod:'支票',
@@ -5572,6 +5718,7 @@
         retentionReceiptId:receipt.id,bankTransactionId:receipt.bankTransactionId,clearRequestKey:request,
         clearFingerprint:clearIntent,updatedAt:new Date().toISOString(),revision:row.revision+1});
       assertRetentionClearance(ar,row);
+      assertChequeEvidence(ar,row);
       return row;
     }
     const input={receivableId:ar.id,date,cashAmount:row.amount,amount:row.amount,collectionType:'bank',bankId,paymentMethod:'支票',fee,feePayer,note:note||row.note,deductions:row.deductions,idempotencyKey:'cheque-clear-'+row.id};
@@ -5584,19 +5731,26 @@
     Object.assign(transaction,{chequeId:row.id,chequeNumber:row.number,chequeDueDate:row.dueDate});
     Object.assign(row,{status:'cleared',clearedDate:date,bankId,fee,feePayer,clearNote:note,receiptId:receipt.id,bankTransactionId:transaction.id,clearRequestKey:request,clearFingerprint:clearIntent,updatedAt:new Date().toISOString(),revision:row.revision+1});
     assertReceiptPostCondition(receipt,ar);
+    assertChequeEvidence(ar,row);
     if(pendingChequeAmount(ar)>assertReceivableSettlementBaseline(ar).outstanding)throw new Error('兌現後應收預留金額不一致');
     // addReceiptUnlocked requested the ONE outer atomic persistence; no second persist.
     return row;
   }
   function receivableChequeRows(receivableId='',asOf=businessDate(),sourceState=state) {
     const today=chequeDate(asOf,'查詢日期'),data=sourceState||{};
+    let review;
     return (data.receivables||[]).filter(ar=>!receivableId||String(ar.id)===String(receivableId)).flatMap(ar=>{
       const context={receivableId:ar.id,billingId:ar.billingId||'',sourceNo:ar.sourceNo||'',customerName:customerDisplayName(ar,ar.customerName||'—',data),projectName:ar.projectName||(data.projects||[]).find(p=>p.id===ar.project)?.name||'—'};
       if(ar.receivableCheques!==undefined&&!Array.isArray(ar.receivableCheques))return [{...context,id:'invalid-'+ar.id,status:'invalid',reminderState:'invalid',amount:0,number:'資料待核對'}];
       return (ar.receivableCheques||[]).map(row=>{
-        let reminderState=row?.status||'invalid',days=null;
-        try{strictCheque(row);days=Math.round((Date.parse(row.dueDate+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);if(row.status==='pending')reminderState=days<0?'overdue':days===0?'today':days<=row.reminderDays?'upcoming':'pending'}catch(_){reminderState='invalid'}
-        return {...storeStateClone(row||{}),...context,reminderState,days};
+        review??=chequeReview(data);
+        const issue=review.issue(ar,row);
+        let reminderState=issue?'invalid':row.status,days=null;
+        if(!issue){
+          days=Math.round((Date.parse(row.dueDate+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);
+          if(row.status==='pending')reminderState=days<0?'overdue':days===0?'today':days<=row.reminderDays?'upcoming':'pending';
+        }
+        return {...storeStateClone(row||{}),...context,reminderState,days,issue};
       });
     });
   }
@@ -11451,6 +11605,7 @@
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
   Object.assign(rawStore,{employeeCashIdentity,employeeCashCollectionDate,employeeCashRecordIssue,businessDate});
+  Object.assign(rawStore,{receivableChequeHint,receivableChequeIssue});
   rawStore.receiptChangeIssue=receiptChangeIssue;
   rawStore.retentionReceiptChangeIssue=retentionReceiptChangeIssue;
   rawStore.payrollTransferIssue=payrollTransferIssue;

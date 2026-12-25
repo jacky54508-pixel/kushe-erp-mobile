@@ -810,7 +810,7 @@
     return {
       data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP, paymentDateCount,
       cash, cashIssues,
-      periodReview: {retentionIssues:credits?.retentionIssues,postingIssues:credits?.postingIssues},
+      periodReview: {retentionIssues:credits?.retentionIssues,postingIssues:credits?.postingIssues,chequeIssues:credits?.chequeIssues},
       deltas: {
         bank: { text: '即時', className: 'neutral' }, revenue: delta(verifiedRevenue, monthRevenue(data, prev)),
         collected: delta(collected, missingIn(prev) ? NaN : collectionPrincipalForMonth(data, prev)),
