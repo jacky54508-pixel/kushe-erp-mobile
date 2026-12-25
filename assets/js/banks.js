@@ -403,6 +403,116 @@
     return '';
   }
 
+  // An AR can retain a collection total after both a retention receipt and its
+  // bank credit disappeared. A surviving entry or cleared cheque has its own
+  // review path. Never infer the missing month from a different installment.
+  function retentionSummaryIssues(state) {
+    const byId = new Map(), byBill = new Map(), byNo = new Map(), issues = [];
+    const index = (map,key,ar) => {
+      const id = cleanId(key);
+      if (id) map.set(id,map.has(id) ? null : ar);
+    };
+    for (const ar of collection(state,'receivables')) {
+      index(byId,ar.id,ar);
+      index(byBill,ar.billingId,ar);
+      index(byNo,ar.sourceNo,ar);
+    }
+    const owner = row => cleanId(row.receivableId) ? byId.get(cleanId(row.receivableId)) :
+      cleanId(row.billingId) ? byBill.get(cleanId(row.billingId)) : byNo.get(cleanId(row.sourceNo));
+    const dollars = value => {
+      const n = typeof value==='string' && /^\d+(?:\.0+)?$/.test(value.trim()) ? Number(value) : value;
+      return Number.isSafeInteger(n) && n>=0 ? n : NaN;
+    };
+    const evidence = new Map();
+    function add(ar,principal,refs) {
+      if (!ar) return;
+      if (!evidence.has(ar)) evidence.set(ar,{amount:0,keys:new Set()});
+      const seen = evidence.get(ar);
+      const keys = Object.entries(refs).filter(([,v])=>cleanId(v)).map(([k,v])=>k+':'+cleanId(v));
+      const known = keys.some(k=>seen.keys.has(k));
+      for (const key of keys) seen.keys.add(key);
+      // Unknown principal cannot establish that another installment is missing.
+      if (!known) seen.amount += dollars(principal);
+    }
+    for (const r of collection(state,'retentionReceipts')) {
+      add(owner(r),r.amount,{receipt:r.id || r.retentionReceiptId,bank:r.bankTransactionId,cheque:r.chequeId});
+    }
+    for (const ar of byId.values()) {
+      for (const q of collection(ar,'receivableCheques')) {
+        if (q?.purpose==='retention' && q.status==='cleared')
+          add(ar,q.amount,{receipt:q.receiptId || q.retentionReceiptId,bank:q.bankTransactionId,cheque:q.id});
+      }
+    }
+    for (const tx of collection(state,'bankTransactions')) {
+      if (receiptTransactionKind(tx)!=='retention') continue;
+      add(owner(tx),tx.receiptAmount,{receipt:tx.retentionReceiptId || tx.sourceId,bank:tx.id,cheque:tx.chequeId});
+    }
+    for (const [id,ar] of byId) {
+      // Older carry-forwards have no explicit split. The unexplained amount
+      // could be historical, so require an independently recorded legacy share.
+      if (!ar || ar.legacyRetentionReceived==null) continue;
+      const covered = dollars(ar.legacyRetentionReceived) + (evidence.get(ar)?.amount ?? 0);
+      if (dollars(ar.retentionReceived)>covered)
+        issues.push({id,sourceNo:cleanId(ar.sourceNo),reason:'保留款收回月份待核對。已收摘要高於可核對的收回明細及銀行入帳，請核對原單。'});
+    }
+    return issues;
+  }
+
+  // One notice per physical posting. Keep source-less historical entries visible
+  // and never borrow a missing date from another transaction or an AR summary.
+  function bankPostingIssues(state) {
+    const issues=[], accounts=new Map();
+    const hasAccounts=Array.isArray(state?.banks);
+    for(const account of collection(state,'banks')){
+      const id=cleanId(account.id);
+      if(id&&['string','number'].includes(typeof account.id)&&String(account.id)===id)
+        accounts.set(id,(accounts.get(id)||0)+1);
+    }
+    for(const [index,tx] of collection(state,'bankTransactions').entries()){
+      const reasons=[], date=cleanId(tx.date);
+      const invalidDate=date!==tx.date||!isValidHistoryDate(date);
+      if(invalidDate)reasons.push(date?'銀行流水日期無效':'銀行流水缺少日期');
+
+      // Match the same account key used for monthly balances. Older entries
+      // may supply just one alias. A partial reader may omit the account list.
+      const aliases=[tx.bankAccountId,tx.bankId].filter(v=>v!=null&&v!=='');
+      const ids=new Set(aliases.map(cleanId));
+      const id=transactionBankId(tx);
+      if(aliases.some(v=>!['string','number'].includes(typeof v)||String(v)!==cleanId(v))||ids.size>1)
+        reasons.push('銀行帳戶編號不一致或無效');
+      else if(hasAccounts){
+        if(!id)reasons.push('銀行流水缺少銀行帳戶');
+        else if(!accounts.has(id))reasons.push('找不到流水所屬的銀行帳戶');
+        else if(accounts.get(id)>1)reasons.push('銀行帳戶編號重複，無法確認歸屬');
+      }
+      if(reasons.length){
+        const month=/^\d{4}-(?:0[1-9]|1[0-2])(?!\d)/.test(date)?date.slice(0,7):'';
+        issues.push({index,invalidDate,id:cleanId(tx.id),sourceNo:cleanId(tx.sourceNo),reason:reasons.join('、'),month});
+      }
+    }
+    return issues;
+  }
+
+  // Unknown periods stay visible on every month. A prior excluded posting can
+  // affect a later opening balance, but not a later month's cash flow.
+  function periodNotice(review, month='', ledger=false) {
+    const retention = review?.retentionIssues || [];
+    const postings = (review?.postingIssues || []).filter(p =>
+      !month || !p.month || p.month===month || (ledger && p.month<month));
+    const all = [...retention,...postings];
+    if (!all.length) return '';
+    const line = p => esc([p.month || '月份未定', p.sourceNo || p.id, p.reason].filter(Boolean).join(' · '));
+    const note = postings.length && ledger ? '異常流水未計入銀行月結，原始餘額保留。' :
+      postings.some(p=>p.month===month) ? '該月淨現金流待核對。' : '';
+    return `<div role="status" data-period-review style="min-width:0;margin:10px 0;padding:12px 16px;border-radius:10px;background:#fff6e5;color:#78420f;overflow-wrap:anywhere">
+      <strong>跨月帳務待核對 · ${all.length} 筆</strong>
+      <div>${line(all[0])}</div>
+      ${all.length>1 ? `<details><summary>查看其餘 ${all.length-1} 筆</summary>
+        <ul>${all.slice(1).map(p=>`<li>${line(p)}</li>`).join('')}</ul></details>` : ''}
+      <small>${note}${all.some(p=>!p.month) ? '月份未定的款項不另行分配，請核對原單與銀行流水。' : ''}</small>
+    </div>`;
+  }
+
   // One read-only projection shared by cash flow, the bank and both receipt histories.
   // Index physical row positions so even two identical imported rows remain visible.
   function receiptReview(state) {
@@ -472,6 +582,8 @@
       issues.push(issue);
     }
     // Only annotate existing records. Never adjust a balance or invent a collection day.
+    const postingIssues = bankPostingIssues(state);
+    const postingByRow = new Map(postingIssues.map(p=>[txs[p.index],p]));
     const today = store.businessDate?.();
     for (const entry of sources) {
       const {row,kind,id,matches,ar,tickets} = entry, tx = matches[0];
@@ -479,12 +591,16 @@
       const collected = employeeCash && store.employeeCashCollectionDate?.(row);
       const pending = employeeCash && row.handoverStatus === 'pending';
       const deduction = kind === 'receipt' && verifiedDeductionOnly(row);
+      // A valid receipt can still prove principal when its bank link is bad.
+      entry.invalidPrincipalDate = !isValidHistoryDate(row.date) && !isValidHistoryDate(tx?.date);
       if (counts.get(id)>1 || matches.length>1 || (tx && (byId.get(cleanId(tx.id))>1 || claims.get(tx)>1))) {
         flag(entry,'duplicate','同一筆收款或銀行流水重複，請核對原單');
       } else if (employeeCash && (collected === '' || collected > today)) {
         flag(entry,'conflict','代收日期缺漏、不一致或晚於今天，請核對原收款。');
       } else if (employeeCash && row.handedOverAt && row.handedOverAt < collected) {
         flag(entry,'conflict','繳回日期早於代收日期，請核對原收款及銀行入帳日。');
+      } else if (entry.invalidPrincipalDate) {
+        flag(entry,'conflict','收款日期缺漏或無效，請核對原收款及銀行入帳日。');
       } else if (deduction && row.date > today) {
         flag(entry,'conflict','扣款沖銷日期晚於今天，請核對收款明細。');
       } else if (pending || deduction) {
@@ -493,7 +609,7 @@
       } else if (!tx) {
         flag(entry,row.legacy ? 'history-pending' : 'missing-bank','找不到對應的銀行入帳流水');
       } else {
-        const reason = receiptCreditIssue(state,row,kind,tx,ar,tickets);
+        const reason = receiptCreditIssue(state,row,kind,tx,ar,tickets) || postingByRow.get(tx)?.reason;
         const mismatch = transactionAmount(tx) !== sourceBankAmount(row,kind);
         if (reason || mismatch) flag(entry,mismatch ? 'mismatch' : 'conflict',reason || '收款與銀行金額不符');
       }
@@ -586,7 +702,7 @@
       flag(entry,'missing-source',reason);
       gaps.set(id,entry.issue);
     }
-    return {byRow,issues,missingCheques,repeated,gaps};
+    return {byRow,issues,missingCheques,repeated,gaps,retentionIssues:retentionSummaryIssues(state),postingIssues};
   }
   function receiptTransactionKind(tx) {
     if (tx.sourceType==='retention_receipt' || tx.retentionReceiptId) return 'retention';
@@ -798,7 +914,7 @@
     });
   }
 
-  function bankReconciliationView(state) {
+  function bankReconciliationView(state, review=receiptReview(state)) {
     const sourceRows = [
       ...collection(state, 'receipts').map((row) => ({ row, kind: 'receipt' })),
       ...collection(state, 'retentionReceipts').map((row) => ({ row, kind: 'retention' })),
@@ -806,7 +922,6 @@
       ...collection(state, 'commissionSettlements').map((row) => ({ row, kind: 'commission' })),
       ...collection(state, 'salaryPayments').map((row) => ({ row, kind: 'salary' }))
     ];
-    const review = receiptReview(state);
     const items = sourceRows.map(({ row, kind }) => sourceReconciliationItem(state, row, kind, review.byRow.get(row)));
     for (const {ar,row,kind,issue} of review.missingCheques) {
       const context = sourceContext(state,{receivableId:ar.id},kind,null);
@@ -826,12 +941,27 @@
         description:issue.reason,transactionIds:[],sourceId:id,rawSourceType:'receivable_summary'
       }));
     }
+    for (const {id,sourceNo,reason} of review.retentionIssues) {
+      const context = sourceContext(state,{receivableId:id},'retention',null);
+      items.push(finishReconciliationItem({
+        id:'retention-summary:'+id,date:'',status:'missing-source',direction:'in',
+        sourceKind:'retention',sourceLabel:'保留款收回',party:context.party,project:context.project,
+        sourceNo:sourceNo || id,accountingAmount:null,bankAmount:null,difference:null,
+        description:reason,transactionIds:[],sourceId:id,rawSourceType:'retention_summary'
+      }));
+    }
     const usedTransactionIds = new Set(items.flatMap((item) => item.transactionIds).filter(Boolean));
     collection(state, 'bankTransactions').forEach((transaction) => {
       if (usedTransactionIds.has(cleanId(transaction.id))) return;
       const item = unmatchedTransactionItem(state, transaction);
       const duplicate = review.repeated.get(transaction)?.issue;
       items.push(duplicate ? finishReconciliationItem({...item,status:duplicate.status,description:duplicate.reason}) : item);
+    });
+    const unresolved = new Map(review.postingIssues.filter(p=>p.id).map(p=>[p.id,p.reason]));
+    items.forEach((item,i)=>{
+      if (!unresolved.size || item.statusGroup==='abnormal') return;
+      const reason = item.transactionIds.map(id=>unresolved.get(cleanId(id))).find(Boolean);
+      if (reason) items[i] = finishReconciliationItem({...item,status:'conflict',description:reason});
     });
     items.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id)));
     const counts = Object.fromEntries(Object.keys(RECONCILIATION_STATUSES).map((status) => [status, items.filter((item) => item.status === status).length]));
@@ -851,7 +981,8 @@
     };
   }
 
-  function bankMonthView(state, month) {
+  function bankMonthView(state, month, accounts=state.banks, problems=bankPostingIssues(state)) {
+    const excluded = new Set(problems.map(p=>p.index));
     const monthRows = [];
     let monthOpening = 0;
     let monthIncome = 0;
@@ -859,10 +990,10 @@
     let unknownCount = 0;
     const runningBalances = new Map();
 
-    state.banks.forEach((bank) => {
+    accounts.forEach((bank) => {
       const bankId = String(bank.id || '');
       const bankRows = state.bankTransactions
-        .filter((row) => transactionBankId(row) === bankId)
+        .filter((row,index) => !excluded.has(index) && transactionBankId(row) === bankId)
         .sort(compareTransactions);
       let opening = store.num(bank.openingBalance);
 
@@ -962,9 +1093,9 @@
     }).join('');
   }
 
-  function renderLedger(state) {
-    const view = bankMonthView(state, selectedMonth);
-    const pending = receiptReview(state).issues.filter(item=>item.months.includes(selectedMonth));
+  function renderLedger(state, review=receiptReview(state)) {
+    const view = bankMonthView(state, selectedMonth, state.banks, review.postingIssues);
+    const pending = review.issues.filter(item=>item.months.includes(selectedMonth));
     return `<section class="commission-panel bank-month-panel">
       <div class="bank-month-toolbar" aria-label="銀行查帳月份">
         <button type="button" class="bank-month-button bank-month-prev" data-bank-month-action="previous" aria-label="上一月">← <span>上一月</span></button>
@@ -973,7 +1104,7 @@
         <button type="button" class="bank-month-today" data-bank-month-action="today" ${selectedMonth === businessMonth() ? 'disabled' : ''}>回到本月</button>
       </div>
       <p class="bank-month-caption">目前查看：<strong>${esc(monthLabel(selectedMonth))}</strong></p>
-      ${pending.length ? `<div class="bank-month-warning" role="status" data-receipt-review>收款入帳待核對（${pending.length} 筆） · ${esc(pending[0].ref)} · ${esc(pending[0].reason)}。下方保留銀行原始流水，請至銀行對帳核對。</div>` : ''}
+      ${pending.length ? `<div class="bank-month-warning" role="status" data-receipt-review>收款入帳待核對（${pending.length} 筆） · ${esc(pending[0].ref)} · ${esc(pending[0].reason)}。請至銀行對帳核對原始流水。</div>` : ''}
       ${view.unknownCount ? `<div class="bank-month-warning" role="status">此月份存在無法辨識的歷史交易，摘要可能不完整。</div>` : ''}
     </section>
     ${renderSummary(view)}
@@ -1316,8 +1447,8 @@
     </section>`;
   }
 
-  function renderReconciliation(state, actualBalance) {
-    const view = bankReconciliationView(state);
+  function renderReconciliation(state, actualBalance, review) {
+    const view = bankReconciliationView(state, review);
     const visibleItems = reconciliationVisibleItems(view);
     const issueItems = visibleItems.filter(item => item.statusGroup === 'abnormal');
     const pending = visibleItems.filter(item => item.status === 'employee-cash-pending');
@@ -1366,6 +1497,7 @@
     const app = $('#banksApp');
     if (!app) return;
 
+    const review = receiptReview(state);
     app.innerHTML = `<section class="commissions-heading bank-ledger-heading">
       <div><h1>銀行查帳</h1><p>依月份查看銀行收支與逐筆餘額</p></div>
     </section>
@@ -1374,7 +1506,8 @@
       <div class="bank-current-balance-context"><strong>${esc(accountName)}</strong><span>依目前全部銀行收支計算</span></div>
     </section>` : ''}
     ${renderBankTabs()}
-    ${activeBankView === 'reconciliation' ? renderReconciliation(state, actualBalance) : renderLedger(state)}`;
+    ${periodNotice(review, activeBankView==='ledger' ? selectedMonth : '', true)}
+    ${activeBankView === 'reconciliation' ? renderReconciliation(state, actualBalance, review) : renderLedger(state, review)}`;
     window.KusheIcons?.render(app);
   }
 
@@ -1506,13 +1639,13 @@
   }
 
   window.addEventListener('kushe:data-updated', render);
-  window.KusheBanks = { activate, deactivate, render, payableDebitIssue, receiptReview };
+  window.KusheBanks = { activate, deactivate, render, payableDebitIssue, receiptReview, periodNotice };
 
   // P21: read-only KPI destinations; original calculations and save paths are unchanged.
 
   window.KusheKpi.register('banks',{anchor:'.bank-month-summary',active:()=>active,read(action){
-    const data=store.getState(),month=selectedMonth,view=bankMonthView(data,month);
-    if(['opening','closing'].includes(action))return {title:month+' 各銀行餘額明細',scope:'沿用月初＋本月收入－本月支出；不是修改銀行餘額。',columns:['銀行','月初餘額','本月收入','本月支出','期末餘額'],rows:data.banks.map(bank=>{const v=bankMonthView({...data,banks:[bank]},month);return {id:bank.id,cells:[bankName(bank),money(v.monthOpening),money(v.monthIncome),money(v.monthExpense),money(v.monthClosing)]}})};
+    const data=store.getState(),month=selectedMonth,problems=bankPostingIssues(data),view=bankMonthView(data,month,data.banks,problems);
+    if(['opening','closing'].includes(action))return {title:month+' 各銀行餘額明細',scope:'沿用月初＋本月收入－本月支出；不是修改銀行餘額。',columns:['銀行','月初餘額','本月收入','本月支出','期末餘額'],rows:data.banks.map(bank=>{const v=bankMonthView(data,month,[bank],problems);return {id:bank.id,cells:[bankName(bank),money(v.monthOpening),money(v.monthIncome),money(v.monthExpense),money(v.monthClosing)]}})};
     if(!['income','expense'].includes(action))return null;
     return {title:month+' '+(action==='income'?'銀行收入':'銀行支出')+'流水',scope:'與銀行摘要同一月份及正式銀行帳戶；只查看，不新增入帳。',columns:['日期','銀行','來源','對象','案場','說明','金額'],rows:view.rows.filter(r=>r.direction===(action==='income'?'in':'out')).map(({row,bank})=>({id:row.id,cells:[row.date,bankName(bank),sourceLabel(row),customerCounterparty(row,row.customerName||row.vendorName||row.employeeName||'',data),row.projectName,descriptionLabel(row),money(transactionAmount(row))]}))};
   }});

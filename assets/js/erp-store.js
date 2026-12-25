@@ -4023,6 +4023,12 @@
         return stop('已開票的進項發票金額必須是大於零的整數，請核對原單。');
       return ok;
     }
+    // Both invoice writers call this review inside the transaction. Only new
+    // issues use the current pre-invoice balance, never an earlier balance.
+    if(target&&billingInvoiceStatus(target)==='invoice_pending'&&state.meta?.billingAllowances?.length){
+      const conflict=allowanceDateConflict(billingAllowanceLedger(),id,date,'發票日期');
+      if(conflict)return stop(conflict);
+    }
     const {bills,ambiguous}=sales;
     const matches=[],seen=new Set();
     const add=(bill,row)=>{
@@ -7387,6 +7393,18 @@
     const allocation=related[0].allocations.find(a=>a.receivableId===String(ar.id)),ctx=allowanceOriginalContext(state,allocation.billingId),parts=allowanceActiveEvents(related).map(row=>row.allocations.find(a=>a.receivableId===String(ar.id)).reductions);
     return ctx.original[key]-allowanceSum(parts,key);
   }
+  // Review writes only. Include reversals even if no active discount remains.
+  // A zero allocation in a grouped document never changes this bill's amount.
+  function allowanceDateConflict(rows,billingId,date,label) {
+    let latest=null;
+    for(const event of rows){
+      if(event.date<=date||latest&&event.date<latest.date)continue;
+      const part=event.allocations.find(item=>item.billingId===billingId);
+      if(part?.reductions.grossTotal>0)latest={date:event.date,amount:part.reductions.grossTotal,kind:event.eventType==='reverse'?'折讓撤銷':'折讓'};
+    }
+    if(!latest)return '';
+    return label+' '+date+' 早於此原單 '+latest.date+' 核定的'+latest.kind+'（含稅 $'+latest.amount.toLocaleString('zh-TW')+'）。請核對原單與日期，本次未儲存。';
+  }
   function issueBillingInvoiceAfterAllowance(billing,values,now=new Date().toISOString()) {
     const rows=billingAllowanceLedger(),ctx=allowanceOriginalContext(state,billing.id),financial=allowanceFinancialState(state,ctx,rows);
     if(ctx.invoiceStatus!=='invoice_pending'||!ctx.invoice||ctx.invoice.invoiceIssueBasis)throw allowanceError('ALLOWANCE_INVOICE_LOCKED','此來源已有折讓／撤銷歷程；已開票與稅務不可直接改寫，請使用正式憑證更正流程');
@@ -7808,6 +7826,24 @@
         throw allowanceError('ALLOWANCE_DUPLICATE_APPROVAL','此核定日期、依據及逐筆分攤已入帳。請核對原折讓紀錄，本次未入帳。');
     }
   }
+  // Unlike the event date used for reporting, the voucher date is evidence
+  // for a specific invoice. Do not apply these write checks to historical loads.
+  function checkAllowanceVoucherDates(allocations,evidence,original) {
+    const dates=new Map();
+    for(const item of evidence){
+      const key=inputInvoiceKey(item.voucherReference);
+      if(!key)throw allowanceError('ALLOWANCE_INVOICE_EVIDENCE_REQUIRED','請填寫可辨識的折讓或撤銷憑證編號');
+      const part=allocations.find(a=>a.invoiceId===item.invoiceId&&a.invoiceStage==='postinvoice'&&a.reductions.grossTotal>0);
+      const issued=chequeDate(part?.invoiceOriginal?.invoiceDate,'原發票日期');
+      if(item.voucherDate<issued)throw allowanceError('ALLOWANCE_DATE_INVALID','憑證日期 '+item.voucherDate+' 不可早於原發票日期 '+issued+'。');
+      if(original){
+        const prior=original.invoiceEvidence.find(row=>row.invoiceId===item.invoiceId);
+        if(!prior||item.voucherDate<prior.voucherDate)throw allowanceError('ALLOWANCE_DATE_INVALID','撤銷憑證日期不可早於原折讓憑證日期，請核對原憑證。');
+      }
+      if(dates.has(key)&&dates.get(key)!==item.voucherDate)throw allowanceError('ALLOWANCE_DATE_INVALID','同一張憑證分攤至多張原單時，憑證日期須一致。');
+      dates.set(key,item.voucherDate);
+    }
+  }
   function billingAllowancePreview(input={}) {
     const result={allowed:false,blockers:[],snapshot:'',sourceRows:[],allocations:[],totals:{before:allowanceZero(),reductions:allowanceZero(),after:allowanceZero()}};
     try{
@@ -7844,6 +7880,10 @@
         for(const receipt of state.receipts.filter(row=>String(row.receivableId||'')===String(ctx.ar.id)))receiptMutationPlan(receipt);
         for(const receipt of state.retentionReceipts.filter(row=>String(row.receivableId||'')===String(ctx.ar.id)||row.billingId&&String(row.billingId)===id))retentionMutationPlan(receipt);
         if(allowanceText(ctx.billing.date)>date)throw allowanceError('ALLOWANCE_DATE_INVALID','折讓日期不可早於原請款日期');
+        if(reductions.grossTotal>0){
+          const conflict=allowanceDateConflict(rows,id,date,original?'撤銷核定日期':'折讓核定日期');
+          if(conflict)throw allowanceError('ALLOWANCE_DATE_INVALID',conflict);
+        }
         if(!ctx.billing.customer||!ctx.billing.project)throw allowanceError('ALLOWANCE_SOURCE_INVALID','原單缺少客戶或案場識別，不能依名稱猜測');
         const stage=ctx.invoiceStatus==='no_invoice'?'no_invoice':ctx.invoiceStatus==='invoiced'?'postinvoice':'preinvoice';
         if(stage!=='no_invoice'&&!ctx.invoice)throw allowanceError('ALLOWANCE_INVOICE_INVALID','待開票原單缺少唯一發票紀錄');
@@ -7866,6 +7906,7 @@
       if(approvedGrossReduction<=0||approvedGrossReduction!==allowanceSum(allocations.map(row=>row.reductions),'grossTotal'))throw allowanceError('ALLOWANCE_TOTAL_MISMATCH','逐原單分攤必須精確等於整張核定折讓，且折讓須大於零');
       const needed=allocations.filter(row=>row.invoiceStage==='postinvoice'&&row.reductions.grossTotal>0).map(row=>row.invoiceId),invoiceEvidence=allowanceEvidence(input.invoiceEvidence,needed),commission=allowanceCommissionSources(state,allocations.filter(row=>row.reductions.grossTotal>0).map(row=>row.billingId));
       if(invoiceEvidence.some(row=>row.voucherDate>date))throw allowanceError('ALLOWANCE_DATE_INVALID','折讓入帳不能早於核對憑證日期');
+      checkAllowanceVoucherDates(allocations,invoiceEvidence,original);
       if(!original)checkNewAllowance(rows,{scope,date,reference,allocations,invoiceEvidence});
       const access=allowanceWriteAccess(),blockers=[...access.blockers],terms=allowanceLegacyPaymentTerms(input.legacyPaymentTerms,commission);
       if(commission.ambiguous.length)blockers.push({code:'COMMISSION_POLICY_REVIEW',message:'抽成原始來源待核對，暫停折讓；原抽成金額與薪資保持不變',...commission});
