@@ -13,7 +13,7 @@ JS = ROOT / 'assets/js'
 base = runpy.run_path(str(ROOT / '.k816r-tests/browser.py'))
 SETUP = base['SETUP'].replace("'subcontractPaymentIssue',", """
        'subcontractPaymentIssue','subcontractPaymentSnapshot','subcontractDebitIssue',
-       'subcontractLedgerIssue','inputInvoiceReview','dailyAttendanceReviews','masterOptions',""").replace(
+       'reversalReview','subcontractLedgerIssue','inputInvoiceReview','dailyAttendanceReviews','masterOptions',""").replace(
     'window.KuSheERPStore = Object.freeze(store);', """
     for (const name of ['addPayablePayment','updatePayablePayment','deletePayablePayment']) {
       store[name] = async () => { attempts.push(name); throw new Error('SYNTHETIC-STOP'); };

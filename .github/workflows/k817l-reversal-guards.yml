@@ -1,0 +1,105 @@
+name: K81.7L cross-month reversals and payment history
+on:
+  push:
+    branches: [codex/k81-7l-reversal-guards-20261225]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  reversal-guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent, file list and content
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=38afee5e416f901f045da2f4a3767f76c2132932
+          first=b36913f1ba2c655a38b3bec06729501ff39be562
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
+          git diff --exit-code "$first" HEAD -- assets index.html .k817l-tests
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817l-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817l-paths"
+          .github/workflows/k817l-reversal-guards.yml
+          .k816x-tests/browser.py
+          .k817a-tests/browser.py
+          .k817l-tests/browser.py
+          .k817l-tests/commission.cjs
+          .k817l-tests/payables.cjs
+          .k817l-tests/receipts.cjs
+          .k817l-tests/reversals.cjs
+          assets/js/billing.js
+          assets/js/dashboard.js
+          assets/js/erp-store.js
+          assets/js/payables.js
+          assets/js/payroll.js
+          assets/js/reports.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          aff6d81fd5b10a53ff943e00375493505ab297ee1c7a728d2d7525440d5bf430  .k816x-tests/browser.py
+          c433697de4dbb55e8c83fde0d6493b58a75278c0f56c45c7625e925f7224f6f4  .k817a-tests/browser.py
+          be6c30db17ee7bfd3ea0f899a98f6e3141693716515a5d1957011bd954443604  .k817l-tests/browser.py
+          5030242a5265245cb76c6417817c9e2954acbcc3536ef182f52d5e309b122637  .k817l-tests/commission.cjs
+          e4650c26d52e27ce43745dd74c1660e274aaa54ac7d436e979fb588a7f8e6bcf  .k817l-tests/payables.cjs
+          d71c500b1f25532e652b26f6974e6628585ab20a6fa526228a542ea88eeefab6  .k817l-tests/receipts.cjs
+          c0f3ff384347606f3542b30214c4960f424dde08f69b30d36ff6c0acc9a66e5b  .k817l-tests/reversals.cjs
+          986850928bc65fb0e81f2824448075104bf0bd6e0114ce0b4aca6e714b7c54a8  assets/js/billing.js
+          2cfcb01e5f233dfbcd2d7ff0cc31ce9d3bf5bc0e3f830b5b89e333c4ae9d5f7d  assets/js/dashboard.js
+          6b62b2cffc183d4dfe89545745c520642de2eae95174acbf52a0cdf38a45f36d  assets/js/erp-store.js
+          0f1f738e4debcd524d78c9edb831a5eec8f08cb333e7d01ff135634366bd3636  assets/js/payables.js
+          0783ac74b060809ca4d3664950851a230ccbe10f1ce26f60b373863901d7ac3f  assets/js/payroll.js
+          abdc8609d817d2dd8e92a0f71d1b9d6fdaf0cff72a12bbbbe55d1ed4dded3187  assets/js/reports.js
+          f9af613be4c1aa006b07c0c1aadfe830bec248aa556fd9d14e995194cef16234  index.html
+          HASHES
+          for f in assets/js/{billing,dashboard,erp-store,payables,payroll,reports}.js .k817l-tests/*.cjs; do node --check "$f"; done
+          mkdir "$RUNNER_TEMP/k817l-parent"
+          git archive "$parent" assets/js .k46-tests/store_fixture.cjs .p41-k31-tests/fixture.py .p41-k30-tests/k30_fixture.py .p41-k28-tests/{k28_browser_store,k28_fixture}.py | tar -x -C "$RUNNER_TEMP/k817l-parent"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce K81.7K findings with synthetic data on the parent
+        shell: bash
+        working-directory: ${{ runner.temp }}/k817l-parent
+        run: |
+          set -euo pipefail
+          for suite in "$GITHUB_WORKSPACE"/.k817l-tests/*.cjs; do node "$suite" --baseline; done
+      - name: Check cheque links, billing identity, allocations, stale reversals and dates
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k817l-tests/*.cjs; do node "$suite"; done
+      - name: Check receipt review, cancellation and stale confirmations offline at 1440 and 390 pixels
+        run: python .k817l-tests/browser.py
+      - name: Run existing in-memory regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k81[1-6]*-tests/*.cjs .k817{a,c,d,f,h,j}-tests/*.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs .k50-tests/payment_calendar_store.cjs; do
+            node "$suite"
+          done
+      - name: Check monthly materials, subcontract expenses, invoices, posting dates and payroll
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k815-tests/browser.py .k816{x,m,t,u,y}-tests/browser.py .k817{a,c,d,f,h,j}-tests/browser.py; do
+            python "$suite"
+          done

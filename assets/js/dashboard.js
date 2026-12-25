@@ -655,7 +655,7 @@
       if (date <= today || issues.has(key)) continue;
       issues.set(key, [{date, ref:text(tx.sourceNo || tx.id), reason:'銀行流水日期晚於今天，請核對實際收付日期。'}]);
     }
-    return {issues, detailed};
+    return {issues, detailed, paymentDates:attribution?.dateIssues};
   }
   function monthCash(data, month, evidence) {
     if (evidence.issues.has(month)) return NaN;
@@ -732,7 +732,7 @@
     const openAR = financialReceivables.filter((row) => row.financial?.valid===false||arAmount(row) > paidAR(row));
     const openAP = data.payables.filter((row) => !/payroll|salary/i.test(row.sourceType || '') && apAmount(row) > paidAP(row));
     const outstandingAR = sum(openAR, (row) => Math.max(0, arAmount(row) - paidAR(row)));
-    const outstandingAP = sum(openAP, (row) => Math.max(0, apAmount(row) - paidAP(row)));
+    const confirmedOpenAP = sum(openAP, (row) => Math.max(0, apAmount(row) - paidAP(row)));
     const monthAR = financialReceivables.filter((row) => inMonth(row, month));
     const structureTotal = sum(monthAR, arAmount);
     const structurePaid = Number.isNaN(structureTotal)?NaN:structureTotal ? Math.min(structureTotal, sum(monthAR, paidAR)) : 0;
@@ -783,6 +783,8 @@
     const retentionOpen=sum(retentionBillings,retentionOutstanding);
     const financialIssues=financialReceivables.filter(row=>row.financial?.valid===false);
     const evidence = cashEvidence(data, credits);
+    const paymentDateCount = evidence.paymentDates?.size || 0;
+    const outstandingAP = paymentDateCount ? NaN : confirmedOpenAP;
     const cashIssues = evidence.issues.get(month) || [];
     const cash = monthCash(data, month, evidence);
     const undated = gaps.filter(item=>!item.months.length).length;
@@ -796,8 +798,9 @@
       { type: '逾期應收', count: overdue.length, amount: sum(overdue, (row) => Math.max(0, arAmount(row) - paidAR(row))), module: 'receivables', tone: 'red', icon: 'circle-alert' },
       { type: '待收款', count: openAR.length, amount: outstandingAR, module: 'receivables', tone: 'orange', icon: 'arrow-down-to-line' },
       ...(window.KusheRetentionClaims?.attentionItems(data,today)||[{ type: '保留款待收', count: retentionBillings.length, amount: retentionOpen, module: 'receivables', tone: 'blue', icon: 'shield-check' }]),
+      { type:'付款日期待核對', count:paymentDateCount, amount:NaN, module:'payables', tone:'red', icon:'circle-alert' },
       { type: '待付款', count: openAP.length, amount: outstandingAP, module: 'payables', tone: 'orange', icon: 'arrow-up-from-line' },
-      { type: '逾期應付', count: overduePayables.length, amount: sum(overduePayables, (row) => Math.max(0, apAmount(row) - paidAP(row))), module: 'payables', tone: 'red', icon: 'circle-alert' },
+      { type: '逾期應付', count: overduePayables.length, amount: overduePayables.some(row=>evidence.paymentDates?.has(text(row.id))) ? NaN : sum(overduePayables, (row) => Math.max(0, apAmount(row) - paidAP(row))), module: 'payables', tone: 'red', icon: 'circle-alert' },
       { type: '待開發票', count: missingInvoices.length, amount: missingInvoiceAmount, module: 'invoices', tone: 'blue', icon: 'receipt' },
       ...(payrollReview.length ? [{ type:payrollReview.some(row=>row.attendanceReviews?.length)?'薪資來源待核對':'薪資抽成待核對', count:payrollReview.length, countLabel:payrollReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
       ...(paymentReview.length ? [{ type:'薪資付款待核對', count:paymentReview.length, countLabel:paymentReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
@@ -805,7 +808,7 @@
     ].filter((row) => row.count || row.amount);
 
     return {
-      data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP,
+      data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP, paymentDateCount,
       cash, cashIssues,
       periodReview: {retentionIssues:credits?.retentionIssues,postingIssues:credits?.postingIssues},
       deltas: {
@@ -813,7 +816,7 @@
         collected: delta(collected, missingIn(prev) ? NaN : collectionPrincipalForMonth(data, prev)),
         // Current balances span all dates. There is no historical closing snapshot.
         ar: { text: financialIssues.length ? '待核對' : `${nf.format(openAR.length)} 筆未結清`, className: 'neutral' },
-        ap: { text: `${nf.format(openAP.length)} 筆未結清`, className: 'neutral' },
+        ap: { text: paymentDateCount ? `${paymentDateCount} 筆付款日期待核對` : `${nf.format(openAP.length)} 筆未結清`, className: 'neutral' },
         cash: delta(cash, monthCash(data, prev, evidence))
       }, structureTotal, structurePaid, structureOpen,
       collectionRate: Number.isNaN(structureTotal)?NaN:structureTotal ? structurePaid / structureTotal * 100 : 0,

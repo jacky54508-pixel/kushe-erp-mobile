@@ -81,7 +81,7 @@
         <article data-kpi="reports.payroll" role="button" tabindex="0" aria-label="查看本期薪資總額對應明細" aria-expanded="false"><span>本期薪資總額</span><strong>${money(payroll.total)}</strong><small>${Number.isNaN(payroll.total)?'出勤或抽成來源有疑義':payroll.count+' 組員工月份'}</small></article>
         <article class="is-warning" data-kpi="reports.unpaid" role="button" tabindex="0" aria-label="查看本期薪資未付對應明細" aria-expanded="false"><span>本期薪資未付</span><strong>${money(payroll.outstanding)}</strong><small>已付 ${money(payroll.paid)}</small></article>
         <article class="is-warning" data-kpi="reports.ar" role="button" tabindex="0" aria-label="查看目前未收帳款對應明細" aria-expanded="false"><span>目前未收帳款</span><strong>${money(snapshot.outstandingAR)}</strong><small>即時餘額，不是月底快照</small></article>
-        <article class="is-warning" data-kpi="reports.ap" role="button" tabindex="0" aria-label="查看目前未付帳款對應明細" aria-expanded="false"><span>目前未付帳款</span><strong>${money(snapshot.outstandingAP)}</strong><small>即時餘額，不是月底快照</small></article>
+        <article class="is-warning" data-kpi="reports.ap" role="button" tabindex="0" aria-label="查看目前未付帳款對應明細" aria-expanded="false"><span>目前未付帳款</span><strong>${money(snapshot.outstandingAP)}</strong><small>${snapshot.paymentDateCount ? `${snapshot.paymentDateCount} 筆付款日期待核對，請查閱應付明細` : '即時餘額，不是月底快照'}</small></article>
       </section>
       <section class="commission-panel reports-section">
         <header class="reports-section-head"><div><h2>案場累計毛利</h2><p>未稅請款已計入正式折讓。毛利按案場累計，不隨報表月份切換。</p></div><span>累計／即時</span></header>
