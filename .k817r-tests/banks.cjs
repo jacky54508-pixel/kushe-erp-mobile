@@ -14,15 +14,18 @@ function seed(){
    'invoices','commissions','materialUsages','payables','payments','commissionSettlements'])s[k]=[];
  s.employees=['A','B'].map(id=>({id,name:'合成甲'}));s.meta={};return s;
 }
-function read(h){
- const s=h.state(),n=h.commits.length;
+function bankApp(h,s,withReview=!baseline){
  const store={getState:()=>s};
  for(const m of ['num','receiptCashAmount','receiptDeductionAmount','receiptSettlementAmount','receiptDeductions','businessDate',
   'employeeCashCollectionDate','customerDisplayName','receivableFinancialState','billingFinancialState','receivableChequeRows',
-  ...(baseline?[]:['employeeCashIdentity'])])store[m]=(...args)=>h.call(m,...args);
+  ...(baseline?[]:['employeeCashIdentity']),...(withReview?['employeeCashRecordIssue']:[])])store[m]=(...args)=>h.call(m,...args);
  const window={KuSheERPStore:store,KusheKpi:{register(){}},addEventListener(){}};
  vm.runInNewContext(source,{window,document:{addEventListener(){}},console});
- const app=window.KusheBanks,r=app.bankReconciliationView(s);
+ return window.KusheBanks;
+}
+function read(h){
+ const s=h.state(),n=h.commits.length;
+ const app=bankApp(h,s),r=app.bankReconciliationView(s);
  const months=['2026-11','2026-12'].map(m=>app.bankMonthView(s,m));
  const posted=s.receipts.filter(x=>x.handoverStatus==='completed');
  assert.equal(r.abnormalCount,0);assert.equal(r.normalCount,posted.length);
@@ -52,7 +55,56 @@ function read(h){
  }
  assert.deepEqual(h.state(),s);assert.equal(h.commits.length,n);assert.deepEqual(h.prohibited,[]);
 }
+async function custodyWarningsAndLateNamesake(){
+ const data=seed(),namesake=data.employees.pop(),h=await boot(data);
+ const row=await h.call('addReceipt',{receivableId,collectionType:'employee_cash',amount:400,collectorEmployeeId:'A',
+   date:'2026-11-30',idempotencyKey:'SYN-ONLY'});
+ const pending=h.state();
+ await h.call('completeEmployeeCashHandover',row.id,{date:'2026-12-02',bankId:bank});
+ const posted=h.state(),original=posted.bankTransactions[0].description;
+ assert.doesNotMatch(original,/編號/);
+ for(const state of [pending,posted])state.employees.push(namesake);
+ const app=bankApp(h,posted),view=app.bankMonthView(posted,'2026-12');
+ const label='合成甲（編號 A）',ref='代收單號 '+row.id;
+ for(const text of [app.renderRows(view,posted),app.renderLedgerMobileCards(view,posted),
+   app.bankReconciliationView(posted).items[0].description]){
+   assert.ok(text.includes(label),text);
+   assert.equal(text.split(ref).length,2,text);
+ }
+ const custom='原始備註 · '+ref;
+ assert.equal(app.descriptionLabel({...posted.bankTransactions[0],description:custom},posted),custom);
+ assert.equal(posted.bankTransactions[0].description,original);
+ // A residual account or a replaced collector must not read as normal custody.
+ for(const [state,change,withReview] of [
+   [pending,{handoverBankId:bank},true],[pending,{handoverBankId:bank},false],
+   [pending,{collectorEmployeeId:'B'},true],[posted,{collectorEmployeeId:'B'},true],
+   [pending,{collectorEmployeeId:'SYN-MISSING'},true]
+ ]){
+   const damaged=structuredClone(state);
+   Object.assign(damaged.receipts[0],change);
+   const before=structuredClone(damaged),report=bankApp(h,damaged,withReview).bankReconciliationView(damaged);
+   assert.equal(report.abnormalCount,1);
+   assert.equal(report.counts['employee-cash-pending'],0);
+   assert.equal(report.items[0].status,'conflict');
+   assert.ok(report.items[0].description.includes(ref));
+   assert.doesNotMatch(report.items[0].description,/正常待辦|已於.*完成入帳/);
+   assert.deepEqual(damaged,before);
+ }
+ assert.equal(h.commits.length,2);assert.deepEqual(h.prohibited,[]);
+ const ordinary=await boot(seed());
+ await ordinary.call('addReceipt',{receivableId,amount:400,date:'2026-11-30',bankId:bank,idempotencyKey:'SYN-BANK'});
+ const valid=ordinary.state(),reader=bankApp(ordinary,valid);
+ assert.equal(reader.bankReconciliationView(valid).normalCount,1);
+ for(const evidence of ['receipt','ledger']){
+   const damaged=structuredClone(valid);
+   if(evidence==='ledger')damaged.bankTransactions[0].category='員工代收繳回';
+   else damaged.receipts[0].handoverStatus='completed';
+   assert.equal(reader.bankReconciliationView(damaged).items[0].status,'conflict',evidence);
+ }
+ assert.deepEqual(ordinary.state(),valid);assert.equal(ordinary.commits.length,1);assert.deepEqual(ordinary.prohibited,[]);
+}
 (async()=>{
+ if(!baseline)await custodyWarningsAndLateNamesake();
  const h=await boot(seed());
  for(const id of ['A','B'])await h.call('addReceipt',{receivableId,collectionType:'employee_cash',amount:400,collectorEmployeeId:id,
    date:'2026-11-30',idempotencyKey:'SYN-'+id,deductions:[{amount:50,category:'清潔費'}]});
@@ -68,5 +120,5 @@ function read(h){
  const old=await boot(archived);read(old);assert.deepEqual(old.state().bankTransactions,archived.bankTransactions);
  for(const id of ids){await h.call('cancelEmployeeCashHandover',id);read(h)}
  assert.equal(h.state().banks[0].balance,20000);
- console.log(baseline?'BASELINE indistinguishable bank postings':'PASS bank ledger, reconciliation, same-name handovers, historical display, two reversals and cross-month totals');
+ console.log(baseline?'BASELINE indistinguishable bank postings':'PASS ledger and reconciliation, custody warnings, current and later namesakes, historical display, two reversals and cross-month totals');
 })().catch(e=>{console.error(e.stack);process.exitCode=1});

@@ -22,7 +22,9 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           parent=661ab2d922947027e0d2c0938bf9c30a9fed639f
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          first=d98cec7199d9cce37a573af70aac362566b3f8df
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
           git diff --check "$parent" HEAD
           git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817r-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817r-paths"
@@ -37,14 +39,14 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
-          3654f7800c4a3091affd04150e7804e88b326a8bf3195f09b9aaf71bbeb65840  .k817r-tests/banks.cjs
-          389253146bbfffbcf81984835e5eca1987ea99957275e0e9281a1b22b40a56d2  .k817r-tests/browser.py
-          0dd9e4f4097c0355dcc0b51ddcafc11a228ce56ecac94a5ca311932929edcb9b  .k817r-tests/display.cjs
-          9327efa8e6fcde69d8f36eeb93c86020c8889aefb89d123f3a26ce27c2e165f7  .k817r-tests/integrity.cjs
-          2173d035dd83862e173c34346c91865416407b1cb89b60a33af9117044731037  assets/js/banks.js
-          b7a4f49b6158a60b002c37dc9d0a465004e54fab5f31f4d2ddc886f1b429d91e  assets/js/billing.js
-          2ce5013e770ceac7d5db98f48c8e00e0b4192c5d2e6e35fa9c832524ec073400  assets/js/erp-store.js
-          358648f88f3aafa60eff515362d90c83eaa935a20c0aaff47da8bd8314bc59ae  index.html
+          151ec896521b3fbdc10a692981c0aec4e8c86ad1b7d1462a2e62fcf240b33631  .k817r-tests/banks.cjs
+          f7218fa72a2909d26f2a9cf7b41223c42e4a40615c957e2c6e5b439f7587e4f2  .k817r-tests/browser.py
+          389010123b98d6737d8702bf33f727f418bf7bd695f10e72852e87b5d176a763  .k817r-tests/display.cjs
+          785920859170087b1231e49c877b02698aa98ea31e4f62f3eb9e11669f798259  .k817r-tests/integrity.cjs
+          0b88192bf81c85bb9713bfc7e10a48f2ee7bd862bcfc27fc8da1f10d231910dc  assets/js/banks.js
+          d5d7d07af5d015cfed623c201fb0691964952045d81a5b4a799f1908c4f5e853  assets/js/billing.js
+          aa5332ef1471c4c6a73de711445acfe40b5ae36d1ce915a0e856baeb2c5ac65b  assets/js/erp-store.js
+          36fc9428425377b1c179298bf359339abbc83529d53fde794f99b3fea50d46ad  index.html
           HASHES
           for f in assets/js/{banks,billing,erp-store}.js .k817r-tests/*.cjs; do node --check "$f"; done
           mkdir "$RUNNER_TEMP/k817r-parent"

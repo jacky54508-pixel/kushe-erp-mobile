@@ -113,7 +113,26 @@ async function history(posted){
   assert.equal(h.state().receivables[0].received,0);assert.equal(h.state().bankTransactions.length,0);
   assert.equal(h.state().banks[0].balance,20000);assert.deepEqual(h.prohibited,[]);
 }
+async function reviewOnly(){
+  const h=await setup(true),r=await create(h,'A','SYN-BROKEN');
+  const pending=h.state();
+  await h.call('completeEmployeeCashHandover',r.id,{date:deposit,bankId:bank});
+  const posted=h.state();
+  pending.receipts[0].handoverBankId=bank;
+  posted.receipts[0].collectorEmployeeId='B';
+  for(const example of [pending,posted]){
+    const trial=await boot(example),before=trial.state(),u=ui(trial),panel=u.render();
+    assert.equal((panel.match(/data-employee-cash-review/g)||[]).length,2);
+    assert.doesNotMatch(panel,/data-employee-cash-(handover|cancel)=/);
+    for(const view of [u.history().html,u.history().mobile]){
+      assert.ok(view.includes(byId(r)));
+      assert.doesNotMatch(view,/data-edit-receipt=|data-delete-receipt=|編輯|刪除收款/);
+    }
+    assert.deepEqual(trial.state(),before);assert.equal(trial.commits.length,0);assert.deepEqual(trial.prohibited,[]);
+  }
+}
 (async()=>{
+  if(!baseline)await reviewOnly();
   for(const value of [true,false]){await paired(value);await history(value)}
   console.log(baseline?'BASELINE indistinguishable collections, editable deposited receipt and incorrect pending deletion notice':
     'PASS distinct handover and cancellation, same names and different instalments, filters, history, actions and balances');

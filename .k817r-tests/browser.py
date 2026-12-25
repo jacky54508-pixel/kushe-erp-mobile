@@ -159,6 +159,23 @@ def check(browser, html, seed, width):
         assert not form.count() and any('核對' in m for m in page.evaluate('messages'))
         assert ledger['sync_version'] == 4 and page.evaluate('snapshot()') == before
         assert not page.evaluate('prepared.length') and not page.evaluate('attempts.length') and not errors, errors
+
+        # A pending collection which already names a deposit account needs
+        # review. Neither the deposit nor the reversal button should be offered.
+        residue = deepcopy(pending)
+        next(r for r in residue['receipts'] if r['id'] == key)['handoverBankId'] = bank
+        ledger.update(data=residue, sync_version=5, updated_at='5')
+        page.evaluate('async row=>{prepared.length=0;await refreshExample(row)}', ledger)
+        before = page.evaluate('snapshot()')
+        page.evaluate(MOUNT)
+        problem = rows.filter(has_text=label['receipt'])
+        assert problem.count() == 1 and '待核對' in problem.text_content()
+        assert problem.locator('[data-employee-cash-review]').count() == 1
+        assert problem.locator('[data-employee-cash-handover],[data-employee-cash-cancel]').count() == 0
+        assert rows.locator('[data-employee-cash-handover]').count() == 2
+        assert ledger['sync_version'] == 5 and page.evaluate('snapshot()') == before
+        assert not page.evaluate('prepared.length') and not page.evaluate('attempts.length') and not errors, errors
+        print('PASS', width, 'inconsistent pending account marked for review without posting controls')
         print('PASS', width, 'same-name collectors, instalments, deposit, reversal, orphan stopped at submit and open')
 
 

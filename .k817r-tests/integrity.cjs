@@ -148,8 +148,107 @@ async function boundaries({id,pending,paid}){
   await submit(old,hand,id,deposit);inspect(old,400,20000,5400,1);
   await submit(old,undo,id);inspect(old,400,20000,5000,0);
 }
+async function damagedEvidence({id,pending,paid}){
+  const deposit={date:next,bankId:alt};
+  // The old posting was on a different bank. A missing receipt link, damaged
+  // transaction kind or incomplete AR does not make the old credit disappear.
+  for(const variant of ['unknown','missing','padded-no','bill-no','bill-id']){
+    const s=record(paid),tx=s.bankTransactions[0],ar=s.receivables[0];
+    s.receipts=record(pending.receipts);
+    delete tx.sourceId;delete tx.receiptId;
+    if(variant==='unknown'||variant==='missing'){
+      delete tx.category;delete tx.paymentMethod;delete tx.sourceType;
+      if(variant==='unknown')tx.sourceType='SYN-UNKNOWN';
+    }else{
+      delete tx.receivableId;
+      if(variant==='bill-id'){delete ar.billingId;delete tx.sourceNo}
+      else{
+        delete tx.billingId;
+        if(variant==='bill-no')delete ar.sourceNo;
+        else tx.sourceNo='  '+tx.sourceNo+'  ';
+      }
+    }
+    const z=await boot(s);
+    await refused(z,id,hand,deposit);
+    await refused(z,id,remove);
+    inspect(await boot(z.state()),400,20400,5000,1);
+  }
+  // Even when all balances and the two collection dates agree with each
+  // other, the original recorded intent can contradict them.
+  for(const variant of ['malformed','amount','date']){
+    const s=record(pending),r=s.receipts[0];
+    if(variant==='malformed'){
+      r.requestFingerprint='{';
+      s.employees.push({id:'SYN-B',name:r.collectorEmployeeName});
+      r.collectorEmployeeId='SYN-B';
+    }else if(variant==='amount'){
+      r.cashAmount=r.amount=r.settlementAmount=s.receivables[0].received=550;
+    }else r.collectedAt=r.date='2026-11-29';
+    const z=await boot(s);
+    await refused(z,id,hand,deposit);
+    await refused(z,id,'updateReceipt',{note:'SYN'});
+    await refused(z,id,remove);
+  }
+  // A same-day handover otherwise passes the ordinary transfer date check.
+  for(const type of [undefined,'bank']){
+    const s=record(paid);s.receipts[0].collectionType=type;
+    const z=await boot(s);
+    await refused(z,id,'updateReceipt',{amount:550});
+    await refused(z,id,remove);
+  }
+  for(const [key,value] of [['category','應收收款'],['paymentMethod','銀行轉帳']]){
+    const s=record(paid);s.bankTransactions[0][key]=value;
+    const z=await boot(s);
+    await refused(z,id,undo);
+    await refused(z,id,remove);
+  }
+  const ordinary=await boot(seed());
+  const row=await ordinary.call('addReceipt',{receivableId,amount:400,bankId:bank,
+    date:original.date,idempotencyKey:'SYN-BANK'});
+  for(const variant of ['status','ledger']){
+    const s=ordinary.state();
+    if(variant==='status')s.receipts[0].handoverStatus='completed';
+    else Object.assign(s.bankTransactions[0],{category:'員工代收繳回',paymentMethod:'員工現金繳回'});
+    const z=await boot(s);
+    await refused(z,row.id,'updateReceipt',{amount:550});
+    await refused(z,row.id,remove);
+  }
+  await ordinary.call('updateReceipt',row.id,{amount:550});inspect(ordinary,550,20550,5000,1);
+  await submit(ordinary,remove,row.id);inspect(ordinary,0,20000,5000,0);
+  const mixed=await boot(pending);
+  await mixed.call('addReceipt',{receivableId,amount:400,bankId:bank,date:original.date,idempotencyKey:'SYN-BANK'});
+  const conflict=mixed.state();
+  conflict.bankTransactions[0].category='員工代收繳回';
+  await refused(await boot(conflict),id,hand,deposit);
+  await submit(mixed,hand,id,deposit);inspect(mixed,800,20400,5400,2);
+}
+async function independentCredits(){
+  const s=seed(),otherBill=record(s.billings[0]),otherAR=record(s.receivables[0]);
+  // A shared display number alone must not block two independently linked bills.
+  otherBill.id=otherAR.billingId='SYN-OTHER';otherBill.receivableId=otherAR.id='SYN-OTHER-AR';
+  otherBill.lines[0].id='SYN-OTHER-LINE';s.billings.push(otherBill);s.receivables.push(otherAR);
+  assert.ok(otherAR.sourceNo&&otherAR.sourceNo===s.receivables[0].sourceNo);
+  const h=await boot(s),one=await h.call('addReceipt',original);
+  const two=await h.call('addReceipt',{...original,receivableId:otherAR.id,idempotencyKey:'SYN-OTHER'});
+  await submit(h,hand,one.id,{bankId:bank,date:next});
+  const first=h.state().bankTransactions[0],reloaded=await boot(h.state());
+  await submit(reloaded,hand,two.id,{bankId:alt,date:next});inspect(reloaded,400,20400,5400,2);
+  assert.equal(reloaded.state().receivables[1].received,400);
+  await submit(reloaded,undo,two.id);inspect(reloaded,400,20400,5000,1);
+  assert.deepEqual(reloaded.state().bankTransactions,[first]);
+  // Retention on this same bill, date, bank and amount remains independent.
+  const mixed=await boot(seed()),cash=await mixed.call('addReceipt',original);
+  await mixed.call('addRetentionReceipt',{receivableId,date:next,bankId:bank,amount:400,idempotencyKey:'SYN-RET'});
+  const before=mixed.state();
+  await submit(mixed,hand,cash.id,{bankId:bank,date:next});inspect(mixed,400,20800,5000,2);
+  await submit(mixed,undo,cash.id);inspect(mixed,400,20400,5000,1);
+  assert.deepEqual(mixed.state().bankTransactions,before.bankTransactions);
+  assert.deepEqual(mixed.state().retentionReceipts,before.retentionReceipts);
+  assert.equal(mixed.state().receivables[0].retentionReceived,400);
+}
 (async()=>{
-  await matrix(original.date);await boundaries(await matrix(next));
+  const sameDay=await matrix(original.date);await boundaries(await matrix(next));
+  if(!baseline){await damagedEvidence(sameDay);await independentCredits()}
   assert.deepEqual([stats.duplicate,stats.stopped,stats.residue,stats.chronology],baseline?[5,5,3,2]:[0,10,3,2]);
   console.log(baseline?'BASELINE duplicate handovers reproduced':'PASS employee handover integrity',stats);
 })().catch(e=>{console.error(e);process.exitCode=1});

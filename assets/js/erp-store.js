@@ -2690,7 +2690,10 @@
     if(rows.length!==1||snapshot!==reversalEvidence(displayed,operation,id).snapshot)throw staleReversal();
     const row=rows[0],date=checkReversalDates(row,txs);
     if(txs.length>1)throw storeError('同一筆收付款有多筆銀行流水，請先核對。','REVERSAL_BANK_CONFLICT');
-    if(reversalKinds.get(operation)[0]==='receipts'&&isEmployeeCashReceipt(row))verifyEmployeeCashMovement(row);
+    if(reversalKinds.get(operation)[0]==='receipts'){
+      if(isEmployeeCashReceipt(row))verifyEmployeeCashMovement(row);
+      else if(hasCashEvidence(row,txs))throw new Error('收款類別與代收繳回紀錄不符，請先核對原單');
+    }
     const tx=txs[0],bankId=tx?.bankId||tx?.bankAccountId||row.handoverBankId||row.bankId||row.bankAccountId;
     const bank=(state.banks||[]).find(b=>bankId&&String(b.id)===String(bankId));
     const money=value=>'NT$ '+Number(value).toLocaleString('zh-TW');
@@ -4906,13 +4909,51 @@
       different(receipt.chequeId,tx.chequeId)||different(receipt.chequeNumber,tx.chequeNumber))
       throw new Error('銀行流水的收款類別、編號或支票關聯不符，請先核對原單');
   }
+  const cashKey=value=>String(value??'').trim();
+  function isHandoverCredit(tx) {
+    return cashKey(tx.category)==='員工代收繳回'||cashKey(tx.paymentMethod)==='員工現金繳回';
+  }
+  function hasCashEvidence(row,linked) {
+    return row.paymentMethod==='員工現金代收'||linked.some(isHandoverCredit)||
+      ['handoverStatus','handedOverAt','handoverBankId','handoverTransactionId','collectorEmployeeId']
+        .some(key=>hasAccountingValue(row,key));
+  }
+  // A printed number can be reused. Disregard a number-only match only after
+  // verifying the other invoice, its receipt and its actual bank posting.
+  function verifiedOtherReceipt(tx) {
+    const rows=state.receipts.filter(r=>r.id&&r.id===tx.sourceId);
+    if(rows.length!==1||rows[0].receivableId!==tx.receivableId)return false;
+    const other=state.receivables.find(ar=>ar.id===tx.receivableId);
+    if(!other||!tx.billingId||receiptSummaryBilling(other,rows[0])?.id!==tx.billingId)return false;
+    if(employeeCashRecordIssue(rows[0],state,[tx]))return false;
+    return receiptMutationPlan(rows[0]).transaction===tx;
+  }
+  function checkUnmatchedHandoverCredit(tx,ar,bill,ids) {
+    const sameId=(a,b)=>cashKey(a)!==''&&cashKey(a)===cashKey(b);
+    const byId=sameId(tx.receivableId,ar.id)||sameId(tx.billingId,ar.billingId||bill?.id);
+    const byNumber=sameId(tx.sourceNo,ar.sourceNo||bill?.number);
+    const direct=ids.has(cashKey(tx.receiptId))||ids.has(cashKey(tx.sourceId));
+    if(!direct&&!byId&&!byNumber)return;
+    const kind=cashKey(tx.sourceType),cash=isHandoverCredit(tx);
+    if(!direct&&!byId&&verifiedOtherReceipt(tx))return;
+    if(!direct&&!cash){
+      if(kind==='retention_receipt'){
+        const rows=state.retentionReceipts.filter(r=>r.id&&r.id===tx.sourceId);
+        if(rows.length===1&&retentionMutationPlan(rows[0]).transaction===tx)return;
+      }
+      if(kind==='receivable'&&tx.sourceId===ar.id&&historicalReceiptSummary(ar))return;
+      if(!['receipt','receivable_receipt'].includes(kind)&&bankEntrySide(tx)==='expense')return;
+    }
+    const reference=[cashKey(tx.sourceNo),cashKey(tx.date),cashKey(tx.id)].filter(Boolean).join('、');
+    throw new Error('原應收有無法對應的銀行流水，請先核對'+(reference?'（'+reference+'）':'')+'，避免重複入帳');
+  }
   // Check only this AR and this kind of receipt. Equal amounts or dates alone
   // never identify an installment. A disconnected credit still bearing the AR
   // reference must be reconciled before a retry can recreate a missing entry.
   function verifyPriorReceiptCredits(ar,retained,restoring=null,checkingHandover=false) {
     const rows=retained?state.retentionReceipts:state.receipts;
     const types=retained?['retention_receipt']:['receipt','receivable_receipt'];
-    const matched=new Set(),ids=new Set();
+    const matched=new Set(),ids=new Set(),bill=checkingHandover?receiptSummaryBilling(ar):null;
     for(const receipt of rows){
       if(String(receipt.receivableId)!==String(ar.id)&&!(ar.billingId&&receipt.billingId===ar.billingId))continue;
       if(String(receipt.receivableId)!==String(ar.id)||ids.has(receipt.id))
@@ -4923,42 +4964,52 @@
         continue;
       }
       const employeeCash=checkingHandover&&isEmployeeCashReceipt(receipt);
-      if(employeeCash)verifyStoredHandover(receipt);
+      if(employeeCash)verifyStoredHandover(receipt,state);
       if(!employeeCash&&!receipt.requestFingerprint&&!receipt.bankTransactionId){
         const {candidates}=linkedBankTransactionCandidates(receipt,types);
         if(!candidates.length)continue; // Historical summary without a bank link.
       }
       const {transaction}=retained?retentionMutationPlan(receipt):receiptMutationPlan(receipt);
+      if(checkingHandover&&!employeeCash&&hasCashEvidence(receipt,transaction?[transaction]:[]))
+        throw new Error('同一應收的收款類別與代收繳回紀錄不符，請先核對原單');
       if(transaction)matched.add(transaction);
     }
     for(const tx of state.bankTransactions){
       if(matched.has(tx))continue;
+      if(checkingHandover){
+        checkUnmatchedHandoverCredit(tx,ar,bill,ids);
+        continue;
+      }
       const alias=retained?tx.retentionReceiptId:tx.receiptId;
       const sameSource=tx.receivableId===ar.id||ar.billingId&&tx.billingId===ar.billingId||
         ar.sourceNo&&tx.sourceNo===ar.sourceNo;
-      const orphanHandover=checkingHandover&&sameSource&&
-        (tx.category==='員工代收繳回'||tx.paymentMethod==='員工現金繳回');
-      if(orphanHandover||alias&&ids.has(alias)||types.includes(tx.sourceType)&&(ids.has(tx.sourceId)||sameSource))
+      if(alias&&ids.has(alias)||types.includes(tx.sourceType)&&(ids.has(tx.sourceId)||sameSource))
         throw new Error('原應收仍有無法對應收款的銀行流水，請先核對，避免重複入帳');
     }
   }
   // Inspect raw custody evidence before receiptCollectionPlan can clear pending
   // fields or infer completed links from the general bank aliases.
-  function verifyStoredHandover(receipt) {
+  function verifyStoredHandover(receipt,data) {
     const collected=employeeCashCollectionDate(receipt);
     if(!collected)throw new Error('代收日期缺漏或不一致，請先核對原收款');
     // A valid edit regenerates this intent. Older receipts may have no collector
     // in their intent, in which case the existing employee master checks apply.
-    if(receipt.requestFingerprint){
+    if(hasAccountingValue(receipt,'requestFingerprint')){
       let intent;
-      try{intent=JSON.parse(receipt.requestFingerprint)}catch(_){}
-      if(intent?.collectionType==='employee_cash'&&hasAccountingValue(intent,'collectorEmployeeId')&&
+      try{intent=JSON.parse(receipt.requestFingerprint)}catch(_){intent=null}
+      if(!intent||typeof intent!=='object'||Array.isArray(intent)||
+         hasAccountingValue(intent,'collectionType')&&intent.collectionType!=='employee_cash'||
+         hasAccountingValue(intent,'receivableId')&&String(intent.receivableId)!==String(receipt.receivableId)||
+         hasAccountingValue(intent,'cashAmount')&&intent.cashAmount!==receiptCashInput(receipt)||
+         [intent.date,intent.collectedAt].some(date=>date&&date!==collected))
+        throw new Error('代收金額、日期或來源與原收款資料不一致，請先核對原單');
+      if(hasAccountingValue(intent,'collectorEmployeeId')&&
          (String(intent.collectorEmployeeId)!==String(receipt.collectorEmployeeId)||!String(receipt.collectorEmployeeName||'').trim()))
         throw new Error('代收員工與原收款資料不一致或姓名缺漏，請先核對原單');
     }
     const fields=['handedOverAt','handoverBankId','handoverTransactionId'];
     if(receipt.handoverStatus==='pending'){
-      if(fields.some(key=>hasAccountingValue(receipt,key)))
+      if(fields.some(key=>hasAccountingValue(receipt,key))||cashKey(receipt.handoverNote))
         throw new Error('待繳回的代收款已有繳回日期、帳戶或流水編號，請先核對銀行入帳');
       return;
     }
@@ -4966,8 +5017,21 @@
       throw new Error('員工代收繳回狀態或銀行關聯不完整，請先核對');
     collectionDate(receipt.handedOverAt,'繳回日期');
     if(receipt.handedOverAt<collected)throw new Error('繳回日期早於代收日期，請先核對原始紀錄');
-    if(state.receipts.some(other=>other!==receipt&&other.handoverTransactionId===receipt.handoverTransactionId))
+    if(data.receipts.some(other=>other.id!==receipt.id&&other.handoverTransactionId===receipt.handoverTransactionId))
       throw new Error('同一筆銀行流水對應多筆員工代收，請先核對');
+    const tx=data.bankTransactions.find(row=>row.id===receipt.handoverTransactionId);
+    if(tx&&(hasAccountingValue(tx,'category')&&cashKey(tx.category)!=='員工代收繳回'||
+            hasAccountingValue(tx,'paymentMethod')&&cashKey(tx.paymentMethod)!=='員工現金繳回'))
+      throw new Error('銀行流水類別或付款方式與員工代收繳回不一致，請先核對');
+  }
+  function employeeCashRecordIssue(receipt,data=state,linked=[]) {
+    if(!isEmployeeCashReceipt(receipt))
+      return hasCashEvidence(receipt,linked)?'收款類別與代收繳回紀錄不符，請先核對原單':'';
+    try{
+      verifyStoredHandover(receipt,data);
+      strictStoredReceiptPlan(receipt,data);
+      return '';
+    }catch(error){return error.message||'代收紀錄待核對'}
   }
   // Run at review and again on the actual writer's draft. A linked receipt
   // snapshot alone cannot see an earlier credit with both receipt IDs lost.
@@ -5248,6 +5312,8 @@
     const linked=(data.bankTransactions||[]).filter(tx=>txIds.has(String(tx.id))||String(tx.receiptId||'')===String(id)||
       ['receipt','receivable_receipt'].includes(tx.sourceType)&&String(tx.sourceId||'')===String(id));
     for(const tx of linked)if(tx.id)txIds.add(String(tx.id));
+    const cashIssue=employeeCashRecordIssue(row,data,linked);
+    if(cashIssue)return cashIssue;
     if(chequeEvidence(row)||linked.some(chequeEvidence)||(data.receivables||[]).some(ar=>
        (ar.receivableCheques||[]).some(q=>String(q.receiptId||'')===String(id)||txIds.has(String(q.bankTransactionId||'')))))
       return '可能涉及已兌現支票，請先核對票據與銀行流水，禁止直接修改或刪除';
@@ -5570,7 +5636,7 @@
     // must still match the evidence shown when its form was opened.
     if(values.expectedSnapshot!==undefined)requireChequeSnapshot(arMatches[0],values.expectedSnapshot);
     const ar=arMatches[0],baseline=assertReceivableSettlementBaseline(ar),input=receiptInputPlan(values),outstanding=baseline.outstanding;
-    verifyPriorReceiptCredits(ar,false);
+    verifyPriorReceiptCredits(ar,false,null,input.collectionType==='employee_cash');
     if(input.deductionAmount>0)strictReceivableBillingRelation(ar);
     if(input.settlementAmount>outstanding)throw new Error('本次沖銷應收不可超過未收餘額');
     const reserved=pendingChequeAmount(ar,activeChequeClear?.receivableId===ar.id?activeChequeClear.chequeId:'');
@@ -11384,7 +11450,7 @@
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
-  Object.assign(rawStore,{employeeCashIdentity,employeeCashCollectionDate,businessDate});
+  Object.assign(rawStore,{employeeCashIdentity,employeeCashCollectionDate,employeeCashRecordIssue,businessDate});
   rawStore.receiptChangeIssue=receiptChangeIssue;
   rawStore.retentionReceiptChangeIssue=retentionReceiptChangeIssue;
   rawStore.payrollTransferIssue=payrollTransferIssue;
