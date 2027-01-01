@@ -4426,12 +4426,22 @@
   }
   // Only actual postings have a cutoff. Schedules, historical reads and reversals
   // must not inherit it. Resolve the day once for the intent and the ledger row.
-  function actualPostingDate(value,label,previous) {
+  function actualPostingDate(value,label,previous,validate=collectionDate) {
     const today=businessDate();
     const date=value===undefined ? (previous===undefined ? today : previous) : value;
-    collectionDate(date,label);
+    validate(date,label);
     if(date>today)throw new Error(label+'不可晚於今天，請填寫實際收付日期');
     return date;
+  }
+  // These dates are compared verbatim for cheque clearance and bank periods.
+  // The bank calendar maps years 00–99 to 1900–1999. Reject them before posting.
+  function receiptLedgerDate(value,label) {
+    collectionDate(value,label);
+    if(value.startsWith('00'))throw new Error(label+'年份無法核對銀行月份，請填寫完整日期');
+    return value;
+  }
+  function actualReceiptDate(value,label,previous) {
+    return actualPostingDate(value,label,previous,receiptLedgerDate);
   }
   // Both labels use existing IDs. Never allocate a second receipt number or
   // rewrite a historical posting just to distinguish two collections.
@@ -4447,7 +4457,7 @@
   function employeeCashCollectionDate(receipt) {
     const date=receipt?.date, collected=receipt?.collectedAt;
     if(collected!=null && collected!=='' && collected!==date)return '';
-    try{collectionDate(date,'代收日期')}catch{return ''}
+    try{receiptLedgerDate(date,'代收日期')}catch{return ''}
     return date;
   }
   function handoverDate(receipt,values) {
@@ -4455,7 +4465,7 @@
     if(!collected)throw new Error('代收日期缺漏或不一致，請先核對原收款');
     if(values.date!==undefined && values.handedOverAt!==undefined && values.date!==values.handedOverAt)
       throw new Error('繳回日期不一致，請核對');
-    const date=actualPostingDate(values.date===undefined ? values.handedOverAt : values.date,'繳回日期');
+    const date=actualReceiptDate(values.date===undefined ? values.handedOverAt : values.date,'繳回日期');
     if(date<collected)throw new Error('繳回日期不可早於代收日期');
     return date;
   }
@@ -5234,7 +5244,7 @@
     if(collection.collectionType==='employee_cash'&&cashAmount<=0)throw new Error('員工現金代收金額必須大於 0');
     if(collection.collectionType==='employee_cash'&&fee>0)throw new Error('員工現金代收尚未繳回，不可填寫銀行手續費');
     if(feePayer==='company'&&fee>cashAmount)throw new Error('公司負擔的手續費不可高於本次實際匯款');
-    const bankId=collection.collectionType==='employee_cash'?'':cashAmount>0?receiptBankInput(values,existingPlan?.bankId):'',date=actualPostingDate(values.date,'收款日期',existingPlan?.date),paymentMethod=collection.collectionType==='employee_cash'?'員工現金代收':String(values.paymentMethod||existingPlan?.paymentMethod||'銀行轉帳'),note=values.note===undefined?String(existingPlan?.note||''):String(values.note||''),netAmount=collection.collectionType==='employee_cash'?0:feePayer==='company'?cashAmount-fee:cashAmount;
+    const bankId=collection.collectionType==='employee_cash'?'':cashAmount>0?receiptBankInput(values,existingPlan?.bankId):'',date=actualReceiptDate(values.date,'收款日期',existingPlan?.date),paymentMethod=collection.collectionType==='employee_cash'?'員工現金代收':String(values.paymentMethod||existingPlan?.paymentMethod||'銀行轉帳'),note=values.note===undefined?String(existingPlan?.note||''):String(values.note||''),netAmount=collection.collectionType==='employee_cash'?0:feePayer==='company'?cashAmount-fee:cashAmount;
     if(collection.collectionType==='employee_cash'){
       if(hasDefinedReceiptInput(values,'collectedAt') && values.collectedAt!==date)
         throw new Error('代收日期與收款日期不一致，請核對');
@@ -5308,7 +5318,7 @@
     const rows=(data.receipts||[]).filter(row=>String(row.id)===String(id));
     if(!id||rows.length!==1)return '收款紀錄不唯一，請先核對';
     const row=rows[0],txIds=new Set([row.bankTransactionId].filter(Boolean).map(String));
-    const chequeEvidence=r=>r.chequeId||r.chequeNumber||r.chequeDueDate||r.chequeReceivedDate||r.paymentMethod==='支票';
+    const chequeEvidence=r=>r.chequeId||r.chequeNumber||r.chequeDueDate||r.chequeReceivedDate||chequeText(r.paymentMethod)==='支票';
     const linked=(data.bankTransactions||[]).filter(tx=>txIds.has(String(tx.id))||String(tx.receiptId||'')===String(id)||
       ['receipt','receivable_receipt'].includes(tx.sourceType)&&String(tx.sourceId||'')===String(id));
     for(const tx of linked)if(tx.id)txIds.add(String(tx.id));
@@ -5438,7 +5448,7 @@
     if(!Number.isSafeInteger(Number(values.amount)))throw new Error('支票票面金額請填有效整數');
     if(!number||number.length>80)throw new Error('請填寫支票號碼（最多 80 字）');
     if(/[\u0000-\u001f\u007f]/.test(number))throw new Error('支票號碼不可包含控制字元');
-    const receivedDate=chequeDate(values.receivedDate,'收票日期'),dueDate=chequeDate(values.dueDate,'到期日／票面日期');
+    const receivedDate=receiptLedgerDate(values.receivedDate,'收票日期'),dueDate=receiptLedgerDate(values.dueDate,'到期日／票面日期');
     if(receivedDate>businessDate())throw new Error('收票日期不可晚於今天');
     if(![0,1,3,7].includes(Number(values.reminderDays))||values.reminderDays===''||values.reminderDays===null||values.reminderDays===undefined)throw new Error('請選擇支票提醒時間');
     const deductions=normalizeCustomerDeductions(values.deductions),deductionAmount=safeReceiptMoneySum(deductions.map(r=>r.amount),'支票待確認扣款');
@@ -5490,7 +5500,7 @@
     const numbers=new Set(tickets.map(q=>chequeKey(q?.number)).filter(Boolean));
     const credits=(state.bankTransactions||[]).filter(tx=>links.has(String(tx.id))||
       ticketIds.has(chequeText(tx.chequeId))||numbers.has(chequeKey(tx.chequeNumber))||
-      (tx.paymentMethod==='支票'||tx.chequeDueDate||tx.chequeReceivedDate)&&
+      (chequeText(tx.paymentMethod)==='支票'||tx.chequeDueDate||tx.chequeReceivedDate)&&
         (tx.receivableId===ar.id||ar.billingId&&tx.billingId===ar.billingId)||
       [tx.sourceId,tx.receiptId,tx.retentionReceiptId].some(id=>id&&ids.has(String(id))));
     return storeStateFingerprint({ar,receipts,retentionReceipts,credits,billings:receivableBillingCandidates(ar),...(allowances.length?{allowances}:{}),...(reversals.length?{reversals}:{}),...(currentReversals.length?{currentReversals}:{})});
@@ -5559,7 +5569,7 @@
     // or unrelated instalments with this ticket.
     const unassigned=credits.filter(t=>{
       if(chequeText(t.chequeId)||chequeText(t.chequeNumber)||
-         !(t.paymentMethod==='支票'||t.chequeDueDate||t.chequeReceivedDate))return false;
+         !(chequeText(t.paymentMethod)==='支票'||t.chequeDueDate||t.chequeReceivedDate))return false;
       try{if(bankEntrySide(t)==='expense')return false}catch(_){/* unknown direction must be reviewed */}
       const rows=byCredit(t.id),r=rows[0];
       return rows.length!==1||r.receivableId!==t.receivableId||r.id!==t.sourceId||
@@ -5584,7 +5594,7 @@
          r.idempotencyKey!==(ret?'retention-cheque-clear-':'cheque-clear-')+q.id||
          (ret?t.sourceType!=='retention_receipt'||t.receiptId||[q,r,t].some(x=>x.retentionReceiptId!==r.id)
              :t.sourceType!=='receivable_receipt'||different(r.id,t.receiptId)||[q,r,t].some(x=>x.retentionReceiptId)))return linked;
-      const date=chequeDate(q.clearedDate,'兌現日');
+      const date=receiptLedgerDate(q.clearedDate,'兌現日');
       if(date!==r.date||date!==t.date||date<q.dueDate||date<q.receivedDate||date>businessDate()||
          r.chequeReceivedDate!==q.receivedDate||q.dueDate!==r.chequeDueDate||q.dueDate!==t.chequeDueDate)
         return '支票收票日、到期日或兌現入帳日期待核對';
@@ -5614,7 +5624,7 @@
         if(q.id&&item.chequeId===q.id)continue;
         const owners=ticketById(item.chequeId),owner=owners[0],sources=arById(item.receivableId);
         if(owners.length!==1||sources.length!==1||owner.status!=='cleared'||chequeCollision(owner,q)||
-           !sources[0].receivableCheques?.includes(owner)||clearedIssue(sources[0],owner))
+           !sources[0].receivableCheques?.includes(owner)||clearedIssue(sources[0],strictCheque(owner)))
           return '同票號已有收款或銀行流水，無法確認是否為另一張支票，請先核對';
       }
       return '';
@@ -5689,7 +5699,7 @@
   }
   function clearReceivableCheque(receivableId,chequeId,values={}) {
     requireStoreTransactionDraft();
-    const ar=chequeAR(receivableId),row=uniqueCheque(ar,chequeId),date=chequeDate(values.date,'實際入帳日期'),bankId=chequeText(values.bankId),fee=strictReceiptMoney(values.fee??0,'兌現手續費'),feePayer=chequeText(values.feePayer||'company'),note=chequeText(values.note),request=chequeText(values.idempotencyKey);
+    const ar=chequeAR(receivableId),row=uniqueCheque(ar,chequeId),date=receiptLedgerDate(values.date,'實際入帳日期'),bankId=chequeText(values.bankId),fee=strictReceiptMoney(values.fee??0,'兌現手續費'),feePayer=chequeText(values.feePayer||'company'),note=chequeText(values.note),request=chequeText(values.idempotencyKey);
     if(!request||values.confirmed!==true)throw new Error('請先確認已核對銀行實際入帳');
     if(!['company','counterparty'].includes(feePayer))throw new Error('手續費負擔方式不正確');
     const retention=row.purpose==='retention';
@@ -5758,7 +5768,7 @@
   function addReceipt(values = {}) { return queueReceiptMutation(()=>addReceiptUnlocked(values)); }
   function addReceiptUnlocked(values) {
     requireStoreTransactionDraft();
-    if(values.paymentMethod==='支票'&&!activeChequeClear)throw new Error('新支票請先登記待兌現，再從支票管理確認實際入帳');
+    if(!activeChequeClear&&(chequeText(values.paymentMethod)==='支票'||values.chequeId))throw new Error('新支票請先登記待兌現，再從支票管理確認實際入帳');
     const idempotencyKey=String(values.idempotencyKey||'').trim();
     if(idempotencyKey&&reversalRows(state,currentLedger).some(row=>row.idempotencyKey===idempotencyKey))
       throw storeError('這筆應收款已沖回，未再次入帳。若為新收款，請核對後重新開啟收款。','RECEIPT_REVERSED');
@@ -5775,8 +5785,13 @@
       if(incomingFingerprint!==storedReceiptIntentFingerprint(existing)){
         const error=new Error('相同 idempotencyKey 的收款內容不同，已停止重送');error.code='IDEMPOTENCY_CONFLICT';throw error;
       }
+      // Fingerprints can trim a legacy date. A retry must never copy that raw
+      // value into a new credit or treat it as a verified posting.
+      if(existing.date!==incoming.date)throw new Error('原收款日期與重送日期不一致，請核對');
       const candidates=linkedBankTransactionCandidates(existing,['receipt','receivable_receipt']).candidates;
       if(existingPlan.collectionType!=='employee_cash'&&receiptCashAmount(existing)>0&&candidates.length===0){
+        const issue=receiptChangeIssue(existing.id);
+        if(issue)throw new Error(issue);
         verifyPriorReceiptCredits(ar,false,existing);
         strictBankIncomeBaseline(existing.bankAccountId||existing.bankId);
         const now=new Date().toISOString();
@@ -5808,7 +5823,7 @@
     if(storedPlan.deductionAmount>0||input.deductionAmount>0)strictReceivableBillingRelation(ar,receipt);
     const issue=receiptChangeIssue(id);if(issue)throw new Error(issue);
     if(isEmployeeCashReceipt(receipt))verifyPriorReceiptCredits(ar,false,null,true);
-    if(input.paymentMethod==='支票'&&storedPlan.paymentMethod!=='支票')throw new Error('已入帳收款不可直接改為待兌現支票');
+    if(chequeText(input.paymentMethod)==='支票'||values.chequeId)throw new Error('已入帳收款不可直接改為待兌現支票');
     const otherReceived=receivableSettlementTruth(ar,receipt);
     if(input.settlementAmount>baseline.amount-otherReceived-pendingChequeAmount(ar))throw new Error('修改後金額會占用待兌現支票預留，已停止修改');
     if(otherReceived+input.settlementAmount>baseline.amount)throw new Error('本次沖銷應收不可超過本期剩餘應收');
@@ -6034,11 +6049,11 @@
     requireStoreTransactionDraft();
     const receiptMatches=state.retentionReceipts.filter((row)=>String(row.id||'')===String(id||'')||String(row.retentionReceiptId||'')===String(id||''));if(receiptMatches.length!==1)throw new Error(receiptMatches.length?'保留款收回紀錄編號不唯一，已停止修改':'找不到保留款收回紀錄');const receipt=receiptMatches[0];
     protectRetentionCheque(receipt);
-    if(chequeText(values.paymentMethod)==='支票'&&receipt.paymentMethod!=='支票')throw new Error('請從收保留款登記新支票，不可將已入帳收款改成支票');
+    if(chequeText(values.paymentMethod)==='支票'||values.chequeId)throw new Error('請從收保留款登記新支票，不可將已入帳收款改成支票');
     const arMatches=state.receivables.filter((row)=>String(row.id||'')===String(receipt.receivableId||''));if(arMatches.length!==1)throw new Error(arMatches.length?'對應應收帳款不唯一，已停止修改':'找不到對應應收帳款');const ar=arMatches[0];
     const billing=state.billings.find((row)=>row.id===receipt.billingId||row.id===ar.billingId||String(row.number||'')===String(ar.sourceNo||''));
     const {retentionAmount,retentionReceived}=retentionWriteBaseline(ar);
-    const date=actualPostingDate(values.date,'保留款收回日期',receipt.date??'');
+    const date=actualReceiptDate(values.date,'保留款收回日期',receipt.date??'');
     paymentIntentFingerprint('retention',{...values,date,receivableId:ar.id,fee:values.fee===undefined?receipt.fee:values.fee,
       feePayer:values.feePayer===undefined?receipt.feePayer:values.feePayer},receipt.date);
     const settlement=incomeSettlement(values.amount,values.fee===undefined?receipt.fee:values.fee,values.feePayer===undefined?receipt.feePayer:values.feePayer),{amount,fee,feePayer,netAmount}=settlement;
@@ -6402,7 +6417,8 @@
     const key=String(values.idempotencyKey||'').trim(),matches=key?rows.filter((row)=>String(row.idempotencyKey||'').trim()===key):[];
     if(matches.length>1)throw storeError('付款／收款識別碼不唯一，已停止重送','IDEMPOTENCY_CONFLICT');
     const existing=matches[0]||null;
-    const date=actualPostingDate(values.date,kind==='retention'?'保留款收回日期':'付款日期',existing ? existing.date??'' : undefined);
+    const previous=existing ? existing.date??'' : undefined;
+    const date=kind==='retention'?actualReceiptDate(values.date,'保留款收回日期',previous):actualPostingDate(values.date,'付款日期',previous);
     const requestFingerprint=paymentIntentFingerprint(kind,{...values,date});
     if(existing){
       const stored=paymentIntentFingerprint(kind,existing);
