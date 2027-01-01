@@ -1,0 +1,93 @@
+name: K81.7V cheque and receipt date checks
+on:
+  push:
+    branches: [codex/k81-7v-cheque-receipt-dates]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  receipt-dates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed base, two candidate commits and full change set
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=78c150c2241761938fc7c102e4ba798521b14ddb
+          first=38e81b43655c2fb245091b483b9fdf036485d643
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817v-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817v-paths"
+          .github/workflows/k817v-cheque-receipt-dates.yml
+          .k817v-tests/browser.py
+          .k817v-tests/cheques.cjs
+          .k817v-tests/receipts.cjs
+          .k817v-tests/replay.cjs
+          assets/js/banks.js
+          assets/js/erp-store.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          bf88e79ef8fe547d2cc5ec89344738337cd19a2b8b3ffb69fbc9b7499ae4bb7c  .k817v-tests/browser.py
+          259e0021edac5112d7cb5eaab8ecfce69b316927e7f517fe5f976262a97e0b12  .k817v-tests/cheques.cjs
+          6361738a66e18ba817f88870334eebe20d551bbbad5fbe5ea285e8097f338aa2  .k817v-tests/receipts.cjs
+          796124bd47cc6d069aef62f85c6b99b217d427ca93ab782bb45923d0e9120ff5  .k817v-tests/replay.cjs
+          3362e0f2586d165131b15af318b577e77d49911d19fdd16fc6c114cd936c15f1  assets/js/banks.js
+          43b0af23535858f8045aa6794ab95297d3444c6ff27074b3e9db65606199a0c6  assets/js/erp-store.js
+          e1b1ab1d8ef69131accbb72c52233901170cd3c9dc98a7c9585e04e49ffc8fc9  index.html
+          HASHES
+          for f in assets/js/{banks,erp-store}.js .k817v-tests/*.cjs; do node --check "$f"; done
+          mkdir "$RUNNER_TEMP/k817v-parent"
+          git archive "$parent" assets/js .k817t-tests/fixture.cjs .k46-tests/store_fixture.cjs .p41-k31-tests/fixture.py .p41-k30-tests/k30_fixture.py .p41-k28-tests/{k28_browser_store,k28_fixture}.py | tar -x -C "$RUNNER_TEMP/k817v-parent"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce year-boundary gaps in synthetic copies of the parent
+        shell: bash
+        working-directory: ${{ runner.temp }}/k817v-parent
+        run: |
+          set -euo pipefail
+          for suite in "$GITHUB_WORKSPACE"/.k817v-tests/*.cjs; do node "$suite" --baseline; done
+      - name: Check dates, cleared tickets, recovery, legacy controls and handovers
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tz in Asia/Taipei UTC America/Los_Angeles; do
+            for suite in .k817v-tests/*.cjs; do TZ="$tz" node "$suite"; done
+          done
+      - name: Exercise both receipt forms on isolated desktop and mobile browsers
+        run: |
+          set -eu
+          python .k817v-tests/browser.py
+          python .k817t-tests/browser.py
+      - name: Run existing in-memory regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' .k81[1-6]*-tests/*.cjs .k817{a,c,d,f,h,j,l,n,p,r}-tests/*.cjs .k817t-tests/{identity,ui,links,months}.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs .k50-tests/payment_calendar_store.cjs | xargs -r -P 3 -n 1 node
+      - name: Check monthly materials, subcontract expenses, invoices, posting dates and payroll
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k815-tests/browser.py .k816{x,m,t,u,y}-tests/browser.py .k817{a,c,d,f,h,j,l,n,p,r}-tests/browser.py; do
+            python "$suite"
+          done

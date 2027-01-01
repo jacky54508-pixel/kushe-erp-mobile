@@ -382,12 +382,12 @@
   function unlinkedChequeCredit(tx) {
     return !cleanId(tx.sourceType) && transactionDirection(tx)==='in' &&
       (tx.chequeId || (tx.chequeNumber && tx.chequeDueDate) ||
-       (tx.paymentMethod==='支票' && tx.receivableId && tx.billingId &&
+       (cleanId(tx.paymentMethod)==='支票' && tx.receivableId && tx.billingId &&
         (tx.chequeDueDate || ['應收收款','保留款收回'].includes(tx.category))));
   }
   function chequeEvidence(row) {
     return row.chequeId || row.chequeNumber || row.chequeDueDate || row.chequeReceivedDate ||
-      (row.paymentMethod === '支票' && /^(retention-)?cheque-clear-./.test(row.idempotencyKey));
+      (cleanId(row.paymentMethod) === '支票' && /^(retention-)?cheque-clear-./.test(row.idempotencyKey));
   }
 
   // Stored confirmation dates only identify other periods to review. They
