@@ -991,7 +991,11 @@
     const source=window.KuSheERPStore?.isEphemeralMode?.()?'雲端即時資料（臨時裝置／不落地）':'ERP Store 即時資料';
     $('#dataSourceLabel').textContent = count ? `${source}｜${count} 筆既有資料｜更新 ${stamp}` : '尚未讀取到既有 ERP 資料；所有缺少項目均顯示 0 或 —';
   }
-  function refresh() { const data = dashboardData(); render(derive(data, selectedMonth())); }
+  function refresh() {
+    const data = dashboardData();
+    window.KushePhase1?.syncDashboardPeriod?.(data);
+    render(derive(data, selectedMonth()));
+  }
   function setupChart() {
     const canvas = $('#trendChart'); const tooltip = $('#chartTooltip');
     canvas.addEventListener('mousemove', (event) => { if (!chartPositions.length) return; const rect=canvas.getBoundingClientRect(); const x=event.clientX-rect.left; const point=chartPositions.reduce((best,p)=>Math.abs(p.x-x)<Math.abs(best.x-x)?p:best,chartPositions[0]); tooltip.hidden=false; tooltip.textContent=`${point.key}　${money(point.value)}`; tooltip.style.left=`${point.x}px`; tooltip.style.top=`${point.y}px`; });
@@ -999,7 +1003,7 @@
     window.addEventListener('resize',()=>requestAnimationFrame(renderChart));
     document.querySelectorAll('#trendRange [data-range]').forEach((button)=>button.addEventListener('click',()=>{document.querySelectorAll('#trendRange button').forEach((b)=>b.classList.remove('is-active'));button.classList.add('is-active');activeRange=Number(button.dataset.range);renderChart()}));
   }
-  function init() { setupChart(); refresh(); window.addEventListener('focus', refresh); document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()}); window.addEventListener('storage', refresh); window.addEventListener('kushe:data-updated', refresh); setInterval(()=>{if(!document.hidden)refresh()},10000); }
+  function init() { setupChart(); refresh(); window.addEventListener('pageshow', (event)=>{if(event.persisted)refresh()}); window.addEventListener('focus', refresh); document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()}); window.addEventListener('storage', refresh); window.addEventListener('kushe:data-updated', refresh); setInterval(()=>{if(!document.hidden)refresh()},10000); }
   function readSnapshot(month = businessMonth()) {
     const value = String(month || '');
     const selected = /^\d{4}-\d{2}$/.test(value) ? value : businessMonth();

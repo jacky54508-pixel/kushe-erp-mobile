@@ -795,14 +795,65 @@
     $('#openLegacyModule').addEventListener('click', openLegacyModule);
     window.addEventListener('popstate',()=>renderRoute(knownRoute(decodeURIComponent(window.location.hash.slice(1)))));
   }
-  function dateKeys(data) {
-    const values=[]; ['billings','receivables','payables','receipts','salaryPayments','bankTransactions','dailyLogs','attendance','materialUsages','invoices'].forEach((key)=>(data[key]||[]).forEach((row)=>{const value=String(row.date||row.month||'').slice(0,7);if(/^\d{4}-\d{2}$/.test(value))values.push(value)}));
-    (data.payroll||[]).forEach((row)=>{if(/^\d{4}-\d{2}$/.test(row.month||''))values.push(row.month)}); return values;
+  const periodSources = ['billings','receivables','payables','receipts','salaryPayments',
+    'bankTransactions','dailyLogs','attendance','materialUsages','invoices','payroll'];
+  const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
+  const dayLabel = new Intl.DateTimeFormat('zh-TW', {
+    timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'
+  });
+  function validPeriodSource(value) {
+    if (monthPattern.test(value)) return true;
+    if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(value)) return false;
+    const day=value.slice(0,10);
+    return Number.isFinite(Date.parse(value)) && new Date(day+'T00:00:00Z').toISOString().slice(0,10)===day;
+  }
+  function dashboardPeriods(data,current) {
+    const [year,month]=current.split('-').map(Number);
+    const offset=n=>new Date(Date.UTC(year,month-1+n,1)).toISOString().slice(0,7);
+    // Keep all 24 historical choices, even when a future entry is present.
+    const limit=offset(23);
+    let latest=current;
+    for (const key of periodSources) {
+      if (!Array.isArray(data[key])) continue;
+      for (const row of data[key]) {
+        const value=key==='payroll' ? row?.month : row?.date || row?.month;
+        if (typeof value!=='string') continue;
+        const candidate=value.slice(0,7);
+        if (candidate>latest && candidate<=limit && validPeriodSource(value)) latest=candidate;
+      }
+    }
+    const months=[];
+    for (let i=-23;i<=23;i+=1) {
+      const key=offset(i);
+      if (key>latest) break;
+      months.push(key);
+    }
+    return months.reverse();
   }
   function setupPeriod() {
-    const select=$('#dashboardMonth'); const data=window.KuSheERPStore?.getState?.()||window.KuSheLegacyData?.getState?.()||{}; const current=businessMonth(); const keys=dateKeys(data); const latest=[current,...keys].sort().at(-1); const cursor=new Date(`${latest}-01T00:00:00`); const options=[];
-    for(let i=0;i<24;i+=1){const d=new Date(cursor.getFullYear(),cursor.getMonth()-i,1);const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;options.push(`<option value="${key}" ${key===current?'selected':''}>${d.getFullYear()}年${d.getMonth()+1}月</option>`)}
-    select.innerHTML=options.join(''); if(!options.some((html)=>html.includes(`value="${current}"`)))select.value=latest;
+    const select=$('#dashboardMonth');
+    let lastCurrent='', lastOptions='';
+    window.KushePhase1.syncDashboardPeriod=(data)=>{
+      const now=new Date(), current=businessMonth(now);
+      const label=$('#todayLabel');
+      if (label) label.title='今天：'+dayLabel.format(now);
+      const chosen=select.value;
+      const selected=lastCurrent && chosen!==lastCurrent && monthPattern.test(chosen) ? chosen : current;
+      const months=dashboardPeriods(data,current);
+      // Preserve an explicit selection even when it moves outside the rolling window.
+      if (!months.includes(selected)) { months.push(selected); months.sort().reverse(); }
+      const signature=months.join(',');
+      if (signature!==lastOptions) {
+        select.innerHTML=months.map(key=>{
+          const [year,month]=key.split('-');
+          return `<option value="${key}" ${key===selected?'selected':''}>${year}年${Number(month)}月</option>`;
+        }).join('');
+        lastOptions=signature;
+      }
+      if (select.value!==selected) select.value=selected;
+      lastCurrent=current;
+    };
+    window.KushePhase1.syncDashboardPeriod(window.KuSheERPStore?.getState?.()||window.KuSheLegacyData?.getState?.()||{});
     select.setAttribute('aria-label','首頁統計月份');
     select.setAttribute('title','只影響首頁月度統計與趨勢；其他頁面請使用各頁的月份篩選。');
     select.setAttribute('aria-describedby','dashboardPeriodHint');
@@ -810,7 +861,11 @@
     period.setAttribute('aria-label','首頁營業額趨勢單位');
     period.setAttribute('title','只切換營業額趨勢圖的月、季、年；首頁金額仍依所選月份顯示。');
     Array.from(period.options).forEach(option=>{option.textContent=({month:'月趨勢',quarter:'季趨勢',year:'年趨勢'})[option.value]||option.textContent});
-    select.addEventListener('change',()=>window.KusheDashboard.refresh());
+    select.addEventListener('change',()=>{
+      // A manual change can arrive just after midnight, before the first refresh.
+      lastCurrent=businessMonth();
+      window.KusheDashboard.refresh();
+    });
     $('#periodMode').addEventListener('change',(event)=>{const range=event.target.value==='year'?'3':event.target.value==='quarter'?'4':'12';$(`#trendRange [data-range="${range}"]`)?.click()});
   }
   function searchItems() {
@@ -849,7 +904,6 @@
   function setupHeader() {
     const now=new Date(); const hour=now.getHours(); $('#welcomeTitle').innerHTML=`${hour<11?'早安':hour<18?'午安':'晚安'}！<span>👋</span>`;
     $('#todayLabel').textContent='首頁統計月份';
-    $('#todayLabel').title='今天：'+new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'}).format(now);
     const periodHint=$('#welcomeTitle').parentElement.querySelector('p');
     if(periodHint){periodHint.id='dashboardPeriodHint';periodHint.textContent='首頁月份只套用首頁；各頁請使用自己的篩選。'}
     $('#sidebarToggle').addEventListener('click',()=>{ui.collapsed=!ui.collapsed;saveUi();setShell();hideNavTooltip();setTimeout(()=>window.dispatchEvent(new Event('resize')),220)});
