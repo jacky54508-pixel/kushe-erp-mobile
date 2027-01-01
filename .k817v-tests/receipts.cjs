@@ -71,6 +71,28 @@ async function transfer(retention){
   check(h,first);
   check(await open(h.state()),first);
 }
+async function noteOnly(){
+  const h=await open(seed());
+  const r=await h.call('addReceipt',{receivableId:ar,amount:500,bankId:bank,date:last,
+    fee:5,feePayer:'company',idempotencyKey:'SYN-edit'});
+  for(const day of [last,' '+last,last+' ',[last]]){
+    const s=h.state();
+    s.receipts[0].date=day;
+    s.bankTransactions[0].date=day;
+    const z=await open(s);
+    const edit=()=>z.call('updateReceipt',r.id,{note:'SYN-note',expectedSnapshot:snapshot(z)});
+    if(day!==last&&!baseline){
+      await refuse(z,edit,/日期/);
+      continue;
+    }
+    await edit();
+    const after=z.state();
+    assert.deepEqual([after.receipts[0].note,after.receipts[0].date,after.bankTransactions[0].date],['SYN-note',last,last]);
+    assert.deepEqual(summary(after),[500,0,20495,5000,1]);
+    assert.deepEqual(z.prohibited,[]);
+  }
+  console.log(baseline?'BASELINE note-only edit changed stored dates':'PASS note-only edit preserves day, malformed prior dates blocked');
+}
 async function employee(){
   const s=seed();
   s.employees=[{id:'SYN-E',name:'合成員工'}];
@@ -93,6 +115,7 @@ async function employee(){
 (async()=>{
   await transfer(false);
   await transfer(true);
+  await noteOnly();
   if(!baseline){
     await employee();
     console.log('PASS K81.7V ordinary/retention add, edit, replay, employee handover and reload.',blocked,'refusals without writes.');

@@ -16,13 +16,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the reviewed parent, file list and content
+      - name: Verify the reviewed base, two candidate commits and full change set
         shell: bash
         run: |
           set -euo pipefail
           export LC_ALL=C
           parent=78c150c2241761938fc7c102e4ba798521b14ddb
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          first=38e81b43655c2fb245091b483b9fdf036485d643
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $first"
+          test "$(git rev-list --parents -n 1 "$first")" = "$first $parent"
           git diff --check "$parent" HEAD
           git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817v-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817v-paths"
@@ -38,10 +40,10 @@ jobs:
           sha256sum --check - <<'HASHES'
           bf88e79ef8fe547d2cc5ec89344738337cd19a2b8b3ffb69fbc9b7499ae4bb7c  .k817v-tests/browser.py
           259e0021edac5112d7cb5eaab8ecfce69b316927e7f517fe5f976262a97e0b12  .k817v-tests/cheques.cjs
-          368fa772543cfe4b6803a37ea94352b0d2b0836cf6e7f928d00b4a947953735c  .k817v-tests/receipts.cjs
+          6361738a66e18ba817f88870334eebe20d551bbbad5fbe5ea285e8097f338aa2  .k817v-tests/receipts.cjs
           796124bd47cc6d069aef62f85c6b99b217d427ca93ab782bb45923d0e9120ff5  .k817v-tests/replay.cjs
           3362e0f2586d165131b15af318b577e77d49911d19fdd16fc6c114cd936c15f1  assets/js/banks.js
-          5bf56fbf0fe90758ae07141342837f624fce70412d96bb97eb67f429b1624929  assets/js/erp-store.js
+          43b0af23535858f8045aa6794ab95297d3444c6ff27074b3e9db65606199a0c6  assets/js/erp-store.js
           e1b1ab1d8ef69131accbb72c52233901170cd3c9dc98a7c9585e04e49ffc8fc9  index.html
           HASHES
           for f in assets/js/{banks,erp-store}.js .k817v-tests/*.cjs; do node --check "$f"; done
