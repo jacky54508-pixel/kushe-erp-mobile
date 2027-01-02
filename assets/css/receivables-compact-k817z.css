@@ -181,7 +181,7 @@
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    min-width: 80px;
+    min-width: 84px;
     min-height: 40px;
     padding: 4px 12px;
     background: #1263ac;
@@ -562,7 +562,6 @@
   }
   #appShell #receivablesApp .ar-list > details > summary .ar-collect-slot > button {
     min-height: 42px;
-    min-width: 84px;
     background: #075ec1;
     border-color: #075ec1;
     font-size: .95rem;
@@ -575,6 +574,36 @@
 }
 @media screen and (max-width:620px) {
   #appShell #receivablesApp .ar-glance-due { display: grid; gap: 1px; }
+  #appShell #receivablesApp .mobile-filter-bar:has(.mobile-filter-views) {
+    margin-top: 0;
+    gap: 6px 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #appShell #receivablesApp .mobile-filter-bar .mobile-filter-views {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  #appShell #receivablesApp .mobile-filter-bar > .mobile-filter-control:has(input[type=search]) > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+  #appShell #receivablesApp .mobile-filter-bar > .mobile-filter-control:has(input[type=search]) {
+    grid-area: 2 / 1 / 3 / 2;
+  }
+  #appShell #receivablesApp .mobile-filter-bar > .mobile-filter-more:not([open]) {
+    grid-area: 2 / 2 / 3 / 3;
+    align-self: center;
+  }
+  #appShell #receivablesApp .mobile-filter-bar > .mobile-filter-more[open],
+  #appShell #receivablesApp .mobile-filter-bar:has(.mobile-filter-more[open]) > .mobile-filter-control:has(input[type=search]) {
+    grid-column: 1 / -1;
+  }
+  #appShell #receivablesApp .mobile-filter-more > summary {
+    min-height: 44px;
+    line-height: 44px;
+    font-size: .84rem;
+  }
   #appShell #receivablesApp .ar-glance-due .ar-stats { font-size: .78rem; }
   #appShell #receivablesApp .commission-filters :is(.receivable-view-switch,.mobile-filter-views) {
     flex-wrap: wrap;

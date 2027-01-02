@@ -47,6 +47,8 @@ def check_overview(page, mobile):
     if output:
         page.evaluate('window.scrollTo(0,0)')
         page.mouse.move(0,0)
+        if mobile:
+            page.wait_for_timeout(400)  # Let the tap highlight fade before recording the layout.
         page.screenshot(path=Path(output) / ('form-mobile.png' if mobile else 'form-desktop.png'), animations='disabled')
     held = tabs.locator('[data-ar-held]')
     assert current.get_attribute('aria-pressed') == 'true'
@@ -73,6 +75,9 @@ def check_overview(page, mobile):
     assert '$80,000' in app.locator('.ar-list-heading').inner_text()
     for field, amount in totals.items():
         assert app.locator(f'.ar-glance-{field} strong').text_content().strip() == amount
+    search.fill('SYN-NO-MATCH')
+    app.locator('.ar-empty button').wait_for()
+    assert not app.locator('.ar-record').count()
     search.fill('')
     a.wait_for()
     assert b.is_visible()
