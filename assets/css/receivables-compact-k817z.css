@@ -2,7 +2,7 @@
    projects, independent bills and their indented source documents. */
 @media screen {
   #appShell #receivablesApp .ar-list.ar-compact {
-    --ar-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) minmax(0, 1.28fr) 16px;
+    --ar-columns: minmax(0, 1fr) minmax(0, 21%) minmax(0, 23%) 84px 14px;
     --ar-inset: 18px;
   }
   #appShell #receivablesApp .ar-compact .ar-list-heading {
@@ -68,10 +68,6 @@
     overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
   }
-  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-money:not(.ar-open-amount), .ar-k343-project-amount:not(.is-open)) > strong {
-    color: #556b7e;
-    font-weight: 500;
-  }
   #appShell #receivablesApp .ar-list.ar-compact :is(.ar-status, .ar-k343-project-status) {
     display: flex;
     flex-flow: row wrap;
@@ -113,7 +109,7 @@
   }
   #appShell #receivablesApp .ar-list.ar-compact .ar-k344-month-records > .ar-record > summary {
     min-height: 46px;
-    padding-block: 6px;
+    padding-block: 4px;
     background: #f8fbfd;
     box-shadow: inset 3px 0 #c0d9eb;
   }
@@ -144,46 +140,122 @@
     font-size: .92rem;
   }
 }
-@media screen and (min-width: 621px) {
-  #appShell #receivablesApp .ar-compact .ar-k343-project-amount > small { display: none; }
-  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-status, .ar-k343-project-status),
-  #appShell #receivablesApp .ar-list.ar-compact .ar-columns > span:last-child { padding-left: clamp(8px, 1.5vw, 24px); }
+@media screen {
+  /* Show only one monetary column while scanning. Gross remains in the
+     original bill details and in the expanded project heading. */
+  #appShell #receivablesApp .ar-collect-list .ar-columns > span:nth-child(2),
+  #appShell #receivablesApp .ar-collect-list .ar-money:not(.ar-open-amount),
+  #appShell #receivablesApp .ar-collect-list .ar-k343-project-amount:not(.is-open),
+  #appShell #receivablesApp .ar-collect-list .ar-k343-project-amount > small,
+  #appShell #receivablesApp .ar-collect-list .ar-k343-project-group:not([open]) .ar-project-gross,
+  #appShell #receivablesApp .ar-collect-list .ar-k343-project-group:not([open]) .ar-choose-hint,
+  #appShell #receivablesApp .ar-collect-list .ar-k343-project-group[open] > summary .ar-choose-bill {
+    display: none;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > .ar-columns,
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list :is(.ar-record-summary, .ar-k343-project-summary) {
+    grid-template-areas: "identity due status action arrow";
+    grid-template-columns: var(--ar-columns);
+  }
+  #appShell #receivablesApp .ar-collect-list .ar-columns > span:nth-child(3),
+  #appShell #receivablesApp .ar-collect-list :is(.ar-open-amount, .ar-k343-project-amount.is-open) {
+    grid-area: due;
+    text-align: right;
+  }
+  #appShell #receivablesApp .ar-list.ar-collect-list .ar-columns > span:nth-child(4),
+  #appShell #receivablesApp .ar-list.ar-collect-list :is(.ar-status, .ar-k343-project-status) {
+    grid-area: status;
+    text-align: left;
+    padding-left: clamp(4px, 1.8vw, 28px);
+  }
+  #appShell #receivablesApp .ar-collect-list :is(.ar-chevron, .ar-k343-project-chevron) { grid-area: arrow; }
+  #appShell #receivablesApp .ar-list.ar-collect-list .ar-collect-slot,
+  #appShell #receivablesApp .ar-list.ar-collect-list .ar-action-title {
+    grid-area: action;
+    justify-self: center;
+    font-size: .84rem;
+    color: #536d82;
+  }
+  #appShell #receivablesApp .ar-list .ar-collect-slot > button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 70px;
+    min-height: 36px;
+    padding: 4px 12px;
+    background: #1263ac;
+    border: 1px solid #1263ac;
+    border-radius: 7px;
+    font: 600 .9rem/1.4 system-ui, sans-serif;
+    color: white;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  #appShell #receivablesApp .ar-list .ar-collect-slot > .ar-choose-bill {
+    color: #125995;
+    border-color: #a4c9e9;
+    background: #f5faff;
+  }
+  #appShell #receivablesApp .ar-list .ar-collect-slot > button:hover { background: #0a4882; color: white; }
+  #appShell #receivablesApp .ar-list .ar-collect-slot > button:focus-visible {
+    outline: 3px solid #1c72ba;
+    outline-offset: 2px;
+  }
+  #appShell #receivablesApp .ar-collect-list [data-tone="settled"] > strong { color: #26644f; }
 }
 @media screen and (max-width: 620px) {
-  #appShell #receivablesApp .ar-list.ar-compact { --ar-inset: 12px; }
-  #appShell #receivablesApp .ar-list.ar-compact > :is(.ar-record, .ar-k3442-hierarchy) > summary,
-  #appShell #receivablesApp .ar-list.ar-compact .ar-k344-month-records > .ar-record > summary {
-    /* Let the identity span the space above both amounts, leaving room
-       for the status on its right. Keep both amount tracks near 50%. */
-    grid-template-columns: minmax(0, 1fr) max(12px, calc(50% - 108px)) 94px 12px;
-    grid-template-areas: "identity identity status arrow" "gross due due arrow";
-    gap: 4px 6px;
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list {
+    --ar-inset: 10px;
+    --ar-columns: minmax(0, 1fr) minmax(0, 32%) 56px 10px;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > .ar-columns,
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list :is(.ar-record-summary, .ar-k343-project-summary) {
+    display: grid;
+    grid-template-areas: "identity due action arrow" "identity status action arrow";
+    gap: 2px 6px;
     padding-block: 8px;
   }
-  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-status, .ar-k343-project-status) {
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > .ar-columns {
+    grid-template-areas: "identity due action arrow";
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > .ar-columns > span:nth-child(4),
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-open-amount .ar-field-label {
+    display: none;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-collect-slot > button {
+    min-width: 56px;
+    min-height: 44px;
+    padding: 4px 8px;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list :is(.ar-status, .ar-k343-project-status) {
     justify-content: flex-end;
+    padding: 0;
     gap: 2px;
+    align-self: start;
+    text-align: right;
   }
-  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-status, .ar-k343-project-status) > strong {
-    font-size: .78rem;
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list :is(.ar-status, .ar-k343-project-status) > strong {
+    font-size: .75rem;
   }
-  #appShell #receivablesApp .ar-list.ar-compact .ar-k344-month-records .ar-identity {
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-k344-month-records .ar-identity {
     padding-left: 0;
-    column-gap: 8px;
+    gap: 1px 8px;
+    flex-direction: column;
   }
-  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-money, .ar-k343-project-amount) {
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-k344-month-records .ar-reference {
+    font-size: .79rem;
+    max-width: 100%;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list :is(.ar-open-amount, .ar-k343-project-amount.is-open) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    align-self: end;
     gap: 0;
-    text-align: left;
   }
-  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-money, .ar-k343-project-amount) > strong {
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list :is(.ar-open-amount, .ar-k343-project-amount.is-open) > strong {
+    font-size: .91rem;
     margin: 0;
     white-space: normal;
-  }
-  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-money, .ar-k343-project-amount) > small {
-    font-size: .75rem;
-    color: #536a7d;
-    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

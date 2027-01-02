@@ -103,11 +103,109 @@
 
   window.KusheReceivableListK344 = Object.freeze({ enhance });
 
+  // The original action owns the editor, its live validations and all posting.
+  // Resolve it within this document only, both at render and at activation.
+  function receiptControl(source, model) {
+    if (!model || model.gap || model.statusText?.includes('待核對') ||
+        model.row.financial?.valid === false || window.KusheAuthGate?.canWrite?.('receivables') === false) return;
+    const available = model.row.financial?.settlement?.available ?? model.outstanding;
+    if (![available, model.outstanding].every(n => Number.isFinite(n) && n > 0) ||
+        ![model.received, model.retention, model.retentionOutstanding].every(n => Number.isFinite(n) && n >= 0)) return;
+    const mobile = source.hasAttribute('data-mobile-receivable');
+    if ((mobile ? source.dataset.mobileReceivable : source.dataset.expandReceivable) !== model.id) return;
+    const controls = source.querySelectorAll('.receivable-action-primary-row button.receivable-action-collect');
+    const button = controls[0];
+    if (controls.length !== 1 || !button.isConnected || button.matches(':disabled,[aria-disabled="true"],[hidden]') ||
+        (!mobile && button.dataset.receive !== model.id)) return;
+    return button;
+  }
+
+  function receiptSources(record, models) {
+    const mobile = window.matchMedia('(max-width: 620px)').matches;
+    const selector = mobile ? '.ar-mobile [data-mobile-receivable]' : '.ar-desktop [data-expand-receivable]';
+    const sources = [...record.querySelectorAll(selector)];
+    const entries = [];
+    const ids = new Set();
+    for (const source of sources) {
+      const id = mobile ? source.dataset.mobileReceivable : source.dataset.expandReceivable;
+      if (!id || ids.has(id)) return [];
+      ids.add(id);
+      if (record.dataset.arRecord.startsWith('ar:') &&
+          (sources.length !== 1 || record.dataset.arRecord !== 'ar:' + id)) return [];
+      const button = receiptControl(source, models.get(id));
+      if (button) entries.push(button);
+    }
+    return entries;
+  }
+
+  function addAction(row, label, run, choose = false) {
+    const summary = row.querySelector(':scope > summary');
+    const slot = make('span', 'ar-collect-slot');
+    const action = make('button', choose ? 'ar-choose-bill' : 'ar-quick-receive', '收款');
+    action.type = 'button';
+    action.setAttribute('aria-label', label);
+    action.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (row.isConnected) run();
+    });
+    slot.append(action);
+    if (choose && row.dataset.arProjectKey) slot.append(make('span', 'ar-choose-hint', '選原單'));
+    summary.insertBefore(slot, summary.lastElementChild);
+  }
+
+  function compactActions(root, models) {
+    const list = root.querySelector('.ar-list.ar-compact');
+    if (!list || list.classList.contains('ar-collect-list')) return;
+    list.classList.add('ar-collect-list');
+    list.querySelector('.ar-columns').append(make('span', 'ar-action-title', '操作'));
+    for (const record of list.querySelectorAll('.ar-record')) {
+      const key = record.dataset.arRecord;
+      if (!receiptSources(record, models).length) continue;
+      if (key.startsWith('group:')) {
+        // A merged document is only a presentation. Show its original controls
+        // and let the operator choose the right bill, even with one match.
+        const project = record.querySelector(':scope > summary .ar-identity strong').textContent;
+        addAction(record, '收款 · ' + project + '，查看合併文件原單', () => {
+          const controls = receiptSources(record, models);
+          if (!controls.length) return;
+          record.open = true;
+          const pane = controls[0].closest('.ar-desktop, .ar-mobile');
+          pane.querySelector('[data-bg-expand][aria-expanded="false"]')?.click();
+          for (const control of controls) {
+            const menu = control.closest('.bg-source-account-menu');
+            if (menu) menu.open = true;
+          }
+          pane.scrollIntoView({block: 'nearest'});
+        }, true);
+        continue;
+      }
+      const model = models.get(key.slice(3));
+      addAction(record, '收款 · ' + model.projectName + ' ' + model.sourceNo,
+        () => receiptSources(record, models)[0]?.click());
+    }
+    for (const group of list.querySelectorAll(':scope > .ar-k343-project-group')) {
+      const title = group.querySelector('.ar-k343-project-identity');
+      const gross = group.querySelector('.ar-k343-project-amount strong').textContent;
+      title.querySelector('small').append(make('span', 'ar-project-gross', ' · 請款合計 ' + gross));
+      // A project has no ledger entry of its own. Reveal the original rows
+      // without selecting, opening or posting any receipt on the user's behalf.
+      if (!group.querySelector('.ar-collect-slot')) continue;
+      addAction(group, '收款 · ' + title.querySelector('strong').textContent + '，展開選擇原單', () => {
+        group.open = true;
+        const heading = group.querySelector(':scope > summary');
+        heading.focus({preventScroll: true});
+        heading.scrollIntoView({block: 'nearest'});
+      }, true);
+    }
+  }
+
   window.KusheReceivableList = Object.freeze({
     mount(root, models, ui) {
       projectGroups.setGroupingEnabled(true);
       const result = previous.mount(root, models, ui);
       enhance(root, models);
+      compactActions(root, models);
       return result;
     }
   });

@@ -59,6 +59,23 @@ SETUP = r"""rows => {
       financial:{valid:true,history:[]}}
   })));
   window.reads = [];
+  window.collections = [];
+  function action(parent, model, phone) {
+    const slot = document.createElement('div'), button = document.createElement('button');
+    slot.className = 'receivable-action-primary-row';
+    button.className = 'receivable-action-collect';
+    button.type = 'button';
+    button.disabled = model.outstanding <= 0;
+    if (!phone) button.dataset.receive = model.id;
+    button.textContent = button.disabled ? '本期已收清' : '收款';
+    button.onclick = event => {
+      event.stopPropagation();
+      collections.push([model.id, phone, model.outstanding]);
+      window.previewReceipt?.(model);
+    };
+    slot.append(button);
+    parent.append(slot);
+  }
   const ui = {money:x=>'$'+x.toLocaleString('en-US'), invoiceLabel:()=> '免開發票',
     toggleReceivableDetail:(id,show)=>{if (show) reads.push(id)}};
   window.renderList = (filter='') => {
@@ -73,7 +90,10 @@ SETUP = r"""rows => {
       visible.set(model.id,model);
       const row = table.insertRow(), card = document.createElement('article');
       row.dataset.expandReceivable = card.dataset.mobileReceivable = model.id;
-      row.insertCell().className = 'receivable-actions-cell';
+      const cell = row.insertCell();
+      cell.className = 'receivable-actions-cell';
+      action(cell, model, false);
+      action(card, model, true);
       cards.append(card);
     }
     if (!filter) {
@@ -82,6 +102,24 @@ SETUP = r"""rows => {
       card.dataset.billingAmount = '$65,000';
       card.innerHTML = '<h3>湖畔園邸</h3><span class="bg-caption">森川營造</span>' +
         '<div class="bg-amount"><strong>$65,000</strong></div><span class="bg-state">本期未收</span>';
+      const source = {...models[2], id:'M1', customerName:'森川營造', projectName:'湖畔園邸',
+        sourceNo:'B20261108-001', outstanding:65000};
+      visible.set(source.id, source);
+      for (const [host, phone] of [[row.insertCell(),false],[card,true]]) {
+        const toggle = document.createElement('button'), original = document.createElement('div');
+        toggle.dataset.bgExpand = '';
+        toggle.setAttribute('aria-expanded','false');
+        toggle.textContent = '查看原單';
+        original.dataset[phone ? 'mobileReceivable' : 'expandReceivable'] = source.id;
+        original.hidden = true;
+        original.innerHTML = '<details class="bg-source-account-menu"><summary>收款／紀錄</summary></details>';
+        action(original.firstElementChild, source, phone);
+        toggle.onclick = () => {
+          original.hidden = !original.hidden;
+          toggle.setAttribute('aria-expanded', String(!original.hidden));
+        };
+        host.append(toggle, original);
+      }
       cards.append(card);
     }
     KusheReceivableList.mount(root,visible,ui);
@@ -126,7 +164,17 @@ def verify(page, mobile, output):
         'els=>els.map(e=>e.dataset.arMonth)') == ['2027-01', '2026-12']
     assert a.locator('.ar-k343-project-amount strong').all_text_contents() == ['$498,000', '$314,000']
     assert a.locator('.ar-k343-project-status .ar-k3444-retention-chip').count() == 1
-    activate(a)
+    def press_button(button):
+        if mobile:
+            button.tap()
+        else:
+            button.click()
+        settle()
+
+    assert listing.locator('[data-ar-record="ar:D"] .ar-quick-receive').count() == 0
+    assert a.locator('[data-ar-record="ar:A3"] .ar-quick-receive').count() == 0
+    press_button(a.locator(':scope > summary .ar-choose-bill'))
+    assert not page.evaluate('collections.length')
     check(a)
     assert child.locator(':scope > summary').is_visible()
     assert a.locator('.ar-doc-month').all_text_contents() == ['2027/01', '2026/12', '2026/12']
@@ -138,11 +186,11 @@ def verify(page, mobile, output):
         assert child.locator(':scope > summary').bounding_box()['height'] < 100
     else:
         assert child.locator(':scope > summary').bounding_box()['height'] <= 55
-        for selector in ('.ar-money', '.ar-open-amount'):
-            idx = 0 if selector == '.ar-money' else 1
-            top = a.locator('.ar-k343-project-amount').nth(idx).bounding_box()
-            doc = child.locator(selector).first.bounding_box()
-            assert abs(top['x'] + top['width'] - doc['x'] - doc['width']) <= 1
+        top = a.locator('.ar-k343-project-amount.is-open').bounding_box()
+        doc = child.locator('.ar-open-amount').first.bounding_box()
+        assert abs(top['x'] + top['width'] - doc['x'] - doc['width']) <= 1
+    assert not child.locator(':scope > summary .ar-money').first.is_visible()
+    assert a.locator('.ar-project-gross').is_visible()
     if output:
         page.evaluate("""() => {
           document.querySelector('.page-frame').scrollTop=0;
@@ -153,6 +201,12 @@ def verify(page, mobile, output):
             page.wait_for_timeout(400)  # Let the browser's native tap highlight fade.
         page.screenshot(path=output / ('mobile.png' if mobile else 'desktop.png'), animations='disabled')
 
+    press_button(child.locator('button.ar-quick-receive'))
+    check(a)
+    assert not child.evaluate('e=>e.open')
+    a.locator('[data-ar-record="ar:A2"] button.ar-quick-receive').press('Enter')
+    check(a)
+    assert page.evaluate('collections') == [['A1',mobile,186000],['A2',mobile,128000]]
     info = listing.locator('.ar-k3442-info')
     activate(info)
     assert info.locator('p').is_visible()
@@ -178,8 +232,17 @@ def verify(page, mobile, output):
         assert not child.evaluate('e=>e.open')
     activate(a)
     check(None)
-    activate(merged)
+    press_button(single.locator('.ar-quick-receive'))
+    check(None)
+    assert page.evaluate('collections.at(-1)') == ['S',mobile,48500]
+    single.locator('.receivable-action-collect').evaluate_all('els=>els.forEach(b=>b.disabled=true)')
+    press_button(single.locator('.ar-quick-receive'))
+    assert page.evaluate('collections.length') == 3
+    press_button(merged.locator('.ar-choose-bill'))
     check(merged)
+    assert page.evaluate('collections.length') == 3
+    pane = '.ar-mobile' if mobile else '.ar-desktop'
+    assert merged.locator(pane + ' .bg-source-account-menu').evaluate('e=>e.open')
     activate(b, 'Enter')
     check(b)
     activate(a, 'Space')
@@ -218,14 +281,27 @@ def verify(page, mobile, output):
             "e=>e.textContent='北區商業大樓外牆更新與室內裝修工程第一期'")
         single.locator('summary .ar-reference').first.evaluate(
             "e=>e.textContent='TEST-LONG-DOCUMENT-20270102-000000001'")
-        single.locator('summary .ar-money strong').evaluate_all(
+        single.locator('summary .ar-open-amount strong').evaluate_all(
             "els=>els.forEach(e=>e.textContent='$123,456,789')")
         for width in (320, 360, 390, 430, 620):
             page.set_viewport_size({'width':width, 'height':844})
             settle()
             assert listing.evaluate('e=>e.scrollWidth<=e.clientWidth+1'), width
-            assert single.locator('summary .ar-money strong').evaluate_all(
-                "els=>els.length===2 && els.every(e=>e.scrollWidth<=e.clientWidth+1)"), width
+            assert single.locator('summary .ar-open-amount strong').evaluate(
+                "e=>e.scrollWidth<=e.clientWidth+1"), width
+            assert single.locator('.ar-quick-receive').bounding_box()['height'] >= 44
+    page.evaluate("""() => {
+      const original = models;
+      for (const patch of [{gap:{reason:'待核對'}}, {row:{financial:{valid:false}}},
+               {row:{financial:{valid:true,settlement:{available:0}}}},
+               {outstanding:0,retentionOutstanding:12000,retention:12000}]) {
+        window.models = [{...original[2],...patch,row:{...original[2].row,...patch.row}}];
+        renderList('S');
+        if (document.querySelector('.ar-quick-receive')) throw Error('unexpected collection shortcut');
+      }
+      window.models = original;
+      renderList();
+    }""")
 
 
 def run(browser, markup, mobile, output):
