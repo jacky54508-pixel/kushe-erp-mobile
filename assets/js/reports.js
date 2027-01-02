@@ -17,16 +17,15 @@
   function sum(rows, key) {
     return rows.reduce((total, row) => total + store.num(typeof key === 'function' ? key(row) : row?.[key]), 0);
   }
-  const payrollNeedsReview = row => Boolean(row.commissionReviews?.length || row.attendanceReviews?.length);
-  function payrollSummary(month) {
-    const rows = store.monthlyPayrollGroups(month).filter((row) => String(row.month || '') === month);
-    const pending = rows.some(payrollNeedsReview), paymentReview = rows.some(row => row.paymentReview);
-    return {
-      total: pending ? NaN : sum(rows, 'total'),
-      paid: paymentReview ? NaN : sum(rows, 'paid'),
-      outstanding: pending || paymentReview ? NaN : sum(rows, 'outstanding'),
-      count: rows.length
-    };
+  const payrollNeedsReview = row => Boolean(row.laborPending || row.commissionReviews?.length || row.attendanceReviews?.length);
+  // A stale dashboard must not turn a missing payroll projection into zero
+  // or hide unrelated invoices and receivables.
+  function payrollView(snapshot) {
+    if (Array.isArray(snapshot?.payrollRows)) {
+      const {payrollTotal:total,payrollPaid:paid,payrollOpen:outstanding,payrollRows:rows,payrollNotices:notices}=snapshot;
+      return {total,paid,outstanding,rows,notices};
+    }
+    return {total:NaN,paid:NaN,outstanding:NaN,rows:[],unavailable:true};
   }
   function invoiceSummary(month) {
     const rows = store.invoiceRows().filter((row) => row.status === 'issued' && monthOf(row.invoiceDate) === month);
@@ -66,7 +65,7 @@
       host.innerHTML = '<section class="commission-panel reports-error"><h2>統計報表暫時無法讀取</h2><p>找不到首頁營運快照來源，未進行任何資料寫入。</p></section>';
       return;
     }
-    const payroll = payrollSummary(selectedMonth), invoices = invoiceSummary(selectedMonth), projects = projectRows(snapshot);
+    const payroll = payrollView(snapshot), invoices = invoiceSummary(selectedMonth), projects = projectRows(snapshot);
     const revenue = snapshot.verifiedRevenue ?? (snapshot.revenueBasis==='未稅' ? snapshot.revenue : NaN);
     const pending = snapshot.unassignedProjects?.length || 0;
     host.innerHTML = `
@@ -76,10 +75,11 @@
       </section>
       ${window.KusheProjectFinance.revenueNotice?.(snapshot.revenueReview) || ''}
       ${window.KusheBanks?.periodNotice?.(snapshot.periodReview,selectedMonth) || ''}
+      ${payroll.unavailable?'<p role="status">薪資核對功能尚未載入，請重新整理。</p>':window.KusheProjectFinance.laborNotice?.(payroll.notices,true) || ''}
       <section class="commission-kpis reports-kpis" aria-label="本期營運總覽">
         <article data-kpi="reports.revenue" role="button" tabindex="0" aria-label="查看本期未稅營業額對應明細" aria-expanded="false"><span>本期未稅營業額</span><strong>${money(revenue)}</strong><small>${Number.isFinite(revenue)?esc(selectedMonth)+' 原請款＋本期折讓／撤銷':'請展開明細核對未稅金額'}</small></article>
         <article class="${Number.isFinite(snapshot.collected)?'is-success':'is-warning'}" data-kpi="reports.received" role="button" tabindex="0" aria-label="查看本期實收本金對應明細" aria-expanded="false"><span>本期實收本金</span><strong>${money(snapshot.collected)}</strong><small>${Number.isFinite(snapshot.collected)?'依銀行入帳月，待繳回按代收月':'收款明細或日期待核對，請展開原單'}</small></article>
-        <article data-kpi="reports.payroll" role="button" tabindex="0" aria-label="查看本期薪資總額對應明細" aria-expanded="false"><span>本期薪資總額</span><strong>${money(payroll.total)}</strong><small>${Number.isNaN(payroll.total)?'出勤或抽成來源有疑義':payroll.count+' 組員工月份'}</small></article>
+        <article data-kpi="reports.payroll" role="button" tabindex="0" aria-label="查看本期薪資總額對應明細" aria-expanded="false"><span>本期薪資總額</span><strong>${money(payroll.total)}</strong><small>${Number.isNaN(payroll.total)?'出勤或抽成來源有疑義':payroll.rows.length+' 組員工月份'}</small></article>
         <article class="is-warning" data-kpi="reports.unpaid" role="button" tabindex="0" aria-label="查看本期薪資未付對應明細" aria-expanded="false"><span>本期薪資未付</span><strong>${money(payroll.outstanding)}</strong><small>已付 ${money(payroll.paid)}</small></article>
         <article class="is-warning" data-kpi="reports.ar" role="button" tabindex="0" aria-label="查看目前未收帳款對應明細" aria-expanded="false"><span>目前未收帳款</span><strong>${money(snapshot.outstandingAR)}</strong><small>即時餘額，不是月底快照</small></article>
         <article class="is-warning" data-kpi="reports.ap" role="button" tabindex="0" aria-label="查看目前未付帳款對應明細" aria-expanded="false"><span>目前未付帳款</span><strong>${money(snapshot.outstandingAP)}</strong><small>${snapshot.paymentDateCount ? `${snapshot.paymentDateCount} 筆付款日期待核對，請查閱應付明細` : '即時餘額，不是月底快照'}</small></article>
@@ -125,14 +125,17 @@
     if(action==='ar')return window.KusheKpi.model('ar.open');
     if(action==='ap')return window.KusheKpi.model('ap.open');
     if (action==='payroll' || action==='unpaid') {
-      const groups = store.monthlyPayrollGroups(selectedMonth).filter(row => String(row.month||'')===selectedMonth
-        && (action!=='unpaid' || payrollNeedsReview(row) || row.paymentReview || row.outstanding>0));
+      const payroll=payrollView(window.KusheDashboard?.readSnapshot?.(selectedMonth));
+      const groups=payroll.rows.filter(row =>
+        action!=='unpaid' || payrollNeedsReview(row) || row.paymentReview || row.outstanding>0);
       const rows = groups.map(row => {
         const pending = payrollNeedsReview(row);
         return {id:row.key,cells:[row.month,row.employeeName,money(pending?NaN:row.total),money(row.paymentReview?NaN:row.paid),money(pending||row.paymentReview?NaN:row.outstanding)]};
       });
       const scope = [
+        payroll.unavailable && '薪資核對功能尚未載入，請重新整理。',
         groups.some(payrollNeedsReview) && '出勤或抽成來源有疑義的月份，薪資總額與未付金額待核對。',
+        groups.some(row=>row.missingSummary) && '缺少薪資彙總的員工僅列供核對，未建立薪資單。',
         groups.some(row=>row.paymentReview) && '付款資料不完整或不一致，已付與未付待核對。請比對原單、各月分攤及銀行流水，避免重複付款。'
       ].filter(Boolean).join('') || '按員工與薪資月份彙整，與本期薪資字卡相同。';
       return {title:selectedMonth+' '+(action==='unpaid'?'未付薪資':'薪資彙總'),scope,columns:['月份','員工','薪資總額','已付','未付'],rows};
