@@ -751,3 +751,192 @@
     justify-self: end;
   }
 }
+
+/* Keep the primary action and its document-specific alternative on the row. */
+@media screen {
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) {
+    --ar-columns: 12px minmax(0, 1fr) minmax(0, 17%) minmax(0, 21%) 184px;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) .ar-collect-slot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    justify-self: stretch;
+    gap: 8px;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-collect-slot > .ar-discount {
+    color: #175b96;
+    background: #fff;
+    border: 1px solid #a7c3de;
+    font-size: .875rem;
+    min-height: 42px;
+    min-width: 92px;
+    padding: 5px 10px;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-collect-slot > .ar-discount:hover {
+    background: #e9f4ff;
+    border-color: #1567bb;
+  }
+  #appShell #receivablesApp .ar-list .ar-k343-project-group[open] > summary .ar-discount {
+    display: none;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    background: white;
+    border: 1px solid #d8e3ec;
+    border-radius: 10px;
+    gap: 0;
+    margin: 0 0 8px;
+    padding: 8px 0;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article {
+    min-width: 0;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 2px 14px;
+    margin: 0;
+    box-shadow: none;
+    background: white;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article + article {
+    border-left: 1px solid #e1e9f0;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article:hover { background: #f3f8fc; }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article::before { display: none; }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article[data-kpi="ar.overdue"] strong { color: #ad441e; }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article[data-kpi="ar.retention"] strong { color: #935008; }
+  #appShell #receivablesApp .ar-overview[open] .ar-tool-actions {
+    display: inline-flex;
+    max-width: 100%;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+    vertical-align: middle;
+    margin-right: 10px;
+  }
+  #appShell #receivablesApp .ar-tool-actions :is(.ar-management, .ar-management > section, .bg-list-toolbar:has(button)) {
+    display: contents;
+  }
+  #appShell #receivablesApp .ar-tool-actions :is(.bg-list-toolbar > span, .ar-management > section > div) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  #appShell #receivablesApp .ar-overview .ar-tool-actions button {
+    min-width: 0;
+    min-height: 38px;
+    padding: 5px 13px;
+    color: #274e72;
+    font-size: .86rem;
+    line-height: 1.35;
+    border: 1px solid #cbdce9;
+    border-radius: 7px;
+    background: white;
+    box-shadow: none;
+    cursor: pointer;
+  }
+  #appShell #receivablesApp .ar-overview .ar-tool-actions button:is(:hover,[aria-pressed=true]) {
+    background: #eaf4ff;
+    color: #07569f;
+  }
+  #appShell #receivablesApp .ar-overview[open] > .ar-k3442-info:not([open]) {
+    display: inline-block;
+    vertical-align: middle;
+    margin: 0;
+  }
+  #appShell #receivablesApp .ar-overview[open] .ar-k3442-info-trigger {
+    display: flex;
+    align-items: center;
+    min-height: 38px;
+    padding: 2px 6px;
+    list-style: none;
+  }
+}
+@media screen and (min-width: 1050px) {
+  /* Reserve the same place for the toggle whether the overview is open or closed. */
+  #appShell #receivablesApp .ar-header:not(:has(.ar-reminders)) {
+    position: relative;
+    gap: 6px;
+  }
+  #appShell #receivablesApp .ar-header:not(:has(.ar-reminders)) .ar-glance {
+    flex-basis: 100%;
+    padding-right: 206px;
+    min-height: 68px;
+  }
+  #appShell #receivablesApp .ar-header:not(:has(.ar-reminders)) .ar-overview > summary {
+    position: absolute;
+    right: 0;
+    top: 14px;
+    margin: 0;
+    max-width: 198px;
+  }
+  #appShell #receivablesApp .ar-header:not(:has(.ar-reminders)) .ar-overview:not([open]) {
+    position: absolute;
+    inset: 0 0 auto auto;
+    width: 198px;
+  }
+}
+@media screen and (min-width: 621px) and (max-width: 900px) {
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) {
+    --ar-inset: 8px;
+    --ar-columns: 9px minmax(0, 1fr) minmax(0, 14%) minmax(0, 23%) 176px;
+  }
+}
+@media screen and (max-width: 620px) {
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) {
+    --ar-columns: 9px minmax(0, 1fr) minmax(0, 110px);
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) > .ar-columns {
+    grid-template-areas: "arrow identity due";
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) .ar-action-title { display: none; }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) :is(.ar-record-summary,.ar-k343-project-summary) {
+    grid-template-areas: "arrow identity due" "arrow status due" "arrow action action";
+    row-gap: 3px;
+    padding-block: 8px;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) .ar-collect-slot {
+    justify-content: flex-end;
+    margin-top: 3px;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list:has(.ar-discount) .ar-collect-slot > button {
+    flex: 1 1 0;
+    min-height: 44px;
+    max-width: 184px;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 4px;
+    gap: 2px;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article {
+    padding: 5px 8px;
+    border: none;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article:first-child {
+    grid-column: 1 / -1;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article :is(span,small,strong) {
+    display: block;
+    font-size: .78rem;
+    margin: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  #appShell #receivablesApp .ar-overview[open] .receivable-kpis > article strong { font-size: 1rem; }
+  #appShell #receivablesApp .ar-overview[open] .ar-tool-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    margin-right: 0;
+  }
+  #appShell #receivablesApp .ar-overview .ar-tool-actions button {
+    min-height: 44px;
+    padding: 6px 3px;
+    font-size: .84rem;
+  }
+}

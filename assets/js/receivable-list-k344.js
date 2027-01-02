@@ -174,6 +174,53 @@
     summary.insertBefore(slot, summary.lastElementChild);
   }
 
+  function discountActions(list, models, resolve) {
+    if (!resolve || !list || list.classList.contains('ar-held-view') ||
+        list.dataset.arView === 'settled') return;
+    function add(row, text, description, run) {
+      const summary = row.querySelector(':scope > summary');
+      let slot = summary.querySelector('.ar-collect-slot');
+      if (!slot) {
+        slot = make('span', 'ar-collect-slot');
+        summary.insertBefore(slot, summary.lastElementChild);
+      }
+      const button = make('button', 'ar-discount', text);
+      button.type = 'button';
+      button.setAttribute('aria-label', text + ' · ' + description);
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (row.isConnected && list.contains(button)) run();
+      });
+      slot.append(button);
+    }
+    for (const row of list.querySelectorAll('.ar-record')) {
+      if (row.dataset.arReview || !(Number(row.dataset.arBalance) > 0)) continue;
+      const key = row.dataset.arRecord;
+      const groupId = key.startsWith('group:') ? key.slice(6) : '';
+      const sources = groupId
+        ? [...row.querySelectorAll('.ar-mobile [data-mobile-receivable]')].map(e => models.get(e.dataset.mobileReceivable))
+        : [models.get(key.slice(3))];
+      const action = resolve(sources, groupId);
+      if (!action) continue;
+      const caption = groupId ? row.querySelector('.ar-identity strong').textContent
+        : sources[0].projectName + ' ' + sources[0].sourceNo;
+      add(row, action.merged ? '整組折讓' : '議價折讓', caption, action.open);
+    }
+    for (const project of list.querySelectorAll(':scope > .ar-k343-project-group')) {
+      if (project.classList.contains('ar-needs-review') || !project.querySelector('.ar-discount')) continue;
+      const name = project.querySelector('.ar-k343-project-identity strong').textContent;
+      // A project is never an allowance target. Offer the original documents
+      // immediately below the row and let the operator choose one explicitly.
+      add(project, '議價折讓', name + '，展開選擇請款單', () => {
+        if (!project.open) project.querySelector(':scope > summary').click();
+        const first = project.querySelector('.ar-record .ar-discount');
+        first.focus({preventScroll:true});
+        first.scrollIntoView({block:'nearest'});
+      });
+    }
+  }
+
   let ascending = false, lastView = '';
 
   function orderProjects(list, models) {
@@ -340,6 +387,7 @@
       const result = previous.mount(root, models, ui);
       enhance(root, models);
       compactActions(root, models);
+      discountActions(root.querySelector('.ar-list.ar-collect-list'), models, ui?.discount);
       return result;
     }
   });

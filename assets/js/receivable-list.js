@@ -230,15 +230,31 @@
       // Move the existing controls with their handlers. Grouping warnings
       // stay outside this disclosure, beside the list they refer to.
       const documents = root.querySelector(':scope > .bg-list-toolbar');
+      const actions = node('div', 'ar-tool-actions');
       if (documents) {
         const mode = documents.querySelector('[data-bg-mode]');
         if (mode) summary.append(mode.getAttribute('aria-pressed') === 'true' ? ' · 原始清單' : ' · 合併文件');
-        overview.append(documents);
+        actions.append(documents);
       }
-      overview.append(kpis);
+      for (const card of kpis.querySelectorAll('article')) {
+        const description = card.querySelector('small')?.textContent;
+        if (description) card.title = description;
+      }
+      overview.append(kpis, actions);
       const tools = node('div', 'ar-management');
-      for (const bar of root.querySelectorAll('#retentionClaimToolbar, #chequeToolbar')) tools.append(bar);
-      if (tools.childElementCount) overview.append(tools);
+      for (const bar of root.querySelectorAll('#retentionClaimToolbar, #chequeToolbar')) {
+        const button = bar.querySelector('button');
+        if (button) {
+          const caption = bar.querySelector('span')?.textContent || '';
+          button.title = button.textContent + ' · ' + caption;
+          button.setAttribute('aria-label', button.title);
+          if (bar.id === 'retentionClaimToolbar') button.textContent = '保留款請領';
+          const pending = caption.match(/待兌現 ([1-9]\d*) 張/);
+          if (pending) button.append(' (' + pending[1] + ')');
+        }
+        tools.append(bar);
+      }
+      if (tools.childElementCount) actions.append(tools);
       // Surface the existing alerts without recomputing financial status.
       const reminders = tools.textContent.match(/(?:可請領|到期提醒|待核對) [1-9]\d* [筆張]/g);
       if (reminders) summary.append(node('span', 'ar-reminders', reminders.join(' · ')));

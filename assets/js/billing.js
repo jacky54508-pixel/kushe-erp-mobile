@@ -1376,6 +1376,61 @@
   window.addEventListener('kushe:billing-groups-ready',()=>{if(document.querySelector('.erp-detail-overlay'))return;if(billingActive)renderBillingList();if(receivableActive)renderReceivables()});
   window.KusheBilling={activate:activateBilling,deactivate:deactivateBilling,activateDraft,deactivateDraft,startDraft,render:renderBillingList,openDetail:openBillingDetail};
   window.KusheReceivables={activate:activateReceivables,deactivate:deactivateReceivables,render:renderReceivables};
+  // Reuse the billing entry point. A receivable, a project and a saved merged
+  // document each have different identifiers. Never pass any of them as a bill.
+  function receivableDiscounts() {
+    const identity = () => {
+      const gate = window.KusheAuthGate, user = gate?.user?.(), ctx = gate?.companyContext?.();
+      if (!receivableActive || !user?.id || !ctx?.companyId || ctx.userId !== user.id ||
+          ctx.status !== 'active' || ctx.shadowVerified !== true ||
+          !gate.canWrite?.('billings') || !gate.canWrite?.('receivables')) return '';
+      return JSON.stringify([user.id, ctx.companyId, ctx.role]);
+    };
+    const binding = identity();
+    if (!binding || !window.KusheBillingAllowance?.open || !window.KusheBillingGroups?.activeFor) return;
+    const state = store.getState(), docs = state.meta?.externalBillingDocuments;
+    if (docs !== undefined && !Array.isArray(docs)) return;
+    const active = (docs || []).filter(doc => doc?.status === 'active');
+    if (active.some(doc => !doc.id || !Array.isArray(doc.sourceIds) || !doc.sourceIds.length)) return;
+
+    return (models, groupId) => {
+      if (!models.length || models.some(m => !m?.row.billing?.id || m.gap ||
+          m.row.financial?.valid === false || m.statusText?.includes('待核對'))) return;
+      const ids = models.map(m => String(m.row.billing.id));
+      if (new Set(ids).size !== ids.length || (!groupId && ids.length !== 1)) return;
+      const joined = active.filter(doc => doc.sourceIds.some(id => ids.includes(String(id))));
+      if (joined.length > 1) return;
+      const doc = joined[0];
+      if (groupId && (!doc || String(doc.id) !== groupId || ids.length !== doc.sourceIds.length ||
+          !ids.every(id => doc.sourceIds.includes(id)))) return;
+      // A group member shown in raw mode must still use the whole document.
+      const matches = () => {
+        const group = window.KusheBillingGroups.activeFor(ids[0]);
+        return doc ? group?.canGroup && group.document.id === doc.id &&
+          group.document.sourceIds.length === doc.sourceIds.length &&
+          group.document.sourceIds.every((id,i) => id === doc.sourceIds[i]) : !group;
+      };
+      if (!matches()) return;
+      return {merged: !!doc, open() {
+        if (identity() !== binding || document.querySelector('#appShell')?.hidden ||
+            state !== store.getState() || !matches()) {
+          window.KushePhase1.toast('權限或單據已更新，請重新開啟應收帳款後再核對。');
+          return;
+        }
+        // Validate every member, including any not shown by the raw-list filter.
+        for (const id of doc?.sourceIds || ids) {
+          const f = store.billingFinancialState?.(id, state);
+          const shown = models.find(m => String(m.row.billing.id) === id);
+          if (!f?.valid || f.billingId !== id || !f.receivableId ||
+              (shown && f.receivableId !== shown.id)) {
+            window.KushePhase1.toast('請款與應收來源待核對，請先查看原請款單。');
+            return;
+          }
+        }
+        openBillingDiscountReadOnly(ids[0]);
+      }};
+    };
+  }
   // K33 RETENTION UI BRIDGE BEGIN
   const renderReceivablesBeforeRetentionClaims=renderReceivables;
   renderReceivables=function(){
@@ -1383,7 +1438,7 @@
     if(receivableActive)window.KusheRetentionClaims?.enhanceReceivables($('#receivablesApp'));
     if(receivableActive && receivableFilters.view!=='employee_cash'){
       window.KusheReceivableList?.mount($('#receivablesApp'), mobileReceivablePresentations, {
-        money, invoiceLabel, toggleReceivableDetail, overview:receivableOverview,
+        money, invoiceLabel, toggleReceivableDetail, overview:receivableOverview, discount:receivableDiscounts(),
         clearQuery:()=>{receivableFilters.query=''}
       });
     }
