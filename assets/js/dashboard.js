@@ -112,6 +112,97 @@
       Object.freeze(group.checks);
     }
   }
+  // Reconcile the original receipts with the Store's read-only cost rows.
+  // A dropped link is not evidence of zero cost. Never assign by date or amount.
+  function reviewDeductions(data,buckets,match,store) {
+    const receipts=data.receipts || [], review=[];
+    const dollars=value=>Math.round(savedAmount(value));
+    const hasDeduction=r=>(Array.isArray(r.deductions)?r.deductions.length:r.deductions!=null)
+      || (hasValue(r.deductionAmount) && dollars(r.deductionAmount)!==0)
+      || dollars(r.settlementAmount)>dollars(r.cashAmount??r.amount);
+    const pending=receipts.filter(hasDeduction);
+    if (!pending.length) return Object.freeze(review);
+    function index(rows,key) {
+      const map=new Map();
+      for (const row of rows || []) {
+        const id=text(row[key]);
+        if (!id) continue;
+        if (!map.has(id)) map.set(id,[]);
+        map.get(id).push(row);
+      }
+      return id=>map.get(text(id)) || [];
+    }
+    const receiptById=index(receipts,'id'), arById=index(data.receivables,'id');
+    const billById=index(data.billings,'id'), billByNo=index(data.billings,'number');
+    const billByAR=index(data.billings,'receivableId');
+    const projected=[];
+    for (const [project,group] of buckets) {
+      group.deductions=store?.projectCustomerDeductions?.(project.id,data) || [];
+      for (const line of group.deductions) projected.push({project,receiptId:line.receiptId,line});
+    }
+    const byReceipt=index(projected,'receiptId');
+    function amountIssue(r,lines) {
+      // Old receipts may have an aggregate only. An explicit line list must agree.
+      const items=r.deductions===undefined ? [r.deductionAmount] :
+        Array.isArray(r.deductions) ? r.deductions.map(item=>item?.amount) : [];
+      const amounts=items.map(dollars);
+      const total=amounts.reduce((n,v)=>n+v,0);
+      if (!amounts.length || amounts.some(v=>!(v>0)) || !Number.isSafeInteger(total) ||
+          (r.deductionAmount!==undefined && dollars(r.deductionAmount)!==total))
+        return '扣款明細或合計有誤';
+      const cash=dollars(r.cashAmount===undefined?r.amount:r.cashAmount);
+      if (!Number.isSafeInteger(cash+total) ||
+          (r.amount!==undefined && dollars(r.amount)!==cash) ||
+          (r.settlementAmount!==undefined && dollars(r.settlementAmount)!==cash+total))
+        return '實收金額加扣款與沖銷額無法核對';
+      if (lines.length!==amounts.length || lines.some(({line},i)=>line.amount!==amounts[i]))
+        return '扣款明細與案場成本不一致';
+      return '';
+    }
+    for (const receipt of pending) {
+      const ars=arById(receipt.receivableId), ar=ars[0], lines=byReceipt(receipt.id);
+      const bills=new Set([...billByAR(receipt.receivableId),...billById(receipt.billingId)]);
+      for (const row of ars) {
+        for (const b of billById(row.billingId)) bills.add(b);
+        for (const b of billByNo(row.sourceNo)) bills.add(b);
+      }
+      const [bill]=bills;
+      const affected=new Set(lines.map(item=>item.project));
+      for (const row of [...ars,...bills]) {
+        const link=match(row);
+        for (const project of link.project?[link.project]:link.candidates) affected.add(project);
+      }
+      let reason='';
+      if (receiptById(receipt.id).length!==1) reason='收款編號缺漏或重複';
+      else if (ars.length!==1 || bills.size!==1 || !text(bill.id) ||
+          (text(ar.billingId) && text(ar.billingId)!==text(bill.id)) ||
+          (text(ar.sourceNo) && text(bill.number) && text(ar.sourceNo)!==text(bill.number)) ||
+          (text(receipt.billingId) && text(receipt.billingId)!==text(bill.id)) ||
+          (text(bill.receivableId) && text(bill.receivableId)!==text(ar.id)))
+        reason='收款、應收與請款單的關聯不一致';
+      else if (affected.size!==1 || !lines.length ||
+          lines.some(({line})=>text(line.receivableId)!==text(ar.id) || text(line.billingId)!==text(bill.id)))
+        reason='無法確認扣款歸屬或明細';
+      else reason=amountIssue(receipt,lines);
+      if (!reason) continue;
+      const ref=[text(receipt.date),text(ar?.sourceNo || bill?.number),
+        text(receipt.id) && '收款 #'+text(receipt.id).slice(-6)].filter(Boolean).join(' · ');
+      const names=Array.from(affected,p=>text(p.name)).filter(Boolean).join('、');
+      const issue=Object.freeze({ref,reason,names});
+      review.push(issue);
+      // Candidate links only locate the warning. No row is reallocated.
+      for (const project of affected) buckets.get(project).deductionReview.push(issue);
+    }
+    return Object.freeze(review);
+  }
+  function deductionNotice(rows) {
+    if (!rows?.length) return '';
+    return `<details data-deduction-review>
+      <summary>客戶扣款待核對 · ${rows.length} 筆收款</summary>
+      <p>請至應收帳款核對原單。相關成本、毛利與毛利率暫列待核對。</p>
+      <ol>${rows.map(row=>`<li>${escapeHtml(row.names || '案場未確認')} · ${escapeHtml(row.ref || '未提供編號')}：${escapeHtml(row.reason)}</li>`).join('')}</ol>
+    </details>`;
+  }
   const costSnapshots = new WeakMap();
   function prepareProjectFinance(data, credits) {
     const store = window.KuSheERPStore, current = store?.getState?.() === data;
@@ -128,7 +219,7 @@
     for (const project of data.projects || []) {
       index(byId, text(project.id), project);
       index(byName, text(project.name), project);
-      buckets.set(project, {sources:new Map(), uncertain:new Set(), bills:new Set(), checks:[]});
+      buckets.set(project, {sources:new Map(), uncertain:new Set(), bills:new Set(), checks:[], deductionReview:[]});
     }
     const ids = (a,b) => [...new Set([text(a),text(b)].filter(Boolean))];
     function match(row) {
@@ -170,6 +261,7 @@
       }
     }
     subcontractChecks(data,buckets,match,unassigned);
+    const deductionReview=reviewDeductions(data,buckets,match,store);
     const reviews = current ? store.commissionSourceReviews?.() || [] : [];
     const reviewIds = new Set(reviews.map(row=>text(row.commissionId)).filter(Boolean));
     const reviewedProjects = new Set(reviews.map(row=>text(row.projectId)).filter(Boolean));
@@ -203,10 +295,12 @@
       const extraCommission = sum(logs.filter(row=>!commissionIds.has(text(row.id))), row=>Math.max(0,number(row.commission)));
       const laborCost = review || workReview || ['attendance','commissions','dailyLogs'].some(uncertain) ? NaN :
         sum(attendance,row=>row.amount) + extraLabor + sum(commissions,row=>row.commission) + extraCommission;
-      const customerDeductions = store?.projectCustomerDeductions?.(project.id,data) || [];
+      const customerDeductions = (group?.deductions || []).map(row=>({...row}));
+      const disputedDeductions = (group?.deductionReview || []).slice();
+      if (disputedDeductions.length) issues.push('客戶扣款待核對，請比對原收款與請款單');
       const missing = gaps?.size && rows('receivables',project).some(ar=>gaps.has(text(ar.id)));
       if (missing) issues.push('收款明細缺漏，客戶扣款及毛利待核對');
-      const customerDeductionCost = missing ? NaN : store?.projectCustomerDeductions ?
+      const customerDeductionCost = missing || disputedDeductions.length ? NaN : store?.projectCustomerDeductions ?
         sum(customerDeductions,row=>row.amount) : number(store?.projectCustomerDeductionCost?.(id,data));
       if (!group || !id || byId.get(id)?.length !== 1) issues.push('案場編號待核對');
       if (group?.uncertain.size) issues.push([...group.uncertain].map(key=>kinds[key]).join('、')+'歸屬待核對');
@@ -218,11 +312,11 @@
       const totalCost = materialCost + laborCost + otherCost + customerDeductionCost;
       const profit = billed - totalCost;
       const margin = !Number.isFinite(profit) ? NaN : billed ? profit / billed * 100 : null;
-      return {billed,materialCost,laborCost,otherCost,customerDeductionCost,customerDeductions,totalCost,profit,margin,
+      return {billed,materialCost,laborCost,otherCost,customerDeductionCost,customerDeductions,deductionReview:disputedDeductions,totalCost,profit,margin,
         hasBilling:bills.length>0,profitChecks:group?.checks || [],
         reviewIds:disputed,issues,receivableReview:uncertain('receivables')};
     }
-    const view = Object.freeze({rows,summary,unassigned:Object.freeze(unassigned),resolve(row){
+    const view = Object.freeze({rows,summary,deductionReview,unassigned:Object.freeze(unassigned),resolve(row){
       const {project,ambiguous} = match(row);
       return {project,ambiguous};
     }});
@@ -230,12 +324,12 @@
     return view;
   }
   // Aggregate every project before applying the dashboard limit or list filters.
-  function profitTotals(rows,unassigned) {
-    const unresolved = unassigned.some(row=>row.affectsProfit!==false);
+  function profitTotals(rows,unassigned,deductionReview=[]) {
+    const unresolved = deductionReview.length>0 || unassigned.some(row=>row.affectsProfit!==false);
     const total = key => rows.reduce((n,row)=>n+row[key],0);
-    const billed = total('billed'), totalCost = total('totalCost');
+    const billed = total('billed'), totalCost = deductionReview.length ? NaN : total('totalCost');
     const profit = unresolved ? NaN : total('profit');
-    return {billed,totalCost,profit,unresolved,hasBilling:rows.some(row=>row.hasBilling),
+    return {billed,totalCost,profit,unresolved,deductionReview,hasBilling:rows.some(row=>row.hasBilling),
       margin:!Number.isFinite(profit)?NaN:billed?profit/billed*100:null,
       reviewCount:rows.filter(row=>row.profitChecks?.length).length};
   }
@@ -246,8 +340,10 @@
     return Number.isFinite(row.margin) ? row.margin.toFixed(1)+'%' : '待核對';
   }
   function profitBadge(row) {
-    if (!row.profitChecks?.length) return '';
-    return `<span data-profit-review>${Number.isFinite(row.profit)?'暫估 · ':''}外包待核對</span>`;
+    const notices=[];
+    if (row.deductionReview?.length) notices.push('客戶扣款待核對');
+    if (row.profitChecks?.length) notices.push((Number.isFinite(row.profit)?'暫估 · ':'')+'外包待核對');
+    return notices.map(label=>`<span data-profit-review>${label}</span>`).join('');
   }
   function profitStrip(totals) {
     if (!totals) return '';
@@ -258,10 +354,10 @@
         ${reviewCount && !pending?'<b>暫估</b>':''}<span>毛利率 ${marginLabel(totals)}</span></div>
       <div>${pending?'請核對案場歸屬、請款與成本明細':`未稅請款 ${projectMoney(billed)} − 總成本 ${projectMoney(totalCost)}`}
         ${reviewCount?`<b>${reviewCount} 個案場外包待核對，請至「客戶／案場」查看</b>`:''}</div>
-    </div>`;
+    </div>${deductionNotice(totals.deductionReview)}`;
   }
   window.KusheProjectFinance = Object.freeze({prepare:prepareProjectFinance,untaxed,materialAmount,savedAmount,
-    profitTotals,projectMoney,marginLabel,profitBadge,profitStrip,revenueMonth,revenuePeriods,revenueNotice});
+    profitTotals,projectMoney,marginLabel,profitBadge,profitStrip,deductionNotice,revenueMonth,revenuePeriods,revenueNotice});
   const isPayrollPaid = (row) => /已付款|已付|paid/i.test(text(row.status)) || Boolean(row.payDate && row.paymentTransactionId);
   const payrollPaidAmount = (data,row) => { const history=(data.salaryPayments||[]).filter((payment)=>text(payment.payrollId)===text(row.id)); return history.length?Math.min(number(row.total),sum(history,(payment)=>payment.amount)):isPayrollPaid(row)?number(row.total):0; };
   const collectionTx = (row) => /receipt|receivable/i.test(text(row.sourceType)) || /應收|收款/i.test(`${row.category || ''}${row.note || ''}`);
@@ -791,15 +887,15 @@
     const allProjects = data.projects.map(project => {
       const id = text(project.id), ars = finance.rows('receivables',project).map(row=>receivableView.get(row));
       const {billed,materialCost:material,laborCost:labor,otherCost:other,customerDeductionCost:customerDeduction,
-        totalCost,profit,margin,hasBilling,profitChecks,issues,receivableReview} = finance.summary(project);
+        totalCost,profit,margin,hasBilling,profitChecks,deductionReview,issues,receivableReview} = finance.summary(project);
       const received = receivableReview ? NaN : sum(ars, paidAR);
       const outstanding = receivableReview ? NaN : sum(ars, row => Math.max(0,arAmount(row)-paidAR(row)));
       const activity = [billed,received,outstanding,totalCost].reduce((n,v)=>n+(Number.isFinite(v)?v:0),0);
-      return { needsReview:!Number.isFinite(profit)||!Number.isFinite(outstanding)||profitChecks.length>0,issues,id,hasBilling,profitChecks,name:text(project.name)||'—',
+      return { needsReview:!Number.isFinite(profit)||!Number.isFinite(outstanding)||profitChecks.length>0,issues,id,hasBilling,profitChecks,deductionReview,name:text(project.name)||'—',
         customer:window.KuSheERPStore?.customerDisplayName?.(project,project.customerName||'—',data)??entityName(maps.customers,text(project.customer),project.customerName),
         billed,received,outstanding,material,labor,other,customerDeduction,totalCost,profit,margin,status:text(project.status)||'進行中',activity };
     });
-    const totals = profitTotals(allProjects,finance.unassigned);
+    const totals = profitTotals(allProjects,finance.unassigned,finance.deductionReview);
     const projectRows = allProjects.filter(row=>row.needsReview||row.activity>0||row.hasBilling).sort((a,b)=>number(b.billed)-number(a.billed)||b.activity-a.activity);
     const projects = projectRows.slice(0, 6);
 
@@ -1003,9 +1099,17 @@
     $('#collectionRate').textContent = Number.isFinite(vm.collectionRate)?`${paidRate.toFixed(1)}%`:'待核對'; $('#collectionBar').style.width = `${paidRate}%`;
     $('#recoveryRate').textContent = Number.isFinite(vm.recoveryRate)?`${vm.recoveryRate.toFixed(1)}%`:'待核對'; $('#recoveryBar').style.width = `${Number.isFinite(vm.recoveryRate)?vm.recoveryRate:0}%`;
   }
+  let lastProfitStrip='';
   function renderProjects(vm) {
     const totals = $('#dashboardProfit');
-    if (totals) totals.innerHTML = profitStrip(vm.profitTotals);
+    if (totals) {
+      const html=profitStrip(vm.profitTotals);
+      // The recurring dashboard refresh must not close an open review.
+      if (html!==lastProfitStrip || !totals.innerHTML) {
+        totals.innerHTML=html;
+        lastProfitStrip=html;
+      }
+    }
     const names = new Map();
     for (const row of vm.reportProjects || vm.projects) names.set(row.name,(names.get(row.name)||0)+1);
     $('#projectRows').innerHTML = vm.projects.length ? vm.projects.map((row) => `<tr data-module="projects"><td title="${escapeHtml([row.customer,row.name,...row.issues].join(' · '))}">${escapeHtml(row.name)}${names.get(row.name)>1?`<small style="display:block">${escapeHtml(row.customer)}</small>`:''}${profitBadge(row)}</td><td>${projectMoney(row.billed)}</td><td>${projectMoney(row.received)}</td><td>${projectMoney(row.outstanding)}</td><td>${projectMoney(row.material)}</td><td>${projectMoney(row.labor)}</td><td>${projectMoney(row.other)}</td><td>${projectMoney(row.customerDeduction)}</td><td>${projectMoney(row.totalCost)}</td><td>${projectMoney(row.profit)}</td><td>${marginLabel(row)}</td><td><span class="status-pill ${/已完工/.test(row.status) ? 'done' : /暫停|未完工/.test(row.status) ? 'hold' : ''}">${escapeHtml(row.status)}</span></td></tr>`).join('') : '<tr><td colspan="12" class="empty-cell">目前沒有可彙整的案場資料</td></tr>';

@@ -92,3 +92,32 @@
   .project-profit-total > div { gap: 4px 8px; }
   .project-profit-total strong { font-size: 18px; }
 }
+
+/* Keep the evidence next to the affected figures on all three views. */
+#appShell [data-deduction-review] {
+  margin: 12px 0;
+  padding: 0 14px;
+  min-width: 0;
+  border: 1px solid #e4c690;
+  border-radius: 9px;
+  color: #774207;
+  background: #fffbf2;
+  font-size: .875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#dashboardProfit [data-deduction-review] { margin-inline: 12px; }
+#appShell [data-deduction-review] summary {
+  padding: 11px 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+#appShell [data-deduction-review] p { margin: 0 0 6px; }
+#appShell [data-deduction-review] ol {
+  margin: 0 0 12px;
+  padding-inline-start: 1.65em;
+  max-height: 14rem;
+  overflow: auto;
+}
+#appShell [data-deduction-review] li + li { margin-top: 5px; }

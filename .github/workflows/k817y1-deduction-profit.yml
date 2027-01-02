@@ -1,0 +1,92 @@
+name: K81.7Y1 customer deductions and project profit
+on:
+  push:
+    branches: [codex/k81-7y1-deduction-profit-20270102]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  deduction-profit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent and complete candidate diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=d5dfc6f294a8f8a3540880d2f9d9e3faef4ee87f
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817y1-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817y1-paths"
+          .github/workflows/k817y1-deduction-profit.yml
+          .k817y1-tests/browser.py
+          .k817y1-tests/deductions.cjs
+          assets/css/project-profit.css
+          assets/js/dashboard.js
+          assets/js/projects.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          30ef1ac74d10b2a42fcf6796169118e4ed93709d3a25613538b3c6a9c86b520c  .k817y1-tests/browser.py
+          ec7b82b62a9b7f967de991eef0e2152e21bc9af0bc985f065a3ad505dda3dbbb  .k817y1-tests/deductions.cjs
+          6d2bd5cbb830077240a91501b7f81fa05ad3d6c940da7fb733fabab546afcd1f  assets/css/project-profit.css
+          0ef4abe4b74dad56f5b37531f0cc4c20584e24dee5f50688486debb83ad19ec7  assets/js/dashboard.js
+          cf3127fabcf470e99967d4ad120a7f7f2892f171b59fcfa3e4783cf60b696e8d  assets/js/projects.js
+          08cd3376cfd709a799672a65d36ef63c99a1d9850a46f67e53398976c1b5f19b  index.html
+          HASHES
+          for f in assets/js/{dashboard,projects,reports}.js .k817y1-tests/*.cjs; do node --check "$f"; done
+          mkdir "$RUNNER_TEMP/k817y1-parent"
+          git archive "$parent" assets/js .k817t-tests/fixture.cjs .k46-tests/store_fixture.cjs .p41-k31-tests/fixture.py .p41-k30-tests/k30_fixture.py .p41-k28-tests/{k28_browser_store,k28_fixture}.py | tar -x -C "$RUNNER_TEMP/k817y1-parent"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce deduction discrepancies on the synthetic parent
+        shell: bash
+        working-directory: ${{ runner.temp }}/k817y1-parent
+        run: |
+          set -euo pipefail
+          for suite in "$GITHUB_WORKSPACE"/.k817y1-tests/*.cjs; do node "$suite" --baseline; done
+      - name: Check deduction links, duplicate IDs, totals and cross-year settlements
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tz in Asia/Taipei UTC America/Los_Angeles Pacific/Kiritimati; do
+            for suite in .k817y1-tests/*.cjs; do TZ="$tz" node "$suite"; done
+          done
+      - name: Check the dashboard, report sources and project totals on desktop and mobile
+        run: |
+          set -eu
+          python .k817y1-tests/browser.py
+          python .k817x-tests/browser.py
+          python .k817w-tests/browser.py
+          python .k817v-tests/browser.py
+          python .k817t-tests/browser.py
+      - name: Run existing in-memory regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' .k81[1-6]*-tests/*.cjs .k817{a,c,d,f,h,j,l,n,p,r}-tests/*.cjs .k817t-tests/{identity,ui,links,months}.cjs .k817v-tests/*.cjs .k817w-tests/*.cjs .k817x-tests/*.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs .k50-tests/payment_calendar_store.cjs | xargs -r -P 3 -n 1 node
+      - name: Check monthly materials, subcontract expenses, invoices, posting dates and payroll
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k815-tests/browser.py .k816{x,m,t,u,y}-tests/browser.py .k817{a,c,d,f,h,j,l,n,p,r}-tests/browser.py; do
+            python "$suite"
+          done
