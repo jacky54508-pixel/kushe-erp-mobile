@@ -5,7 +5,9 @@
   const previous = window.KusheReceivableList;
   if (!previous || typeof previous.mount !== 'function') return;
 
-  const openedGroups = new Set();
+  let activeKey = '', lastMode = '', lastQuery = '';
+  let listNumber = 0;
+  const openDocuments = new Set();
   let groupingEnabled = true; // K34.4 view mode only; defaults to previous K34.3A behavior.
   const element = (tag, className, value) => {
     const node = document.createElement(tag);
@@ -77,9 +79,11 @@
     const amount = valid ? gross.reduce((a, b) => a + b, 0) : null;
     const outstanding = valid ? due.reduce((a, b) => a + b, 0) : null;
     const [status, tone] = groupStatus(group.records, outstanding, valid);
-    const label = group.records.every(r => !r.dataset.arRecord.startsWith('group:'))
+    let label = group.records.every(r => !r.dataset.arRecord.startsWith('group:'))
       ? '張原請款' : '筆請款／合併文件';
 
+    if (label === '張原請款' && group.view === 'outstanding' && valid) label = '張待收';
+    if (label === '張原請款' && group.held && valid) label = '張保留款';
     const summary = element('summary', 'ar-k343-project-summary');
     const identity = element('span', 'ar-k343-project-identity');
     identity.append(element('strong', '', group.projectName || '未命名案場'),
@@ -95,7 +99,7 @@
     state.append(element('strong', '', status));
     const arrow = element('span', 'ar-k343-project-chevron');
     arrow.setAttribute('aria-hidden', 'true');
-    summary.append(identity, value('請款合計', amount, false), value('本期未收合計', outstanding, true), state, arrow);
+    summary.append(identity, value('請款合計', amount, false), value(group.held ? '保留款待收合計' : '本期未收合計', outstanding, true), state, arrow);
     return summary;
   }
 
@@ -128,23 +132,20 @@
     const wrappers = new Map();
     for (const key of selected) {
       const group = groups.get(key);
+      group.held = list.classList.contains('ar-held-view');
+      group.view = list.dataset.arView;
       const wrapper = element('details', 'ar-k343-project-group ar-k3442-hierarchy');
       wrapper.dataset.arProjectKey = key;
-      wrapper.open = openedGroups.has(key) || group.records.some(r => r.open);
+      wrapper.open = group.records.some(r => r.open);
       // Read-only explanation: available on demand instead of a persistent full-width paragraph.
       const note = element('details', 'ar-k3442-info');
       const hint = element('summary', 'ar-k3442-info-trigger', 'ⓘ 帳款說明');
       hint.setAttribute('aria-label', '展開帳款彙總說明');
       note.append(hint, element('p', 'ar-k3442-info-body',
-        '僅依目前篩選顯示彙總；每張原單與既有合併文件仍獨立保存、收款及核對。'));
+        '上方總額涵蓋全部案場，保留款另計。已結清以整個案場判斷。搜尋單號會列出同案場符合篩選的單據。每張原單與既有合併文件仍獨立保存，收款與核對請逐張原單辦理。'));
       wrapper.append(groupSummary(group, ui.money), note);
       const children = element('div', 'ar-k343-project-records');
       wrapper.append(children);
-      wrapper.addEventListener('toggle', event => {
-        if (event.target !== wrapper || !wrapper.isConnected) return;
-        if (wrapper.open) openedGroups.add(key);
-        else openedGroups.delete(key);
-      });
       wrappers.set(key, {wrapper, children});
     }
 
@@ -168,6 +169,104 @@
     return selected.size;
   }
 
+  const rowKey = row => row.dataset.arRecord || 'project:' + row.dataset.arProjectKey;
+
+  function keepHeadingVisible(row) {
+    requestAnimationFrame(() => {
+      if (!row.isConnected || !row.open) return;
+      const frame = row.closest('.page-frame');
+      const heading = row.querySelector(':scope > summary');
+      if (!frame || !heading) return;
+      const top = Math.max(frame.getBoundingClientRect().top,
+        frame.querySelector('.topbar')?.getBoundingClientRect().bottom || 0);
+      const shift = heading.getBoundingClientRect().top - top;
+      if (shift < 0) frame.scrollTop += shift - 8;
+    });
+  }
+
+  function bindList(list) {
+    if (!list) {
+      activeKey = '';
+      openDocuments.clear();
+      return;
+    }
+    if (list.classList.contains('ar-compact')) return;
+    list.classList.add('ar-compact');
+    const rows = [...list.querySelectorAll(':scope > .ar-k343-project-group, :scope > .ar-record')];
+    const heading = list.querySelector(':scope > .ar-list-heading');
+    // The same disclosure applies to every grouped row, including after filtering.
+    if (heading) {
+      const notes = list.querySelectorAll(':scope > .ar-k343-project-group > .ar-k3442-info');
+      notes.forEach((note, index) => index ? note.remove() : heading.append(note));
+    }
+
+    // Only peers share a native disclosure name. Invoice, receipt and source
+    // details inside the active project remain independently expandable.
+    const name = 'ar-project-' + (++listNumber);
+    const exact = list.querySelector('.ar-record[data-ar-exact]');
+    const mode = list.dataset.arView;
+    const query = list.closest('#receivablesApp')?.querySelector('#receivableQuery')?.value || '';
+    if (lastMode !== mode || lastQuery !== query) {
+      activeKey = '';
+      openDocuments.clear();
+    }
+    lastMode = mode;
+    lastQuery = query;
+    if (exact) {
+      const target = exact.closest('.ar-k343-project-group') || exact;
+      activeKey = rowKey(target);
+      if (target !== exact) openDocuments.add(exact.dataset.arRecord);
+    }
+    const restored = rows.find(row => rowKey(row) === activeKey);
+    for (const row of rows) {
+      row.setAttribute('name', name);
+      row.open = row === restored;
+    }
+    const previousDocuments = new Set(openDocuments);
+    openDocuments.clear();
+    if (restored) {
+      for (const doc of restored.querySelectorAll('.ar-record')) {
+        if (previousDocuments.has(doc.dataset.arRecord)) {
+          doc.open = true;
+          openDocuments.add(doc.dataset.arRecord);
+        }
+      }
+    } else activeKey = '';
+
+    list.addEventListener('toggle', event => {
+      const row = event.target;
+      if (!list.isConnected || !row.matches('.ar-record, .ar-k343-project-group')) return;
+      if (row.parentElement !== list) {
+        const group = row.closest('.ar-k343-project-group');
+        if (group?.open && rowKey(group) === activeKey) {
+          if (row.open) openDocuments.add(row.dataset.arRecord);
+          else openDocuments.delete(row.dataset.arRecord);
+        }
+        return;
+      }
+      const key = rowKey(row);
+      if (!row.open) {
+        for (const child of row.querySelectorAll('.ar-record[open]')) child.open = false;
+        if (activeKey === key) {
+          activeKey = '';
+          openDocuments.clear();
+        }
+        return;
+      }
+      // Also support browsers without named details. Toggle events can be
+      // coalesced, so use the current open state rather than event order.
+      if (activeKey !== key) openDocuments.clear();
+      activeKey = key;
+      for (const peer of rows) {
+        if (peer !== row && peer.open) peer.open = false;
+      }
+    }, true);
+    list.addEventListener('click', event => {
+      const row = event.target.closest('summary')?.parentElement;
+      if (row?.parentElement === list && !row.open && activeKey) keepHeadingVisible(row);
+    });
+  }
+
   window.KusheReceivableProjectGroups = Object.freeze({
     enhance,
     setGroupingEnabled(value) { groupingEnabled = value !== false; },
@@ -177,6 +276,7 @@
     mount(root, models, ui) {
       const result = previous.mount(root, models, ui);
       if (groupingEnabled) enhance(root, models, ui);
+      bindList(root.querySelector('.billing-list-panel > .ar-list'));
       return result;
     }
   });

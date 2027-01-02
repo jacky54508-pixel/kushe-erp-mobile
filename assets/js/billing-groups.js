@@ -454,6 +454,13 @@
       document.body.append(a);a.click();a.remove();
     }catch(e){notifyError(e.message)}
   }
-  window.KusheBillingGroups=Object.freeze({filterRows,mountList,activeFor,openEditor,openLibrary,printSaved});
+  function receivableGroups(){
+    if(rawModes.has('receivable'))return [];
+    return index().documents.filter(g=>g.canGroup).map(g=>({
+      id:g.document.id, projectName:g.document.displayProjectName, customerName:customerName(g.document),
+      ids:memberKeys(g,'receivable')
+    }));
+  }
+  window.KusheBillingGroups=Object.freeze({filterRows,receivableGroups,mountList,activeFor,openEditor,openLibrary,printSaved});
   window.dispatchEvent(new CustomEvent('kushe:billing-groups-ready'));
 }());
