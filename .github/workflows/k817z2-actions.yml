@@ -1,0 +1,88 @@
+name: K81.7Z.2 receivables allowance entry and tools
+on:
+  push:
+    branches: [codex/k81-7z2-receivables-actions-20270102]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  receivables-actions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent and complete candidate diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=627b908a1c8110e2efc1ec8e0d133cc571e6cb6c
+          git merge-base --is-ancestor "$parent" HEAD
+          test -z "$(git rev-list --merges "$parent"..HEAD)"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/paths"
+          .github/workflows/k817z2-actions.yml
+          .k817z-tests/discount_flow.py
+          assets/css/receivables-compact-k817z.css
+          assets/js/billing.js
+          assets/js/receivable-list-k344.js
+          assets/js/receivable-list.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          b4ac8a13cb2407f6ebe60d1a6d8275af79d3a2a11f548a0efbfacf900bebb3ed  .k817z-tests/discount_flow.py
+          3622f4f8f40c799fb6a91763e2851aa1bb5dae3f65c36ce3f586ed7f910421dc  assets/css/receivables-compact-k817z.css
+          3b4a07b52033de6797663288277c0b2ae9a9ef59c0889f8130b5f5115e4884a9  assets/js/billing.js
+          535154f1962b29775d7c8779ac406519060a3f8af4980d3659ad03a4a9883b77  assets/js/receivable-list-k344.js
+          a51e058ec942830df53a0b1a2dd58b8b96a36aa6042548464e92775f19b31147  assets/js/receivable-list.js
+          7bd925e7d33dcb81cf225225c8f7848c606ec2dcee01afd04071b587f52df347  index.html
+          HASHES
+          node --check assets/js/receivable-list.js
+          node --check assets/js/receivable-list-k344.js
+          node --check assets/js/billing.js
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        id: setup
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Check invoice selection, group integrity, roles and cancellation on synthetic data
+        run: K817Z_SCREENSHOTS="$RUNNER_TEMP/k817z2-preview" python .k817z-tests/discount_flow.py
+      - name: Check the complete ERP shell and merged documents at four viewport sizes
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/layout.py
+      - name: Check project switching and original documents with offline synthetic data
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/browser.py --output "$RUNNER_TEMP/list-scenarios"
+      - name: Verify the offline trial calculator
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/preview.py
+      - name: Open and cancel original receipt editor without submission
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/receipt_flow.py
+      - name: Keep offline desktop and mobile previews
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k817z2-preview
+          path: ${{ runner.temp }}/k817z2-preview/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Exercise previous receivables, bank and billing checks offline
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: |
+          set -eu
+          for suite in .k817{t,v,w,x,y1,y2,y3,y4}-tests/browser.py; do python "$suite"; done
