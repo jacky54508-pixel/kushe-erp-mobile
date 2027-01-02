@@ -39,15 +39,15 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
-          fa238e63e0da3603bd38739e8bf448a07f8d2f658fdae7e1531d6d74e4b82241  .k817z-tests/negotiation_flow.py
+          23cc643202a84fcdae72b7f2a5b010745482c8e69937032f7a475711872a8898  .k817z-tests/negotiation_flow.py
           da6103db231037d58b4ddc667cc3324f3e335bb9783211e76f3559d74babde74  .ci-tests/sync_editor_contract.cjs
-          eaf1bf2c4df472b61fbe549908067e510113732a460004a2c2d844f9788b4a9f  assets/css/receivables-compact-k817z.css
+          8e27c81a383eb8873f6593aedc7a0dcd92400bcf61838fee05c67b739fe68613  assets/css/receivables-compact-k817z.css
           2bc5a5ac946e1a6e3a8b7c63fd25b11000658877c6147a94f832dd8bc8631328  assets/js/billing-allowance-ui.js
-          f56484a94f7214764b3acc74f8fa42594e6f18e49b1eb09c9209c6a5a61d1d0b  assets/js/billing.js
+          c2996457c3d2c4908490ab03a58c120e036786cde40b63ad9ecb671ff5b4b67b  assets/js/billing.js
           7c38889eb0e8cff196f47f54dd4b04ac19d7142ce9791c679eac63aa80213545  assets/js/cloud-sync.js
           34310deaff26913107031d541179cfad9c973c13fee6f58b537080ee58cff931  assets/js/erp-store.js
           bce5b3d3b419004dc5a6ad38e57a075094c82f58dc453f8ceb2345125f49bac3  assets/js/receivable-list-k344.js
-          89bcada21792e0821a9b9badd33320185fb3f4729b072b71f0fcd686bd132b12  index.html
+          ff823593e4aeb966e0c6cf8c9a20ad870231886cadef4160ffbd2faca147d349  index.html
           HASHES
           node --check assets/js/erp-store.js
           node --check assets/js/cloud-sync.js

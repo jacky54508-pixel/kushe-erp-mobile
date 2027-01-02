@@ -202,8 +202,15 @@ def exercise(page, server, mobile, baseline, merged, session, capture):
         hint = page.locator('.receipt-card [data-neg-receipt]')
         if pending:
             assert hint.is_visible() and '300,000' in hint.inner_text()
+            assert cash.evaluate('e=>e.defaultValue === "" && e.required && !e.validity.valid && e.matches(":placeholder-shown")')
+            assert cash.get_attribute('placeholder') == '輸入本次實際收款'
+            assert cash.evaluate('''e=>{
+                const r=e.getBoundingClientRect();
+                return r.bottom<=innerHeight && e===document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+            }'''), cash.bounding_box()
             capture('-receipt')
             cash.fill(str(TARGET))
+            capture('-entered')
             assert '48,705' in editor.locator('#customerOutstandingPreview').inner_text()
             assert not editor.locator('[name=deductionAmount]').count()
         else:

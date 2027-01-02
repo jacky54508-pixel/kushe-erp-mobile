@@ -1081,3 +1081,36 @@
   .billing-allowance-modal .neg-buttons { gap: 5px; flex-wrap: wrap; }
   .billing-allowance-modal .neg-buttons button { font-size: .875rem; padding-inline: 6px; min-height: 44px; }
 }
+@media (max-width: 620px) {
+  #appShell #receivablesApp .ar-list.ar-collect-list .ar-neg-hint {
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+  .receipt-card #receiptEditorForm .erp-detail-body:has([data-neg-receipt]) { padding: 12px 14px; }
+  .receipt-card #receiptEditorForm [data-neg-receipt] { font-size: .84rem; margin-bottom: 8px; padding: 7px 9px; }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .customer-settlement-preview {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 4px;
+    margin: 0 0 10px;
+  }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .customer-settlement-preview span {
+    padding: 4px 8px;
+    font-size: .74rem;
+  }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .customer-settlement-preview b {
+    margin-top: 1px;
+    overflow-wrap: anywhere;
+    font-size: .86rem;
+  }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .receipt-form-grid { row-gap: 8px; }
+
+  .erp-detail-overlay .receipt-card:has([data-neg-receipt]) > header { padding: 12px 14px; }
+  .erp-detail-overlay .receipt-card:has([data-neg-receipt]) > header p {
+    margin-top: 4px;
+    font-size: .8rem;
+    line-height: 1.4;
+  }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .receipt-form-grid > label:has([name="cashAmount"]) {
+    order: -1;
+  }
+}
