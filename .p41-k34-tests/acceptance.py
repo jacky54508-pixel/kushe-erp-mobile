@@ -65,15 +65,33 @@ def ui_case(browser, server, report, device, styles, scripts):
             report.check(device + ' ' + label, result)
         def fits(element):
             return element.evaluate('(e)=>{const r=e.getBoundingClientRect();return r.left>=-1 && r.right<=innerWidth+1 && e.scrollWidth<=e.clientWidth+1}')
-        overview = page.locator('.ar-overview')
-        check('overview uses the device default', overview.evaluate('e=>e.open') == (not mobile))
-        if mobile:
-            overview.locator('summary').first.click()
+        app = page.locator('#receivablesApp')
+        overview = app.locator('details.ar-overview')
+        toggle = overview.locator(':scope > summary')
+        tools = app.locator('#chequeToolbar button:visible, #retentionClaimToolbar button:visible, '
+                            '[data-bg-library]:visible, [data-bg-mode]:visible')
+        check('overview starts collapsed, with balances and summary accessible',
+              toggle.is_visible() and not overview.evaluate('e=>e.open')
+              and app.locator('.ar-glance-due strong').is_visible()
+              and app.locator('.ar-glance-held').is_visible()
+              and not app.locator('[data-kpi]:visible').count() and not tools.count())
+        toggle.tap() if mobile else toggle.press('Enter')
         check('original KPIs and management buttons available', overview.locator('[data-kpi]:visible').count() == 5
               and overview.locator('#chequeToolbar button:visible, #retentionClaimToolbar button:visible').count() == 2)
-        if mobile:
-            overview.locator('summary').first.click()
-        else:
+        toolbar = overview.locator('.bg-list-toolbar')
+        library = toolbar.locator('[data-bg-library]')
+        mode = toolbar.locator('[data-bg-mode]')
+        check('one original merge toolbar is accessible inside management',
+              overview.evaluate('e=>e.open') and app.locator('.bg-list-toolbar').count() == 1
+              and tools.count() == 4 and library.is_visible() and library.is_enabled()
+              and mode.is_visible() and mode.is_enabled() and mode.get_attribute('aria-pressed') == 'false')
+        # Exercise actionability without entering a document editor or posting anything.
+        library.click(trial=True)
+        toggle.tap() if mobile else toggle.press('Space')
+        check('closing management hides all tools and keeps the list available',
+              not overview.evaluate('e=>e.open') and not tools.count()
+              and not app.locator('[data-kpi]:visible').count() and app.locator('.ar-list').is_visible())
+        if not mobile:
             more = page.locator('.ar-filter-more')
             more.locator('summary').click()
             check('original advanced filters available', more.locator('#receivableCustomer:visible, #receivableProject:visible, #receivableInvoice:visible, #receivableReceiptMonth:visible, #receivableOverdue:visible').count() == 5)
@@ -94,7 +112,14 @@ def ui_case(browser, server, report, device, styles, scripts):
         source.locator('.ar-source-facts > summary').click()
         source.locator('.ar-facts').wait_for()
         check('grouped discount belongs to this source', '-$10,500' in source.inner_text() and PREFIX + 'AGREEMENT-POST' in source.inner_text())
-        page.locator('[data-bg-mode]:visible').click()
+        toggle.tap() if mobile else toggle.click()
+        mode.tap() if mobile else mode.click()
+        check('original list mode survives redraw with one active management toolbar',
+              overview.evaluate('e=>e.open') and mode.is_visible() and mode.get_attribute('aria-pressed') == 'true'
+              and app.locator('[data-bg-mode]').count() == 1 and app.locator('[data-bg-library]').count() == 1
+              and not group_box.count())
+        toggle.tap() if mobile else toggle.click()
+        check('switching to original bills preserves the storage snapshot', finance.raw(page) == snapshot)
 
         record = page.locator('[data-ar-record="ar:' + ARS[0] + '"]')
         control = record.locator(':scope > summary')

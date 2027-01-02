@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  let overviewOpen;
+  let overviewOpen = false;
   let advancedOpen = false;
   const labels = ['案場', '請款金額', '本期未收', '收款狀態'];
   const node = (tag, className, text) => {
@@ -216,13 +216,32 @@
     const kpis = root.querySelector('.receivable-kpis');
     if (kpis) {
       const overview = node('details', 'ar-overview');
-      overview.open = overviewOpen ?? window.matchMedia('(min-width: 621px)').matches;
-      overview.append(node('summary', '', '帳款總覽與管理'));
-      kpis.before(overview);
+      overview.open = overviewOpen;
+      const summary = node('summary', '', '帳款管理');
+      overview.append(summary);
+      const glance = root.querySelector('.ar-glance');
+      if (glance) {
+        const header = node('div', 'ar-header');
+        glance.before(header);
+        header.append(glance, overview);
+      } else {
+        kpis.before(overview);
+      }
+      // Move the existing controls with their handlers. Grouping warnings
+      // stay outside this disclosure, beside the list they refer to.
+      const documents = root.querySelector(':scope > .bg-list-toolbar');
+      if (documents) {
+        const mode = documents.querySelector('[data-bg-mode]');
+        if (mode) summary.append(mode.getAttribute('aria-pressed') === 'true' ? ' · 原始清單' : ' · 合併文件');
+        overview.append(documents);
+      }
       overview.append(kpis);
       const tools = node('div', 'ar-management');
       for (const bar of root.querySelectorAll('#retentionClaimToolbar, #chequeToolbar')) tools.append(bar);
       if (tools.childElementCount) overview.append(tools);
+      // Surface the existing alerts without recomputing financial status.
+      const reminders = tools.textContent.match(/(?:可請領|到期提醒|待核對) [1-9]\d* [筆張]/g);
+      if (reminders) summary.append(node('span', 'ar-reminders', reminders.join(' · ')));
       overview.addEventListener('toggle', () => { if (overview.isConnected) overviewOpen = overview.open; });
     }
     const grid = root.querySelector('.receivable-filter-grid');

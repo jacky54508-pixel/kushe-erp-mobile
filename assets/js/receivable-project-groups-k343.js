@@ -197,7 +197,8 @@
     // The same disclosure applies to every grouped row, including after filtering.
     if (heading) {
       const notes = list.querySelectorAll(':scope > .ar-k343-project-group > .ar-k3442-info');
-      notes.forEach((note, index) => index ? note.remove() : heading.append(note));
+      const destination = list.closest('#receivablesApp')?.querySelector('.ar-overview') || heading;
+      notes.forEach((note, index) => index ? note.remove() : destination.append(note));
     }
 
     // Only peers share a native disclosure name. Invoice, receipt and source
