@@ -194,7 +194,7 @@
   }
   // P40-15: when a source belongs to a confirmed merged document, preview the WHOLE
   // document once; never recalculate a constituent bill as a separate concession.
-  function openBillingDiscountReadOnly(id){
+  function openBillingDiscountReadOnly(id,fromReceivables=false){
     try{
       // P40-15B fail closed: never silently fall back to standalone discount if
       // the original belongs to an ACTIVE combined document whose index is stale.
@@ -207,10 +207,10 @@
         throw Error('此請款已納入合併文件，但來源或版本待核對，禁止改以單筆折讓試算');
       if(g){
         if(!window.KusheBillingAllowance)throw Error('折讓入帳元件尚未載入，請重新整理');
-        window.KusheBillingAllowance.open({externalDocumentId:g.document.id});
+        window.KusheBillingAllowance.open({externalDocumentId:g.document.id,fromReceivables});
       }else{
         if(!window.KusheBillingAllowance)throw Error('折讓入帳元件尚未載入，請重新整理');
-        window.KusheBillingAllowance.open({billingId:id});
+        window.KusheBillingAllowance.open({billingId:id,fromReceivables});
       }
     }catch(error){window.KushePhase1.toast(error.message||String(error))}
   }
@@ -667,6 +667,19 @@
     overlay.innerHTML='<section class="erp-detail-card receipt-card customer-deduction-modal" role="dialog" aria-modal="true"><header><div><span>應收帳款</span><h2>'+(editing?'編輯收款與客戶扣款':esc(ar.sourceNo||'新增收款'))+'</h2><p>銀行收款會同步銀行入帳；員工現金代收只沖銷應收，先標記「待繳回」。</p></div><button type="button" data-close-detail aria-label="關閉">×</button></header><form id="receiptEditorForm"><div class="erp-detail-body"><div class="billing-detail-summary receipt-preview customer-settlement-preview"><span>應收餘額<b>'+money(maximum)+'</b></span><span>本次客戶付款<b id="customerCashPreview">'+money(cash)+'</b></span><span>客戶扣款合計<b id="customerDeductionPreview">'+money(store.receiptDeductionAmount(receipt||{}))+'</b></span><span>本次沖銷應收<b id="customerSettlementPreview">'+money(editing?store.receiptSettlementAmount(receipt):cash)+'</b></span><span>銀行實際入帳<b id="customerBankPreview">'+money(employeeCash?0:(receipt?.netAmount??cash))+'</b></span><span>沖銷後未收<b id="customerOutstandingPreview">'+money(Math.max(0,maximum-(editing?store.receiptSettlementAmount(receipt):cash)))+'</b></span><span>保留款待收<b>'+money(retention)+'</b></span></div><div class="receipt-form-grid"><label><span>收款日期</span><input name="date" type="date" data-posting-date max="'+today()+'" value="'+esc(receipt?.date||today())+'" required></label><label><span>本次客戶付款</span><input name="cashAmount" type="number" min="0" max="'+maximum+'" step="1" value="'+cash+'" required></label><label><span>收款類型</span><select name="collectionType" '+(editing?'disabled':'')+'><option value="bank" '+(!employeeCash?'selected':'')+'>公司直接收款／入銀行</option><option value="employee_cash" '+(employeeCash?'selected':'')+'>員工現金代收</option></select></label><label data-collector-field '+(employeeCash?'':'hidden')+'><span>代收員工</span><select name="collectorEmployeeId"><option value="">請選擇代收員工</option>'+collectorOptions+'</select></label><label data-bank-field><span>收款銀行帳戶</span><select name="bankId"><option value="">請選擇帳戶</option>'+state.banks.map((bank)=>'<option value="'+esc(bank.id)+'" '+(bank.id===selectedBank?'selected':'')+'>'+esc(bank.name||bank.bank||bank.account||'銀行帳戶')+'</option>').join('')+'</select></label><label data-bank-field><span>收款方式</span><select name="paymentMethod">'+['銀行轉帳','現金','支票','其他'].map((value)=>'<option '+(receipt?.paymentMethod===value?'selected':'')+'>'+value+'</option>').join('')+'</select></label><label data-bank-field><span>銀行手續費</span><input name="fee" type="number" min="0" step="1" value="'+store.num(receipt?.fee)+'"></label><label data-bank-field><span>手續費負擔方式</span><select name="feePayer"><option value="company" '+(receipt?.feePayer!=='counterparty'?'selected':'')+'>公司負擔</option><option value="counterparty" '+(receipt?.feePayer==='counterparty'?'selected':'')+'>付款人負擔</option></select></label><label class="receipt-note-field"><span>備註</span><input name="note" value="'+esc(receipt?.note||'')+'" placeholder="匯款末五碼、現場代收說明或其他備註"></label></div><p data-employee-cash-note '+(employeeCash?'':'hidden')+' style="margin:12px 0 0;color:#8b611c;font-size:12px">員工代收後會立即沖銷應收，但不增加銀行餘額；現金先標記為「員工保管中／待繳回」。</p><section class="customer-deduction-editor"><header><div><h3>建設／客戶扣款</h3><p>垃圾清運、清潔、修繕缺失、管理水電、工安罰款、代墊代扣等，可新增多筆。</p></div><button type="button" class="commission-secondary compact" data-add-deduction>＋ 新增扣款</button></header><div data-deduction-rows></div><p class="customer-deduction-retention-note">保留款請使用既有保留款收回流程，不屬於客戶扣款。</p></section></div><footer><button type="button" class="commission-secondary" data-close-detail>取消</button><button type="submit" class="commission-primary">'+(editing?'儲存修改':'確認收款')+'</button></footer></form></section>';
     document.body.appendChild(overlay);
     const form=$('#receiptEditorForm',overlay),rowsHost=$('[data-deduction-rows]',form),cashInput=$('[name="cashAmount"]',form),feeInput=$('[name="fee"]',form),feePayer=$('[name="feePayer"]',form),bankSelect=$('[name="bankId"]',form),paymentMethod=$('[name="paymentMethod"]',form),collectionType=$('[name="collectionType"]',form),collectorSelect=$('[name="collectorEmployeeId"]',form),collectorField=$('[data-collector-field]',form),employeeNote=$('[data-employee-cash-note]',form);
+    if (!editing && state.meta?.billingNegotiations?.length) {
+      const bill = originalBillingForReceivable(ar,state);
+      const group = bill && window.KusheBillingGroups?.activeFor?.(bill.id);
+      const pending = bill && negotiationHint(bill.id,group?.document?.id,state);
+      if (pending) {
+        const reminder = document.createElement('p');
+        reminder.dataset.negReceipt = '';
+        reminder.textContent = pending + '。請依本次實收填寫，議價差額不列入客戶扣款。';
+        $('.erp-detail-body',form).prepend(reminder);
+        cashInput.value = '';
+        cashInput.placeholder = '輸入本次實際收款';
+      }
+    }
     const bindRows=()=>{$$('.customer-deduction-remove',rowsHost).forEach((button)=>button.onclick=()=>{button.closest('.customer-deduction-row').remove();refresh()})};
     deductions.forEach((row)=>rowsHost.insertAdjacentHTML('beforeend',deductionRowMarkup(row)));bindRows();
     const readDeductions=()=>$$('.customer-deduction-row',rowsHost).map((row)=>({id:row.dataset.deductionId||'',category:$('[name="deductionCategory"]',row).value,amount:$('[name="deductionAmount"]',row).value,note:$('[name="deductionNote"]',row).value}));
@@ -1376,6 +1389,16 @@
   window.addEventListener('kushe:billing-groups-ready',()=>{if(document.querySelector('.erp-detail-overlay'))return;if(billingActive)renderBillingList();if(receivableActive)renderReceivables()});
   window.KusheBilling={activate:activateBilling,deactivate:deactivateBilling,activateDraft,deactivateDraft,startDraft,render:renderBillingList,openDetail:openBillingDetail};
   window.KusheReceivables={activate:activateReceivables,deactivate:deactivateReceivables,render:renderReceivables};
+  function negotiationHint(billingId,externalDocumentId,data) {
+    const rows = data.meta?.billingNegotiations;
+    if (!Array.isArray(rows) || !rows.some(r => externalDocumentId
+      ? r?.externalDocumentId === externalDocumentId : r?.billingId === billingId)) return '';
+    const view = store.billingNegotiationView?.(externalDocumentId ? {externalDocumentId} : {billingId});
+    if (!view?.valid || view.latest?.kind !== 'record') return '';
+    const label = externalDocumentId ? '整組議價' : '議價';
+    return view.stale ? label+'紀錄待核對' :
+      label+'後 '+money(view.latest.targetGross)+' · 差額 '+money(view.latest.difference)+' 待處理';
+  }
   // Reuse the billing entry point. A receivable, a project and a saved merged
   // document each have different identifiers. Never pass any of them as a bill.
   function receivableDiscounts() {
@@ -1411,7 +1434,7 @@
           group.document.sourceIds.every((id,i) => id === doc.sourceIds[i]) : !group;
       };
       if (!matches()) return;
-      return {merged: !!doc, open() {
+      return {merged: !!doc, negotiation:negotiationHint(ids[0],doc?.id,state), open() {
         if (identity() !== binding || document.querySelector('#appShell')?.hidden ||
             state !== store.getState() || !matches()) {
           window.KushePhase1.toast('權限或單據已更新，請重新開啟應收帳款後再核對。');
@@ -1427,7 +1450,7 @@
             return;
           }
         }
-        openBillingDiscountReadOnly(ids[0]);
+        openBillingDiscountReadOnly(ids[0],true);
       }};
     };
   }

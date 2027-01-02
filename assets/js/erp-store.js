@@ -8478,6 +8478,7 @@
     return writeBillingAllowance(input,id.trim());
   }
   function billingAllowanceValidateSnapshot(source) {
+    negotiationLedger(source);
     reversalRows(source,retentionLedger);
     reversalRows(source,currentLedger);
     for(const ledger of outgoingLedgers)reversalRows(source,ledger);
@@ -8487,6 +8488,7 @@
     return rows;
   }
   function billingAllowancePreserveHistory(before,after) {
+    assertBillingNegotiationHistory(before,after);
     assertRetentionReversalHistory(before,after);
     assertReceiptReversalHistory(before,after);
     assertPaymentReversalHistory(before,after);
@@ -8496,6 +8498,7 @@
     return {oldRows,newRows};
   }
   function billingAllowanceValidateTransition(before,after,operationType) {
+    validateNegotiationTransition(before,after,operationType);
     validateReversalTransition(before,after,operationType,retentionLedger);
     validateReversalTransition(before,after,operationType,currentLedger);
     for(const ledger of outgoingLedgers)validateReversalTransition(before,after,operationType,ledger);
@@ -11587,6 +11590,162 @@
     return retentionClaimRows(id)[0];
   }
   // K33 RETENTION CLAIM PLANS END
+  // Non-posting negotiation history. No settlement, invoice or discount
+  // calculation consumes these records. An absent ledger stays absent on read.
+  const NEGOTIATION_SCHEMA='kushe.billing.negotiation.v1';
+  const negotiationKey=({billingId,externalDocumentId})=>JSON.stringify([billingId,externalDocumentId]);
+  const negotiationDigest=value=>storeFingerprintDigest(storeStateFingerprint(value));
+  const negotiationError=(message,code='NEGOTIATION_INVALID')=>storeError(message,code);
+  function negotiationAccess() {
+    const gate=window.KusheAuthGate,ctx=gate?.companyContext?.(),userId=storeCurrentUserId();
+    if(!userId||!allowanceText(ctx?.companyId)||ctx.userId!==userId||ctx.status!=='active'||ctx.shadowVerified!==true||
+       (ctx.role==='owner'&&ctx.ownerUserId&&String(ctx.ownerUserId)!==userId)||
+       !['owner','admin','accounting'].includes(ctx.role)||!gate.canWrite?.('billings')||!gate.canWrite?.('receivables'))
+      throw negotiationError('請確認登入公司及請款、應收的操作權限','NEGOTIATION_PERMISSION_DENIED');
+    return {userId,companyId:String(ctx.companyId),role:ctx.role};
+  }
+  function negotiationTarget(input) {
+    const billingId=externalBillingText(input.billingId,'原請款識別',200,false);
+    const externalDocumentId=externalBillingText(input.externalDocumentId,'合併文件識別',200,false);
+    if(Boolean(billingId)===Boolean(externalDocumentId))throw negotiationError('請指定唯一原請款或合併文件');
+    return {billingId,externalDocumentId};
+  }
+  function negotiationLedger(source) {
+    const rows=source?.meta?.billingNegotiations;
+    if(rows===undefined)return [];
+    const fail=()=>{throw negotiationError('議價紀錄格式或歷程待核對','NEGOTIATION_HISTORY_INVALID')};
+    if(!Array.isArray(rows)||rows.length>10000)fail();
+    const companyId=rows.length&&window.KusheAuthGate?.companyContext?.()?.companyId;
+    if(rows.length&&[companyId,source?.meta?.companyId].some(id=>id&&String(id)!==rows[0]?.companyId))
+      throw negotiationError('議價歷程與目前公司不一致','NEGOTIATION_COMPANY_MISMATCH');
+    const ids=new Set(),keys=new Set(),latest=new Map();
+    for(const row of rows){
+      if(row?.schema!==NEGOTIATION_SCHEMA||!['record','cancel'].includes(row.kind))fail();
+      for(const field of ['id','companyId','createdBy','idempotencyKey','intentFingerprint','basisSnapshot','createdAt'])
+        if(typeof row[field]!=='string'||!row[field]||row[field]!==row[field].trim())fail();
+      const key=negotiationKey(row),previous=latest.get(key);
+      if(negotiationKey(negotiationTarget(row))!==key||ids.has(row.id)||keys.has(row.idempotencyKey)||
+         row.companyId!==rows[0].companyId||!Number.isFinite(Date.parse(row.createdAt))||
+         row.revision!==(previous?.revision||0)+1||row.replacesId!==(previous?.id||'')||
+         !Number.isSafeInteger(row.basisGross)||!Number.isSafeInteger(row.targetGross)||
+         row.targetGross<1||row.targetGross>=row.basisGross||
+         row.note!==externalBillingText(row.note,'議價備註',1000,false))fail();
+      collectionDate(row.date,'議價日期');
+      if(row.kind==='cancel'){
+        if(previous?.kind!=='record'||row.difference!==0||row.targetGross!==previous.targetGross||
+           row.basisGross!==previous.basisGross||row.basisSnapshot!==previous.basisSnapshot)fail();
+      }else if(row.difference!==row.basisGross-row.targetGross)fail();
+      ids.add(row.id);keys.add(row.idempotencyKey);latest.set(key,row);
+    }
+    return rows;
+  }
+  function assertBillingNegotiationHistory(before,after) {
+    const oldRows=negotiationLedger(before),rows=negotiationLedger(after);
+    if(rows.length<oldRows.length||oldRows.some((r,i)=>storeStateFingerprint(r)!==storeStateFingerprint(rows[i])))
+      throw negotiationError('不可刪除或改寫既有議價歷程','NEGOTIATION_HISTORY_IMMUTABLE');
+  }
+  function validateNegotiationTransition(before,after,operationType) {
+    const oldRows=before?.meta?.billingNegotiations,rows=after?.meta?.billingNegotiations;
+    if(operationType!=='saveBillingNegotiation'){
+      if(storeStateFingerprint(oldRows)!==storeStateFingerprint(rows))
+        throw negotiationError('議價紀錄只能由議價入口儲存','NEGOTIATION_WRITER_REQUIRED');
+      return;
+    }
+    assertBillingNegotiationHistory(before,after);
+    if(storeStateFingerprint(before)===storeStateFingerprint(after))return;
+    const stripped=source=>{const copy=storeStateClone(source);delete copy.meta.billingNegotiations;return copy};
+    if(rows?.length!==(oldRows?.length||0)+1||storeStateFingerprint(stripped(before))!==storeStateFingerprint(stripped(after)))
+      throw negotiationError('每次只能新增一筆議價紀錄，不得異動原始帳務','NEGOTIATION_PROTECTED_DATA_CHANGED');
+  }
+  function negotiationContext(input) {
+    const principal=negotiationAccess(),target=negotiationTarget(input),ledger=negotiationLedger(state);
+    const sameCompany=row=>!row?.companyId||String(row.companyId)===principal.companyId;
+    if(![state.meta,ledger[0]].every(sameCompany))
+      throw negotiationError('議價資料與目前登入公司不一致','NEGOTIATION_COMPANY_MISMATCH');
+    const active=externalBillingRecords().filter(doc=>doc.status==='active');
+    const document=active.find(doc=>doc.id===target.externalDocumentId);
+    if(target.externalDocumentId){
+      if(!document||!sameCompany(document)||!externalBillingDocumentIndex().documents.some(g=>g.document.id===document.id&&g.canGroup))
+        throw negotiationError('合併文件或原單來源待核對，無法登記議價');
+    }else if(active.some(doc=>doc.sourceIds.includes(target.billingId))){
+      throw negotiationError('此原單已納入合併文件，請按整組登記議價');
+    }
+    const ids=document?.sourceIds||[target.billingId],invoices=salesInvoiceIndex(),allowances=billingAllowanceLedger(state);
+    let basisGross=0,minimumGross=0;
+    const sources=ids.map(id=>{
+      const ctx=allowanceOriginalContext(state,id),{billing,ar,invoice,invoiceStatus:status}=ctx;
+      const relation=retentionClaimRelation(ar.id,state);
+      if(relation.billing!==billing||![billing,ar,invoice,relation.customer,relation.project].every(sameCompany))
+        throw negotiationError('請款、應收或公司歸屬不一致');
+      const issue=salesInvoiceSourceIssue(billing,invoices);
+      if(issue)throw negotiationError(issue);
+      if(status==='no_invoice'&&invoice&&invoiceStatus(invoice.status,invoice.invoiceNumber||invoice.number)!=='void')
+        throw negotiationError('免開發票原單仍有有效銷項發票，請先核對');
+      const f=allowanceFinancialState(state,ctx,allowances),s=f.settlement;
+      if(f.history.some(row=>!sameCompany(row)))throw negotiationError('折讓紀錄與目前登入公司不一致');
+      basisGross+=f.effective.grossTotal;
+      minimumGross+=s.received+s.pendingChequeReserved+s.retentionReceived+s.pendingRetentionReserved;
+      // A new receipt invalidates an open form but does not itself supersede
+      // the agreed price. Keep a separate fingerprint for commercial changes.
+      const basis={id,receivableId:f.receivableId,number:billing.number,customer:relation.customerId,
+        project:relation.projectId,original:f.original,effective:f.effective,invoice,status,
+        allowances:f.history.map(row=>row.id)};
+      return {basis,snapshot:f.snapshot};
+    });
+    if(!Number.isSafeInteger(basisGross)||!Number.isSafeInteger(minimumGross)||minimumGross>basisGross)
+      throw negotiationError('議價來源金額待核對');
+    const key=negotiationKey(target),history=ledger.filter(row=>negotiationKey(row)===key),latest=history.at(-1)||null;
+    const basisSnapshot=negotiationDigest({revision:document?.revision,sources:sources.map(s=>s.basis)});
+    const snapshot=negotiationDigest({principal,target,document,sources,history});
+    const stale=latest?.kind==='record'&&(latest.basisSnapshot!==basisSnapshot||latest.targetGross<minimumGross);
+    const canSave=basisGross>Math.max(1,minimumGross)||latest?.kind==='record';
+    return {valid:true,issue:canSave?'':'目前已無可議價金額',canSave,snapshot,basisGross,minimumGross,
+      latest,history,stale,basisSnapshot};
+  }
+  function billingNegotiationView(input={}) {
+    try{return storeStateClone(negotiationContext(input))}
+    catch(error){return {valid:false,issue:error.message,canSave:false,snapshot:'',basisGross:null,
+      minimumGross:null,latest:null,history:[],stale:false}}
+  }
+  function saveBillingNegotiation(input={}) {
+    requireStoreTransactionDraft();
+    const principal=negotiationAccess(),epoch=ephemeralSessionEpoch,prior=activeStoreTransaction.preCommitGuard;
+    activeStoreTransaction.preCommitGuard=()=>{
+      prior?.();
+      if(epoch!==ephemeralSessionEpoch||storeStateFingerprint(negotiationAccess())!==storeStateFingerprint(principal))
+        throw negotiationError('登入身分或公司已變更，請重新核對','NEGOTIATION_PRINCIPAL_CHANGED');
+    };
+    const target=negotiationTarget(input),kind=input.kind,date=input.date;
+    if(!['record','cancel'].includes(kind))throw negotiationError('請選擇登記或取消議價');
+    collectionDate(date,'議價日期');
+    if(date>businessDate())throw negotiationError('議價日期不可晚於今天');
+    const note=externalBillingText(input.note,'議價備註',1000,false);
+    const idempotencyKey=externalBillingText(input.idempotencyKey,'本次儲存識別',160);
+    const amount=kind==='record'?allowanceMoney(input.targetGross,'議價後總額'):null;
+    const intentFingerprint=negotiationDigest({principal,target,kind,date,note,amount,expectedSnapshot:input.expectedSnapshot});
+    const view=negotiationContext(target),ledger=negotiationLedger(state);
+    const existing=ledger.find(row=>row.idempotencyKey===idempotencyKey);
+    if(existing){
+      if(existing.intentFingerprint!==intentFingerprint||existing.createdBy!==principal.userId||existing.companyId!==principal.companyId)
+        throw negotiationError('此識別已用於不同議價操作，請重新核對','NEGOTIATION_IDEMPOTENCY_CONFLICT');
+      return {...storeStateClone(view),replayed:true};
+    }
+    if(!input.expectedSnapshot||input.expectedSnapshot!==view.snapshot)
+      throw negotiationError('原單、收款或議價資料已更新，請重新開啟核對','NEGOTIATION_STALE');
+    if(ledger.length>=10000)throw negotiationError('議價紀錄已達容量上限');
+    const previous=view.latest,cancel=kind==='cancel';
+    if(cancel&&previous?.kind!=='record')throw negotiationError('目前沒有可取消的議價紀錄');
+    if(!cancel&&(amount<=0||amount>=view.basisGross||amount<view.minimumGross))
+      throw negotiationError('議價後總額須為正整數，低於目前含稅總額，且不低於已沖銷及支票預留金額');
+    const event={schema:NEGOTIATION_SCHEMA,id:'neg-'+uid(),...target,kind,date,note,
+      basisGross:cancel?previous.basisGross:view.basisGross,targetGross:cancel?previous.targetGross:amount,
+      difference:cancel?0:view.basisGross-amount,basisSnapshot:cancel?previous.basisSnapshot:view.basisSnapshot,
+      revision:(previous?.revision||0)+1,replacesId:previous?.id||'',idempotencyKey,intentFingerprint,
+      companyId:principal.companyId,createdBy:principal.userId,createdAt:new Date().toISOString()};
+    state.meta={...state.meta,billingNegotiations:[...ledger,event]};
+    persist(cancel?'取消議價紀錄':'儲存議價紀錄',{...target,negotiationId:event.id,financialChange:false,bankEntry:false});
+    return {...storeStateClone(negotiationContext(target)),replayed:false};
+  }
   const STORE_WRITER_NAMES=new Set([
     'createCommissionAgreement','finalizeCommissionAgreements','cancelCommissionAgreement',
     'postBillingAllowance','reverseBillingAllowance',
@@ -11608,6 +11767,7 @@
   // K33 RETENTION WRITER REGISTRATION BEGIN
   STORE_WRITER_NAMES.add('saveRetentionClaimPlan');
   // K33 RETENTION WRITER REGISTRATION END
+  STORE_WRITER_NAMES.add('saveBillingNegotiation');
   STORE_WRITER_NAMES.add('closeMaterialMonthlySettlement');
   function exposeStoreRead(name,reader) {
     return function(...args){
@@ -11623,6 +11783,7 @@
   // K33 RETENTION EXPORTS BEGIN
   Object.assign(rawStore,{retentionClaimRows,retentionClaimSnapshot,saveRetentionClaimPlan});
   // K33 RETENTION EXPORTS END
+  Object.assign(rawStore,{billingNegotiationView,saveBillingNegotiation});
   Object.assign(rawStore,{employeeCashIdentity,employeeCashCollectionDate,employeeCashRecordIssue,businessDate});
   Object.assign(rawStore,{receivableChequeHint,receivableChequeIssue});
   rawStore.receiptChangeIssue=receiptChangeIssue;
@@ -11642,7 +11803,7 @@
   rawStore.salaryEditSnapshot=salaryEditSnapshot;
   const publicStore={
     getState:()=>publishedState,
-    assertRetentionReversalHistory,assertReceiptReversalHistory,assertPaymentReversalHistory,
+    assertRetentionReversalHistory,assertReceiptReversalHistory,assertPaymentReversalHistory,assertBillingNegotiationHistory,
     storeTransactionDiagnostic,
     refreshDailyDraftBase,readCommittedSnapshot,remoteApplyReadiness,repairEmergencyMirrorForRemoteApply,legacyBootstrapEvidence,applyRemoteSnapshot,replaceSnapshot,recoveryPreview,recoverStore,
     loadEphemeralSnapshot,clearEphemeralSession,isEphemeralMode,transitionDeviceMode,

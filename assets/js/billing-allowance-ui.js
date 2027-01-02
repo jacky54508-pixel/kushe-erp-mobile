@@ -155,6 +155,128 @@
       (blockers.length?'<ul>'+blockers.map(b=>'<li>'+esc(issueText(b))+(b.billingId?'（'+esc(b.billingId)+'）':'')+'</li>').join('')+'</ul>':'')+
       (totals?'<p>整筆'+(preview.reverseOf?'撤銷恢復':'折讓減額')+' '+money(totals.reductions?.grossTotal)+'；入帳後總額 '+money(totals.after?.grossTotal)+'、本期應收 '+money(totals.after?.receivable)+'、保留款 '+money(totals.after?.retention)+'</p>':'')+(rows?'<p class="allowance-note">窄螢幕可左右滑動下方表格，核對總額、保留款與本期應收的完整金額。</p>':'')+rows+commissionImpactMarkup(preview.commissionImpact);
   }
+  // A negotiation is an agreement to follow up, never an allowance allocation.
+  // Keep the two input trees disjoint, including validation and Enter handling.
+  function negotiationPanel(ctx, options, shade, controls) {
+    if (!store.billingNegotiationView || !store.saveBillingNegotiation) return false;
+    const scope = ctx.documentRow ? {externalDocumentId:ctx.documentRow.id} : {billingId:ctx.sources[0].bill.id};
+    const view = store.billingNegotiationView(scope);
+    if (!view?.valid || (!view.canSave && !view.history?.length)) return false;
+    const modal = $('.billing-allowance-modal',shade), formal = $('.billing-allowance-body',modal);
+    const heading = $('#billingAllowanceTitle',modal), originalTitle = heading.textContent;
+    const latest = view.latest?.kind === 'record' ? view.latest : null;
+    const initial = latest && !view.stale ? latest : null;
+    const issued = ctx.sources.some(s => s.bill.invoiceStatus === 'invoiced' || s.invoice?.status === 'issued');
+    const numbers = ctx.sources.map(s=>s.bill.number || s.bill.id).join('、');
+    const title = ctx.documentRow ? '整組議價紀錄' : '議價紀錄';
+    const tabs = document.createElement('div');
+    tabs.className = 'neg-modes';
+    tabs.setAttribute('role','group');
+    tabs.setAttribute('aria-label','選擇處理方式');
+    tabs.innerHTML = '<button type="button" data-neg-tab="plan">議價紀錄</button>'+
+      '<button type="button" data-neg-tab="formal">正式折讓</button>';
+    const panel = document.createElement('section');
+    panel.dataset.negPanel = '';
+    panel.innerHTML =
+      '<p class="neg-source">'+esc(numbers)+'</p>'+
+      '<p class="neg-explain">'+(issued?'未取得折讓憑證，可先記錄議價結果。':'先記錄雙方議定的總額。')+
+      '原發票及正式應收維持不變。</p>'+
+      (latest?'<p class="neg-current">'+(view.stale?'原單已有變動，請重新核對舊議價紀錄。':'待處理　議價後 '+money(latest.targetGross)+'，差額 '+money(latest.difference))+'</p>':'')+
+      '<div class="neg-values"><div>目前含稅總額<strong>'+money(view.basisGross)+'</strong></div>'+
+      '<div>議價差額<strong data-neg-gap aria-live="polite">—</strong></div></div>'+
+      (view.canSave?
+        '<label class="neg-amount"><span>議價後含稅總額'+(ctx.documentRow?'（整組）':'')+'</span>'+
+        '<input data-neg-target type="text" inputmode="numeric" autocomplete="off" required maxlength="24" placeholder="輸入談妥的總金額" value="'+esc(initial?.targetGross??'')+'"></label>'+
+        '<div class="neg-fields"><label><span>議價日期</span><input data-neg-date type="date" max="'+today()+'" value="'+today()+'" required></label>'+
+        '<label><span>備註（選填）</span><input data-neg-note maxlength="1000" placeholder="例：雙方確認尾款金額" value="'+esc(initial?.note||'')+'"></label></div>'
+        : '<p class="neg-explain">目前僅可查看歷程。</p>')+
+      '<p class="neg-rule">僅供追蹤，不會沖銷應收或新增扣款。取得憑證後，請另辦正式折讓。</p>'+
+      '<p data-neg-message role="alert"></p>'+
+      '<div class="neg-buttons">'+(latest && view.canSave?'<button type="button" data-neg-void>取消議價</button>':'')+
+      '<button type="button" data-allowance-close>關閉</button>'+
+      (view.canSave?'<button type="button" data-neg-save>'+(latest?'更新議價紀錄':'儲存議價紀錄')+'</button>':'')+'</div>'+
+      '<section data-neg-confirm hidden><p>取消這筆議價？歷程會保留，正式帳款不變。</p>'+
+      '<div class="neg-buttons"><button type="button" data-neg-back>返回</button><button type="button" data-neg-confirm-void>確認取消議價</button></div></section>'+
+      (view.history.length?'<details class="neg-history"><summary>議價歷程（'+view.history.length+'）</summary>'+
+        view.history.slice().reverse().map(e=>'<div><b>'+esc(e.date)+'</b>　'+(e.kind==='cancel'?'取消議價':
+          money(e.basisGross)+' → '+money(e.targetGross)+'　差額 '+money(e.difference))+
+          (e.note?'<p>'+esc(e.note)+'</p>':'')+'</div>').join('')+'</details>':'');
+    formal.before(tabs,panel);
+    const field = $('[data-neg-target]',panel), date = $('[data-neg-date]',panel), note = $('[data-neg-note]',panel);
+    const message = $('[data-neg-message]',panel), save = $('[data-neg-save]',panel);
+    const confirmArea = $('[data-neg-confirm]',panel);
+    const minimum = Math.max(1,view.minimumGross);
+    function validate() {
+      const raw = field.value.trim();
+      const target = /^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(raw) ? Number(raw.replace(/,/g,'')) : NaN;
+      const valid = Number.isSafeInteger(target) && target >= minimum && target < view.basisGross;
+      $('[data-neg-gap]',panel).textContent = valid ? money(view.basisGross-target) : '—';
+      message.textContent = raw && !valid ? '請輸入 '+money(minimum)+' 至 '+money(view.basisGross-1)+' 之間的整數金額。' : '';
+      const same = initial && initial.targetGross === target && initial.note === note.value.trim() && initial.date === date.value;
+      save.disabled = !valid || !date.value || !date.validity.valid || !!same;
+      return target;
+    }
+    function confirmCancel(show) {
+      confirmArea.hidden = !show;
+      $('.neg-buttons',panel).hidden = show;
+      for (const el of [field,note,date]) el.disabled = show;
+      (show ? $('[data-neg-back]',panel) : $('[data-neg-void]',panel))?.focus();
+    }
+    const idempotency = token();
+    async function commit(kind) {
+      if (controls.busy() || panel.hidden || !view.canSave || !shade.isConnected) return;
+      const cancel = kind === 'cancel';
+      if (cancel === confirmArea.hidden) return;
+      const targetGross = cancel ? undefined : validate();
+      if (!cancel && save.disabled) return;
+      controls.lock(true);
+      modal.inert = true;
+      message.textContent = '正在儲存議價紀錄…';
+      try {
+        const current = store.billingNegotiationView(scope);
+        if ($('#appShell')?.hidden || !current?.canSave || current.snapshot !== view.snapshot) {
+          throw new Error('公司、權限或單據已變動，請關閉後重新核對。');
+        }
+        await store.saveBillingNegotiation({...scope,kind,targetGross,date:cancel?today():date.value,
+          note:cancel?'':note.value.trim(),expectedSnapshot:view.snapshot,idempotencyKey:idempotency});
+      } catch (err) {
+        controls.lock(false);
+        modal.inert = false;
+        message.textContent = err.message || '儲存未確認，請重新開啟查看歷程。';
+        return;
+      }
+      controls.lock(false);
+      controls.close();
+      window.KushePhase1?.toast(cancel?'已取消議價，歷程已保留。':'議價紀錄已儲存，差額待處理。正式應收未變動。');
+    }
+    if (field) {
+      panel.addEventListener('input',validate);
+      panel.addEventListener('change',validate);
+      save.onclick = () => commit('record');
+      const cancel = $('[data-neg-void]',panel);
+      if (cancel) cancel.onclick = () => confirmCancel(true);
+      $('[data-neg-back]',panel).onclick = () => confirmCancel(false);
+      $('[data-neg-confirm-void]',panel).onclick = () => commit('cancel');
+      validate();
+    }
+    function show(plan) {
+      if (controls.busy()) return;
+      if (plan) controls.invalidate();
+      if (!confirmArea.hidden) confirmCancel(false);
+      formal.hidden = plan;
+      panel.hidden = !plan;
+      modal.classList.toggle('neg-open',plan);
+      heading.textContent = plan ? title : originalTitle;
+      for (const b of $$('button',tabs)) b.setAttribute('aria-pressed',String((b.dataset.negTab==='plan')===plan));
+      modal.scrollTop = 0;
+    }
+    for (const b of $$('button',tabs)) b.onclick = () => show(b.dataset.negTab==='plan');
+    const plan = !!(options.fromReceivables && (latest || (issued && !ctx.documentRow)));
+    show(plan);
+    if (plan) (field || $('[data-neg-tab="plan"]',tabs)).focus({preventScroll:true});
+    return plan;
+  }
+
   function open(options = {}) {
     style();
     const ctx = context(options), previous = document.activeElement;
@@ -182,6 +304,7 @@
     };
     document.addEventListener('keydown',keydown);window.addEventListener('kushe:data-updated',invalidateExternal);
     activeClose=close;previewButton.textContent='核對雲端並預覽';
+    const planning = negotiationPanel(ctx, options, shade, {busy:()=>busy,lock:value=>{busy=value},invalidate,close});
     $$('[data-allowance-close]',shade).forEach(b=>b.onclick=close);
     $('[data-allowance-print]',shade)?.addEventListener('click',()=>{
       if(busy)return;
@@ -248,7 +371,7 @@
       post.textContent='確認折讓撤銷';previewButton.textContent='核對雲端並預覽撤銷';message.textContent='';form.elements.reason.focus();
     });
     $('[data-allowance-cancel-reverse]',form).onclick=()=>{if(busy)return;close();open(options)};
-    form.elements.reason.focus();
+    if (!planning) form.elements.reason.focus({preventScroll:true});
     return {element:shade,close};
   }
   style();
