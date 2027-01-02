@@ -150,7 +150,7 @@
     const kpis = root.querySelector('.receivable-kpis');
     if (kpis) {
       const overview = node('details', 'ar-overview');
-      overview.open = overviewOpen ?? !root.querySelector('.ar-glance');
+      overview.open = overviewOpen ?? window.matchMedia('(min-width: 621px)').matches;
       overview.append(node('summary', '', '帳款總覽與管理'));
       kpis.before(overview);
       overview.append(kpis);

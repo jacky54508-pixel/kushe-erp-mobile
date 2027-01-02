@@ -22,7 +22,8 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           parent=144fb7e47453736c90b7cdcbe937db3300a9d22d
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA 0e07a5205869f8829ba672eb4c37d0b8449eabf8"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA 3bde5c616371bfbaebfabd2b8c42366ad7e3f9ca"
+          test "$(git rev-list --parents -n 1 3bde5c616371bfbaebfabd2b8c42366ad7e3f9ca)" = "3bde5c616371bfbaebfabd2b8c42366ad7e3f9ca 0e07a5205869f8829ba672eb4c37d0b8449eabf8"
           test "$(git rev-list --parents -n 1 0e07a5205869f8829ba672eb4c37d0b8449eabf8)" = "0e07a5205869f8829ba672eb4c37d0b8449eabf8 9726dc3ca7c664446880d2bb4b4d2ce00e4c6992"
           test "$(git rev-list --parents -n 1 9726dc3ca7c664446880d2bb4b4d2ce00e4c6992)" = "9726dc3ca7c664446880d2bb4b4d2ce00e4c6992 41bbcf3eff5756cb4c40c6757e9a68f39abb8676"
           test "$(git rev-list --parents -n 1 41bbcf3eff5756cb4c40c6757e9a68f39abb8676)" = "41bbcf3eff5756cb4c40c6757e9a68f39abb8676 ee044215a0623a27cbb419aac48dea75c0889dba"
@@ -45,12 +46,12 @@ jobs:
           sha256sum --check - <<'HASHES'
           7618b661fdd3d6e42899fc39c17da2e3e3a118695158998a047591c7a6838f9d  .k817z-tests/browser.py
           f940c65bbdbe8a23c7182559a89a01df7f7fba616b23b8d797a9207edd4f8c6d  .k817z-tests/preview.py
-          27ccbbd790a97b4ed3b0a58145f9a3af823b790e3d4faccd4d87c767b63a23fd  .k817z-tests/receipt_flow.py
-          99ea245e7f6a4efdc975b3cd35418659eba79f71cf4fbd4b60eeaf082820c62e  assets/css/receivables-compact-k817z.css
+          dead470bca003e148eb19efba960b179708da8f16ca58582eea54dbf12add0b6  .k817z-tests/receipt_flow.py
+          bec05715c5835db2ee39c7f2b41746f3a9eab3f1a0d357aadd04036b7607ac54  assets/css/receivables-compact-k817z.css
           c3796722478f12a6b458779448f8e1db1c3420d448d885396997e419f5fa5ac6  assets/js/receivable-list-k344.js
-          e46e6422748018ef8e1ede7198aecc67bc7f84b7b94ccc531c262546e5616afa  assets/js/receivable-list.js
+          cb6662fde53c471bf5c7d3d6862bbe1e9fd98fdf934f18364c367d8ce7591f6f  assets/js/receivable-list.js
           c99399874df45b7941fb4721578b854113c1a616508e1900c2e5159e605344af  assets/js/receivable-project-groups-k343.js
-          bf728de8fe53f3ed3b928df351ef69193959d06265b34f196a807d8f44272512  index.html
+          d3eda0a46a513d4cd0ec576cfe6327d12471aa35c4419fb361747b7c883bebc0  index.html
           HASHES
           for f in assets/js/receivable-{list,list-k344,project-groups-k343}.js; do node --check "$f"; done
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065

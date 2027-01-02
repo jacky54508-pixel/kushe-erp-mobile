@@ -13,7 +13,24 @@ from acceptance import ARS, HTML, PREFIX, finance, source_paths
 
 def check_overview(page, mobile):
     app = page.locator('#receivablesApp')
-    assert not app.locator('.ar-overview').evaluate('e=>e.open')
+    overview = app.locator('.ar-overview')
+    assert overview.evaluate('e=>e.open') == (not mobile)
+    if not mobile:
+        assert overview.locator('[data-kpi]:visible').count() == 5
+    filters = app.locator('.mobile-filter-more' if mobile else '.ar-filter-more')
+    toggle = filters.locator(':scope > summary')
+    fields = filters.locator('input,select')
+    assert fields.count() >= 7
+    for expanded in [False, True, False]:
+        if filters.evaluate('e=>e.open') != expanded:
+            toggle.tap() if mobile else toggle.click()
+        assert filters.evaluate('e=>e.open') == expanded
+        assert fields.evaluate_all('''(items, expanded) => items.every(e => {
+          const b = e.getBoundingClientRect();
+          return expanded ? b.width > 0 && b.height > 0 && b.left >= -1 && b.right <= innerWidth + 1
+                          : b.width === 0 && b.height === 0;
+        })''', expanded), (mobile, expanded)
+    print('PASS original overview and closed/open/closed filters', 'mobile' if mobile else 'desktop')
     totals = {}
     for field, kpi in [('due', 'open'), ('held', 'retention')]:
         original = app.locator(f'[data-kpi="ar.{kpi}"] strong').text_content().strip()
