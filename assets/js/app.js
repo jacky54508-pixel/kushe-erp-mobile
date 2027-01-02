@@ -728,7 +728,7 @@
       window.KusheInvoices?.activate();document.title = '酷舍 ERP｜發票管理';
     } else if (isMaterials) {
       window.KusheCommissions?.deactivate();window.KusheUnbilledWork?.deactivate();window.KusheBilling?.deactivate();window.KusheBilling?.deactivateDraft();window.KusheReceivables?.deactivate();window.KushePayables?.deactivate();window.KusheBanks?.deactivate();
-      window.KusheMaterials?.activate();document.title = '酷舍 ERP｜材料管理';
+      window.KusheMaterials?.activate({usageMonth:options.usageMonth});document.title = '酷舍 ERP｜材料管理';
     } else if (isEmployees) {
       window.KusheCommissions?.deactivate();window.KusheUnbilledWork?.deactivate();window.KusheBilling?.deactivate();window.KusheBilling?.deactivateDraft();window.KusheReceivables?.deactivate();window.KushePayables?.deactivate();window.KusheBanks?.deactivate();
       window.KusheEmployees?.activate();document.title = '酷舍 ERP｜員工管理';
@@ -852,6 +852,8 @@
       }
       if (select.value!==selected) select.value=selected;
       lastCurrent=current;
+      // Reports follow the calendar independently of the dashboard selection.
+      window.KusheReports?.syncPeriod?.(current);
     };
     window.KushePhase1.syncDashboardPeriod(window.KuSheERPStore?.getState?.()||window.KuSheLegacyData?.getState?.()||{});
     select.setAttribute('aria-label','首頁統計月份');

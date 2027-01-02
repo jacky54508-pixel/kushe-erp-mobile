@@ -159,7 +159,7 @@
       {label:'本月施工金額',value:money(monthConstruction),small:month,action:'project-list',ariaLabel:'查看案場經營總覽'},
       {label:'待請款施工',value:money(unbilled),small:'真實每日施工',action:'unbilled-work',ariaLabel:'前往待請款施工',className:'is-warning'},
       {label:'未收帳款',value:money(open),small:Number.isFinite(open)?'不含保留款':'請核對應收來源',action:'receivables',ariaLabel:'前往應收帳款',className:'is-warning'},
-      {label:'本月材料成本',value:money(monthMaterial),small:'材料使用紀錄',action:'materials',ariaLabel:'前往材料管理'},
+      {label:'本月材料成本',value:money(monthMaterial),small:month+' 材料使用紀錄',action:'materials',ariaLabel:'查看 '+month+' 本月材料成本明細'},
       {label:'全案場累計毛利',profitTotal:true,value:projectMoney(profit),small:profitNote,action:'project-list',ariaLabel:'全案場累計毛利 '+projectMoney(profit)+'，'+profitNote,className:profit>=0&&!reviews?'is-success':'is-warning'}
     ];
     $('#projectsApp').innerHTML=`<section class="commissions-heading project-page-heading"><div><h1>客戶／案場</h1><p>管理客戶、工程案場與完整經營狀況</p></div><div class="project-heading-actions"><button class="commission-secondary" id="manageCustomers" type="button">客戶主檔</button><button class="commission-secondary" id="newCustomer" type="button">＋ 新增客戶</button><button class="commission-primary" id="newProject" type="button">＋ 新增案場</button></div></section>
@@ -173,7 +173,7 @@
       <section class="commission-panel commission-filters"><div class="project-filter-grid"><label><span>客戶</span><select id="projectCustomerFilter">${optionRows(data.customers,filters.customer,'全部客戶')}</select></label><label><span>案場</span><select id="projectProjectFilter">${optionRows(data.projects,filters.project,'全部案場')}</select></label><label><span>工程狀態</span><select id="projectStatusFilter"><option value="">全部狀態</option>${['進行中','已完工','暫停'].map((value)=>`<option ${filters.status===value?'selected':''}>${value}</option>`).join('')}</select></label><label><span>開工／建立年份</span><select id="projectYearFilter"><option value="">全部年份</option>${[...new Set(data.projects.map((row)=>String(row.startDate||row.createdAt||'').slice(0,4)).filter(Boolean))].sort().reverse().map((year)=>`<option ${filters.year===year?'selected':''}>${year}</option>`).join('')}</select></label><label class="project-search"><span>關鍵字</span><input id="projectQuery" type="search" value="${esc(filters.query)}" placeholder="案場、客戶、地址或備註"></label></div></section>
       <section class="commission-panel project-list-panel"><header class="project-section-title"><div><h2>案場經營總覽</h2><p>${rows.length} 個案場 · 毛利按未稅請款扣除總成本，含正式折讓。篩選僅影響列表。</p></div></header><div class="commission-table-wrap project-list-scroll project-desktop-list"><table class="commission-table project-master-table"><thead><tr><th>案場／客戶</th><th>工程狀態</th><th>請款條件</th><th class="num">累計施工</th><th class="num">未稅請款</th><th class="num">待請款</th><th class="num">未收</th><th class="num">總成本</th><th class="num">毛利</th><th>操作</th></tr></thead><tbody>${projectDesktopRows(rows)}</tbody></table></div>${projectMobileCards(rows)}</section>`;
     window.KushePaymentCalendar.mount('#projectsApp',data);
-    clarifyProjectSettlementLabels();bindHome();bindProjectScroll($('.project-list-scroll'));scheduleProjectScrollbar();window.KusheIcons?.render($('#projectsApp'));if(customerManagerPending){const targetCustomerId=customerManagerTargetId;customerManagerPending=false;customerManagerTargetId='';openCustomerManager({targetCustomerId})}
+    clarifyProjectSettlementLabels();bindHome(month);bindProjectScroll($('.project-list-scroll'));scheduleProjectScrollbar();window.KusheIcons?.render($('#projectsApp'));if(customerManagerPending){const targetCustomerId=customerManagerTargetId;customerManagerPending=false;customerManagerTargetId='';openCustomerManager({targetCustomerId})}
   }
   function scrollProjectHomeListIntoView(){
     requestAnimationFrame(()=>{
@@ -184,7 +184,7 @@
       });
     });
   }
-  function bindHome(){
+  function bindHome(month){
     const homeKpiActions=new Set(['ongoing','project-list','unbilled-work','receivables','materials']),openHomeKpi=(card)=>{
       const action=card.dataset.projectHomeKpiAction;
       if(!homeKpiActions.has(action))return;
@@ -193,6 +193,7 @@
         renderHome();
       }
       if(action==='ongoing'||action==='project-list')scrollProjectHomeListIntoView();
+      else if(action==='materials')window.KushePhase1.navigate(action,{usageMonth:month});
       else window.KushePhase1.navigate(action);
     };
     $$('[data-project-home-kpi-action]').forEach((card)=>{
