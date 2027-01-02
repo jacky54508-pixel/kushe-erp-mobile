@@ -22,7 +22,8 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           parent=144fb7e47453736c90b7cdcbe937db3300a9d22d
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA ee044215a0623a27cbb419aac48dea75c0889dba"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA 41bbcf3eff5756cb4c40c6757e9a68f39abb8676"
+          test "$(git rev-list --parents -n 1 41bbcf3eff5756cb4c40c6757e9a68f39abb8676)" = "41bbcf3eff5756cb4c40c6757e9a68f39abb8676 ee044215a0623a27cbb419aac48dea75c0889dba"
           test "$(git rev-list --parents -n 1 ee044215a0623a27cbb419aac48dea75c0889dba)" = "ee044215a0623a27cbb419aac48dea75c0889dba d517a8196f14e4f763d61a2d6b10b68565720665"
           test "$(git rev-list --parents -n 1 d517a8196f14e4f763d61a2d6b10b68565720665)" = "d517a8196f14e4f763d61a2d6b10b68565720665 144fb7e47453736c90b7cdcbe937db3300a9d22d"
 
@@ -40,7 +41,7 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
-          65a60178835763e5cb73d5ee6a1cc7cb34c29a8ddfce1773958ff0eb84e1928d  .k817z-tests/browser.py
+          da11c9f5bafdc75b9363e5e9451f57406fd96d7f31947bc77c4fccf7bef828f2  .k817z-tests/browser.py
           4cfb53bad235de073adde68608739361480346f448a71dbc86131a8ed488907c  .k817z-tests/preview.py
           11bb5e1d061c3a8471972583c4e07727fa146429d64514e7867e21793d4aca59  .k817z-tests/receipt_flow.py
           734ab425fc2ef52aaff8db27a476ed3651a4a4d86fb9890dc4912d239d08df18  assets/css/receivables-compact-k817z.css
@@ -54,6 +55,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Prepare isolated Chromium and Chinese fonts
+        id: setup
         run: |
           set -euo pipefail
           python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
@@ -72,11 +74,14 @@ jobs:
           path: ${{ runner.temp }}/k817z-preview/*.png
           if-no-files-found: error
           retention-days: 7
-      - name: Verify trial calculator and original receipt editor without submission
+      - name: Verify trial calculator without submission
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: |
           set -eu
           python .k817z-tests/preview.py
-          python .k817z-tests/receipt_flow.py
+      - name: Open and cancel original receipt editor without submission
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/receipt_flow.py
       - name: Exercise previous receivables, bank and billing checks offline
         run: |
           set -eu

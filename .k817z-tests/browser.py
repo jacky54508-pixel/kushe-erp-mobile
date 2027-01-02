@@ -103,7 +103,8 @@ SETUP = r"""rows => {
       card.innerHTML = '<h3>湖畔園邸</h3><span class="bg-caption">森川營造</span>' +
         '<div class="bg-amount"><strong>$65,000</strong></div><span class="bg-state">本期未收</span>';
       const source = {...models[2], id:'M1', customerName:'森川營造', projectName:'湖畔園邸',
-        sourceNo:'B20261108-001', outstanding:65000};
+        sourceNo:'B20261108-001', billingDate:'2026-11-08', outstanding:65000,
+        row:{...models[2].row, id:'M1', project:'M', customer:'森川營造', billingGross:65000, amount:65000}};
       visible.set(source.id, source);
       for (const [host, phone] of [[row.insertCell(),false],[card,true]]) {
         const toggle = document.createElement('button'), original = document.createElement('div');
@@ -159,7 +160,7 @@ def verify(page, mobile, output):
         settle()
 
     check(None)
-    assert groups.count() == 2 and listing.locator('.ar-record').count() == len(ROWS) + 1
+    assert groups.count() == 2 and listing.locator('.ar-record').count() == len(ROWS) + 1, listing.inner_text()
     assert a.locator('[data-ar-month]').evaluate_all(
         'els=>els.map(e=>e.dataset.arMonth)') == ['2027-01', '2026-12']
     assert a.locator('.ar-k343-project-amount strong').all_text_contents() == ['$498,000', '$314,000']
