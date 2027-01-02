@@ -203,6 +203,155 @@
       <ol>${rows.map(row=>`<li>${escapeHtml(row.names || '案場未確認')} · ${escapeHtml(row.ref || '未提供編號')}：${escapeHtml(row.reason)}</li>`).join('')}</ol>
     </details>`;
   }
+  // Keep project cost evidence independent of payroll, payment and fuel totals.
+  // Only explicit daily-log links imply the same work day. Never infer a link
+  // from a name, a similar amount, a payment date or a common billing number.
+  function reviewLabor(data,buckets,match,store) {
+    const owner=row=>text(row.employee || row.employeeId);
+    const employees=new Map((data.employees||[]).map(e=>[text(e.id),text(e.name)]));
+    const logs=new Map(), months=new Map(), issues=[], disputed={amount:new Set(),commission:new Set()};
+    for (const log of data.dailyLogs || []) {
+      const id=text(log.id);
+      if (!id) continue;
+      if (!logs.has(id)) logs.set(id,[]);
+      logs.get(id).push(log);
+    }
+    function expect(row,reason) {
+      const month=monthOf(row), id=owner(row);
+      if (!month) return;
+      if (!months.has(month)) months.set(month,new Map());
+      const rows=months.get(month);
+      if (!rows.has(id)) rows.set(id,{name:employees.get(id)||text(row.employeeName)||'員工未確認',reasons:new Set()});
+      if (reason) rows.get(id).reasons.add(reason);
+    }
+    function flag(rows,field,reason,salaried) {
+      const affected=new Set(), days=new Set(), names=new Set();
+      for (const row of rows) {
+        disputed[field].add(row);
+        if (salaried) expect(row,reason);
+        days.add(text(row.date)||'日期未確認');
+        names.add(employees.get(owner(row))||text(row.employeeName)||'員工未確認');
+        const link=match(row);
+        for (const project of link.project?[link.project]:link.candidates) affected.add(project);
+      }
+      // Standalone wages, e.g. pure day work, do not belong to a project.
+      if (!affected.size) return;
+      const ref=[...new Set([...affected].map(p=>text(p.name))),...names,...days].filter(Boolean).join(' · ');
+      const issue=Object.freeze({ref,reason});
+      issues.push(issue);
+      for (const project of affected) buckets.get(project).laborReview.push(issue);
+    }
+    function dailyWage(log) {
+      if (log.isPrimaryWork===false || log.workMode==='none') return 0;
+      const basis=savedAmount(log.workQty)*savedAmount(log.workRate);
+      if (!Number.isFinite(basis)) return NaN;
+      return store?.dailyWorkAmount?.(log) ?? Math.round(basis);
+    }
+    function check(sources,field,label) {
+      const daily=new Set(), owners=new Map();
+      const included=row=>field==='amount' || row.status==='已列入薪資';
+      // A pending commission can affect project cost but is not a second wage.
+      function duplicates(rows) {
+        const first=new Map(), repeated=new Set();
+        function remember(key,row) {
+          if (first.has(key)) {
+            repeated.add(first.get(key));
+            repeated.add(row);
+          } else first.set(key,row);
+        }
+        for (const row of rows) {
+          if (text(row.id)) remember('id:'+text(row.id),row);
+          const source=text(row.sourceId || row.attendanceId || row.commissionId);
+          if (source) remember(JSON.stringify([owner(row),text(row.sourceType),source]),row);
+        }
+        return repeated;
+      }
+      const duplicate=duplicates(sources);
+      const payrollDuplicate=field==='amount'?duplicate:duplicates(sources.filter(included));
+      for (const row of sources) {
+        if (row.sourceType!=='daily-log') continue;
+        const id=text(row.sourceId), originals=logs.get(id);
+        if (originals?.length===1 && owner(row) && owner(row)===owner(originals[0]) &&
+            row.date===originals[0].date && match(row).project===match(originals[0]).project)
+          owners.set(id,owners.has(id)?null:row);
+      }
+      for (const row of sources) {
+        const salaried=included(row);
+        const linked=row.sourceType==='daily-log';
+        const originals=linked ? logs.get(text(row.sourceId)) || [] : [];
+        const log=originals.length===1 ? originals[0] : null;
+        const amount=savedAmount(row[field]);
+        if (salaried) expect(row,owner(row)?'':label+'缺少員工編號');
+        if (log) daily.add(log);
+        let reason='';
+        if (!Number.isFinite(amount)) reason=label+'金額缺漏或無效';
+        else if (row.employee && row.employeeId && text(row.employee)!==text(row.employeeId))
+          reason=label+'人員編號不一致';
+        else if (linked && !log) reason=label+'找不到唯一的每日施工紀錄';
+        else if (log) {
+          if (!owner(log) || owner(log)!==owner(row)) reason=label+'與施工人員不符';
+          else if (match(log).project!==match(row).project) reason=label+'與施工案場不符';
+          else if (!revenueMonth(log.date) || row.date!==log.date) reason=label+'日期與施工日期不符';
+          else if (field==='amount' && dailyWage(log)!==amount) reason='施工工資缺漏或與出勤不符';
+          else if (field==='commission' && savedAmount(log.commission)!==amount)
+            reason='施工抽成缺漏或與抽成明細不符';
+        }
+        const repeated=!reason && duplicate.has(row);
+        if (repeated) reason=label+'編號或來源重複';
+        if (!reason) continue;
+        // A different worker's copy must not invalidate an intact original.
+        const misplaced=log && owner(log)!==owner(row) && owners.get(text(log.id));
+        flag(misplaced?[row]:[row,...originals],field,reason,salaried && (!repeated || payrollDuplicate.has(row)));
+      }
+      // A saved daily amount may be the only available project cost. It cannot
+      // by itself prove that the corresponding monthly salary was recorded.
+      for (const log of data.dailyLogs || []) {
+        if (daily.has(log)) continue;
+        const work=field==='amount';
+        const active=work ? log.isPrimaryWork!==false && ['daily','hourly'].includes(log.workMode)
+          : !log.commissionAgreementId && log.commissionEnabled!==false &&
+            (hasValue(log.commission) || number(log.performance)>0 && number(log.rate)>0);
+        if (!active) continue;
+        const value=work ? dailyWage(log) : savedAmount(log.commission);
+        if (!Number.isFinite(value)) flag([log],field,'每日施工的'+label+'金額缺漏或無效',true);
+        else if (value>0 && logs.get(text(log.id))?.length>1)
+          flag([log],field,'每日施工編號重複',true);
+        else if (value>0) expect(log,'每日施工缺少對應的'+label+'明細');
+      }
+    }
+    check(data.attendance || [],'amount','出勤');
+    check(data.commissions || [],'commission','抽成');
+    function payroll(month,groups) {
+      const expected=new Map(months.get(month)), notices=[];
+      function reviewGroup(row,source) {
+        const reasons=Array.from(source?.reasons || []);
+        if (row.missingSummary) reasons.push('缺少本月薪資彙總');
+        if (!reasons.length) return row;
+        notices.push({ref:month+' · '+(source?.name || row.employeeName),reason:reasons.join('、')});
+        return {...row,laborPending:true};
+      }
+      const rows=groups.filter(row=>text(row.month)===month).map(row=>{
+        const id=owner(row), source=expected.get(id);
+        expected.delete(id);
+        return reviewGroup(row,source);
+      });
+      // Review-only rows must never enter the Store or the cash-flow fallback.
+      for (const [id,source] of expected) {
+        rows.push(reviewGroup({key:'missing:'+month+':'+id,month,employeeId:id,employeeName:source.name,
+          missingSummary:true,total:NaN,paid:NaN,outstanding:NaN},source));
+      }
+      return {rows,notices};
+    }
+    return {issues:Object.freeze(issues),payroll,disputed:(row,field)=>disputed[field].has(row)};
+  }
+  function laborNotice(rows,payroll=false) {
+    if (!rows?.length) return '';
+    return `<details ${payroll?'data-payroll-review':'data-labor-review'}>
+      <summary>${payroll?'薪資來源':'人工成本'}待核對 · ${rows.length} ${payroll?'組員工月份':'筆'}</summary>
+      <p>${payroll?'請比對出勤、已列薪抽成與當月薪資彙總。相關薪資總額及未付待核對。':'請比對每日施工、出勤與抽成原單。相關成本、毛利及毛利率待核對。'}</p>
+      <ol>${rows.map(r=>`<li>${escapeHtml(r.ref)}：${escapeHtml(r.reason)}</li>`).join('')}</ol>
+    </details>`;
+  }
   const costSnapshots = new WeakMap();
   function prepareProjectFinance(data, credits) {
     const store = window.KuSheERPStore, current = store?.getState?.() === data;
@@ -219,7 +368,7 @@
     for (const project of data.projects || []) {
       index(byId, text(project.id), project);
       index(byName, text(project.name), project);
-      buckets.set(project, {sources:new Map(), uncertain:new Set(), bills:new Set(), checks:[], deductionReview:[]});
+      buckets.set(project, {sources:new Map(), uncertain:new Set(), bills:new Set(), checks:[], deductionReview:[], laborReview:[]});
     }
     const ids = (a,b) => [...new Set([text(a),text(b)].filter(Boolean))];
     function match(row) {
@@ -261,6 +410,7 @@
       }
     }
     subcontractChecks(data,buckets,match,unassigned);
+    const labor=reviewLabor(data,buckets,match,store);
     const deductionReview=reviewDeductions(data,buckets,match,store);
     const reviews = current ? store.commissionSourceReviews?.() || [] : [];
     const reviewIds = new Set(reviews.map(row=>text(row.commissionId)).filter(Boolean));
@@ -293,8 +443,10 @@
       const otherCost = uncertain('projectCosts') ? NaN : sum(rows('projectCosts',project),row=>savedAmount(row.amount));
       const extraLabor = sum(logs.filter(row=>!workIds.has(text(row.id))), row=>Math.max(0,number(store?.dailyWorkAmount?.(row))));
       const extraCommission = sum(logs.filter(row=>!commissionIds.has(text(row.id))), row=>Math.max(0,number(row.commission)));
-      const laborCost = review || workReview || ['attendance','commissions','dailyLogs'].some(uncertain) ? NaN :
-        sum(attendance,row=>row.amount) + extraLabor + sum(commissions,row=>row.commission) + extraCommission;
+      const laborReview=(group?.laborReview || []).slice();
+      if (laborReview.length) issues.push('人工成本待核對，請查看出勤與抽成來源');
+      const laborCost = laborReview.length || review || workReview || ['attendance','commissions','dailyLogs'].some(uncertain) ? NaN :
+        sum(attendance,row=>savedAmount(row.amount)) + extraLabor + sum(commissions,row=>savedAmount(row.commission)) + extraCommission;
       const customerDeductions = (group?.deductions || []).map(row=>({...row}));
       const disputedDeductions = (group?.deductionReview || []).slice();
       if (disputedDeductions.length) issues.push('客戶扣款待核對，請比對原收款與請款單');
@@ -312,11 +464,12 @@
       const totalCost = materialCost + laborCost + otherCost + customerDeductionCost;
       const profit = billed - totalCost;
       const margin = !Number.isFinite(profit) ? NaN : billed ? profit / billed * 100 : null;
-      return {billed,materialCost,laborCost,otherCost,customerDeductionCost,customerDeductions,deductionReview:disputedDeductions,totalCost,profit,margin,
+      return {billed,materialCost,laborCost,otherCost,customerDeductionCost,customerDeductions,laborReview,deductionReview:disputedDeductions,totalCost,profit,margin,
         hasBilling:bills.length>0,profitChecks:group?.checks || [],
         reviewIds:disputed,issues,receivableReview:uncertain('receivables')};
     }
-    const view = Object.freeze({rows,summary,deductionReview,unassigned:Object.freeze(unassigned),resolve(row){
+    const view = Object.freeze({rows,summary,deductionReview,laborReview:labor.issues,
+      payroll:labor.payroll,laborDisputed:labor.disputed,unassigned:Object.freeze(unassigned),resolve(row){
       const {project,ambiguous} = match(row);
       return {project,ambiguous};
     }});
@@ -324,12 +477,12 @@
     return view;
   }
   // Aggregate every project before applying the dashboard limit or list filters.
-  function profitTotals(rows,unassigned,deductionReview=[]) {
-    const unresolved = deductionReview.length>0 || unassigned.some(row=>row.affectsProfit!==false);
+  function profitTotals(rows,unassigned,deductionReview=[],laborReview=[]) {
+    const unresolved = laborReview.length>0 || deductionReview.length>0 || unassigned.some(row=>row.affectsProfit!==false);
     const total = key => rows.reduce((n,row)=>n+row[key],0);
-    const billed = total('billed'), totalCost = deductionReview.length ? NaN : total('totalCost');
+    const billed = total('billed'), totalCost = laborReview.length || deductionReview.length ? NaN : total('totalCost');
     const profit = unresolved ? NaN : total('profit');
-    return {billed,totalCost,profit,unresolved,deductionReview,hasBilling:rows.some(row=>row.hasBilling),
+    return {billed,totalCost,profit,unresolved,deductionReview,laborReview,hasBilling:rows.some(row=>row.hasBilling),
       margin:!Number.isFinite(profit)?NaN:billed?profit/billed*100:null,
       reviewCount:rows.filter(row=>row.profitChecks?.length).length};
   }
@@ -341,6 +494,7 @@
   }
   function profitBadge(row) {
     const notices=[];
+    if (row.laborReview?.length) notices.push('人工成本待核對');
     if (row.deductionReview?.length) notices.push('客戶扣款待核對');
     if (row.profitChecks?.length) notices.push((Number.isFinite(row.profit)?'暫估 · ':'')+'外包待核對');
     return notices.map(label=>`<span data-profit-review>${label}</span>`).join('');
@@ -354,10 +508,10 @@
         ${reviewCount && !pending?'<b>暫估</b>':''}<span>毛利率 ${marginLabel(totals)}</span></div>
       <div>${pending?'請核對案場歸屬、請款與成本明細':`未稅請款 ${projectMoney(billed)} − 總成本 ${projectMoney(totalCost)}`}
         ${reviewCount?`<b>${reviewCount} 個案場外包待核對，請至「客戶／案場」查看</b>`:''}</div>
-    </div>${deductionNotice(totals.deductionReview)}`;
+    </div>${deductionNotice(totals.deductionReview)}${laborNotice(totals.laborReview)}`;
   }
   window.KusheProjectFinance = Object.freeze({prepare:prepareProjectFinance,untaxed,materialAmount,savedAmount,
-    profitTotals,projectMoney,marginLabel,profitBadge,profitStrip,deductionNotice,revenueMonth,revenuePeriods,revenueNotice});
+    profitTotals,projectMoney,marginLabel,profitBadge,profitStrip,deductionNotice,laborNotice,revenueMonth,revenuePeriods,revenueNotice});
   const isPayrollPaid = (row) => /已付款|已付|paid/i.test(text(row.status)) || Boolean(row.payDate && row.paymentTransactionId);
   const payrollPaidAmount = (data,row) => { const history=(data.salaryPayments||[]).filter((payment)=>text(payment.payrollId)===text(row.id)); return history.length?Math.min(number(row.total),sum(history,(payment)=>payment.amount)):isPayrollPaid(row)?number(row.total):0; };
   const collectionTx = (row) => /receipt|receivable/i.test(text(row.sourceType)) || /應收|收款/i.test(`${row.category || ''}${row.note || ''}`);
@@ -887,15 +1041,15 @@
     const allProjects = data.projects.map(project => {
       const id = text(project.id), ars = finance.rows('receivables',project).map(row=>receivableView.get(row));
       const {billed,materialCost:material,laborCost:labor,otherCost:other,customerDeductionCost:customerDeduction,
-        totalCost,profit,margin,hasBilling,profitChecks,deductionReview,issues,receivableReview} = finance.summary(project);
+        totalCost,profit,margin,hasBilling,profitChecks,deductionReview,laborReview,issues,receivableReview} = finance.summary(project);
       const received = receivableReview ? NaN : sum(ars, paidAR);
       const outstanding = receivableReview ? NaN : sum(ars, row => Math.max(0,arAmount(row)-paidAR(row)));
       const activity = [billed,received,outstanding,totalCost].reduce((n,v)=>n+(Number.isFinite(v)?v:0),0);
-      return { needsReview:!Number.isFinite(profit)||!Number.isFinite(outstanding)||profitChecks.length>0,issues,id,hasBilling,profitChecks,deductionReview,name:text(project.name)||'—',
+      return { needsReview:!Number.isFinite(profit)||!Number.isFinite(outstanding)||profitChecks.length>0,issues,id,hasBilling,profitChecks,deductionReview,laborReview,name:text(project.name)||'—',
         customer:window.KuSheERPStore?.customerDisplayName?.(project,project.customerName||'—',data)??entityName(maps.customers,text(project.customer),project.customerName),
         billed,received,outstanding,material,labor,other,customerDeduction,totalCost,profit,margin,status:text(project.status)||'進行中',activity };
     });
-    const totals = profitTotals(allProjects,finance.unassigned,finance.deductionReview);
+    const totals = profitTotals(allProjects,finance.unassigned,finance.deductionReview,finance.laborReview);
     const projectRows = allProjects.filter(row=>row.needsReview||row.activity>0||row.hasBilling).sort((a,b)=>number(b.billed)-number(a.billed)||b.activity-a.activity);
     const projects = projectRows.slice(0, 6);
 
@@ -910,8 +1064,8 @@
     // Paid history may retain several rows for one employee/month. Use the Store's
     // source-based view so those snapshots are never added together as new wages.
     const payrollGroups=dashboardPayrollGroups(data, month);
-    const payrollRows = (payrollGroups||data.payroll).filter((row) => text(row.month) === month);
-    const sourceReview = row => row.commissionReviews?.length || row.attendanceReviews?.length;
+    const {rows:payrollRows,notices:payrollNotices}=finance.payroll(month,payrollGroups || data.payroll);
+    const sourceReview = row => row.laborPending || row.commissionReviews?.length || row.attendanceReviews?.length;
     const payrollReview = payrollRows.filter(sourceReview);
     const paymentReview = payrollRows.filter(row => row.paymentReview);
     const duePayroll = payrollRows.filter(row => !sourceReview(row) && !row.paymentReview &&
@@ -944,7 +1098,7 @@
       { type: '待付款', count: openAP.length, amount: outstandingAP, module: 'payables', tone: 'orange', icon: 'arrow-up-from-line' },
       { type: '逾期應付', count: overduePayables.length, amount: overduePayables.some(row=>evidence.paymentDates?.has(text(row.id))) ? NaN : sum(overduePayables, (row) => Math.max(0, apAmount(row) - paidAP(row))), module: 'payables', tone: 'red', icon: 'circle-alert' },
       { type: '待開發票', count: missingInvoices.length, amount: missingInvoiceAmount, module: 'invoices', tone: 'blue', icon: 'receipt' },
-      ...(payrollReview.length ? [{ type:payrollReview.some(row=>row.attendanceReviews?.length)?'薪資來源待核對':'薪資抽成待核對', count:payrollReview.length, countLabel:payrollReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
+      ...(payrollReview.length ? [{ type:payrollReview.some(row=>row.laborPending || row.attendanceReviews?.length)?'薪資來源待核對':'薪資抽成待核對', count:payrollReview.length, countLabel:payrollReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
       ...(paymentReview.length ? [{ type:'薪資付款待核對', count:paymentReview.length, countLabel:paymentReview.length+' 組員工月份', amount:NaN, module:'payroll', tone:'red', icon:'circle-alert' }] : []),
       { type: '薪資待結算', count: duePayroll.length, amount: payrollReview.length || paymentReview.length ? sum(duePayroll,row=>row.outstanding) : payrollOpen, module: 'payroll', tone: 'violet', icon: 'wallet' }
     ].filter((row) => row.count || row.amount);
@@ -963,7 +1117,7 @@
       }, structureTotal, structurePaid, structureOpen,
       collectionRate: Number.isNaN(structureTotal)?NaN:structureTotal ? structurePaid / structureTotal * 100 : 0,
       recoveryRate: Number.isNaN(allAR)?NaN:allAR ? Math.min(100, allReceived / allAR * 100) : 0,
-      projects, reportProjects: projectRows, profitTotals:totals, unassignedProjects:finance.unassigned, attentions, payrollTotal, payrollPaid, payrollOpen
+      projects, reportProjects: projectRows, profitTotals:totals, unassignedProjects:finance.unassigned, attentions, payrollTotal, payrollPaid, payrollOpen, payrollNotices, payrollRows
     };
   }
 
@@ -1123,7 +1277,13 @@
     const total = vm.attentions.reduce((n, row) => n + row.count, 0);
     $('#notificationCount').textContent = total; $('#noticeTotal').textContent = `${total} 筆`;
   }
+  let lastPayrollNotice='';
   function renderPayroll(vm) {
+    const notice=$('#dashboardPayrollReview'), html=laborNotice(vm.payrollNotices,true);
+    if (notice && (html!==lastPayrollNotice || html && !notice.innerHTML)) {
+      notice.innerHTML=html;
+      lastPayrollNotice=html;
+    }
     $('#payrollSummary').innerHTML = `<div><span>薪資總額</span><strong>${money(vm.payrollTotal)}</strong></div><div><span>已付款</span><strong>${money(vm.payrollPaid)}</strong></div><div><span>未付款</span><strong>${money(vm.payrollOpen)}</strong></div><button type="button" data-module="payroll">查看薪資管理　→</button>`;
   }
   function dashboardData() {
