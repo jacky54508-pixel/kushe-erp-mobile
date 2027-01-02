@@ -30,17 +30,23 @@ def fixture():
     assert balances(data) == (158000, 10000)
     template = next(b for b in data['billings'] if b['id'] == finance.IDS[2])
     source = next(r for r in data['receivables'] if r['id'] == finance.ARS[2])
-    projects = [('晴川一邸 A 區', 1092000), ('日光之森', 356000), ('晴川一邸 B 區', 289000),
+    projects = [('晴川一邸 A 區', 960000), ('日光之森', 356000), ('晴川一邸 B 區', 289000),
                 ('青田寓所', 221000), ('光影藝廊', 198000), ('合成商辦二期', 167000),
-                ('海棠公館', 135000), ('星河大樓', 119000), ('靜水別院', 85000), ('映月森邸', 64000)]
+                ('海棠公館', 135000), ('星河大樓', 119000), ('靜水別院', 85000), ('映月森邸', 64000),
+                ('晴川一邸 A 區', 244000)]
+    project_ids = {}
     for i, (name, gross) in enumerate(projects, 1):
         key = PREFIX + 'LAYOUT-' + str(i)
         bill, ar = deepcopy(template), deepcopy(source)
         number = f'B20261013-{i:03d}'
-        data['projects'].append(dict(id=key, name=name, customer=bill['customer'],
-                                     customerName=bill['customerName'], status='進行中'))
+        if name not in project_ids:
+            project_ids[name] = key
+            data['projects'].append(dict(id=key, name=name, customer=bill['customer'],
+                                         customerName=bill['customerName'], status='進行中'))
         for item in (bill, ar):
-            item.update(project=key, projectName=name, preTaxAmount=gross, grossTotal=gross,
+            if i == 1:
+                item.update(retention=96000, retentionAmount=96000, remainingRetention=96000)
+            item.update(project=project_ids[name], projectName=name, preTaxAmount=gross, grossTotal=gross,
                         taxIncludedAmount=gross)
         due = gross - bill['retentionAmount']
         bill.update(id=key+'-BILL', number=number, receivableId=key+'-AR', amount=gross, total=due)
@@ -48,7 +54,7 @@ def fixture():
         ar.update(id=bill['receivableId'], billingId=bill['id'], sourceNo=number, untaxedAmount=gross, amount=due)
         data['billings'].append(bill)
         data['receivables'].append(ar)
-    assert balances(data) == (158000 + 2706000, 10000 + 20000)
+    assert balances(data) == (2880000, 126000)
     return data
 
 
@@ -94,6 +100,8 @@ ACTIVATE = """async () => {
 MEASURE = """app => {
   const frame = app.closest('.page-frame'), list = app.querySelector('.ar-list');
   const rows = [...list.querySelectorAll(':scope > details > summary')];
+  const range = document.createRange();
+  range.selectNodeContents(rows[0].querySelector('.ar-k343-project-amount.is-open strong'));
   const top = frame.querySelector('.topbar').getBoundingClientRect().bottom;
   const bottom = Math.min(innerHeight, frame.getBoundingClientRect().bottom);
   const visible = node => {
@@ -105,11 +113,34 @@ MEASURE = """app => {
   return {
     viewport:[innerWidth,innerHeight], top, bottom, scroll:[scrollY,frame.scrollTop],
     rows:rows.length, fullyVisible:rows.filter(visible).length,
+    amountLines:range.getClientRects().length,
     first:rows[0]?.getBoundingClientRect().toJSON(), firstVisible:rows.length && visible(rows[0]),
     firstAction:[...rows[0].querySelectorAll('.ar-collect-slot button')].some(visible),
     overflow:[app,list,rows[0]].map(el => el.scrollWidth - el.clientWidth)
   };
 }"""
+
+
+def check_alerts(page, app):
+    # Inject pre-rendered alert labels only at the presentation boundary.
+    # No cheque, claim or damaged document is written to the synthetic Store.
+    page.evaluate("""() => {
+      const renderer = window.KusheReceivableList;
+      window.KusheReceivableList = {mount(root, ...args) {
+        root.querySelector('#chequeToolbar span').textContent = '待核對 2 張 · 到期提醒 3 張';
+        root.querySelector('#retentionClaimToolbar span').textContent = '可請領 1 筆';
+        const warning = document.createElement('p');
+        warning.className = 'bg-warning';
+        warning.textContent = '合成測試 · 未能安全分組的原單仍分別顯示。';
+        root.querySelector('.bg-list-toolbar').after(warning);
+        renderer.mount(root, ...args);
+      }};
+      try { KusheReceivables.render(); } finally { window.KusheReceivableList = renderer; }
+    }""")
+    reminder = app.locator('.ar-overview:not([open]) > summary .ar-reminders')
+    assert reminder.is_visible() and app.locator(':scope > .bg-warning').is_visible()
+    assert all(label in reminder.inner_text() for label in ('可請領 1 筆', '待核對 2 張', '到期提醒 3 張'))
+    assert app.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
 
 
 def check(browser, server, scripts, output, report, width, height):
@@ -151,6 +182,11 @@ def check(browser, server, scripts, output, report, width, height):
             assert metrics['viewport'] == [width, height] and metrics['scroll'] == [0, 0], metrics
             assert metrics['rows'] >= 10 and metrics['fullyVisible'] >= (1 if mobile else 3), metrics
             assert metrics['firstVisible'] and metrics['firstAction'] and max(metrics['overflow']) <= 1, metrics
+            assert metrics['amountLines'] == 1, metrics
+            assert not overview.locator('button').evaluate_all('els => els.some(e => e.getClientRects().length)')
+            if mobile:
+                assert app.locator('.mobile-filter-views > button').evaluate_all(
+                    'els => els.length === 5 && new Set(els.map(e=>e.getBoundingClientRect().top)).size === 1')
             assert app.locator('.ar-glance-due strong').inner_text() == f'${due:,}'
             assert app.locator('.ar-glance-held strong').inner_text() == f'${held:,}'
             assert app.locator('[data-ar-record="group:' + group['document']['id'] + '"]').count() == 1
@@ -158,6 +194,7 @@ def check(browser, server, scripts, output, report, width, height):
             assert not app.locator('[data-kpi]:visible, .bg-list-toolbar:visible').count()
             toggle.tap() if mobile else toggle.click()
             assert overview.locator('[data-kpi]:visible').count() == 5
+            assert overview.locator('.ar-k3442-info-trigger').is_visible()
             for selector in ('.bg-list-toolbar [data-bg-mode]', '.bg-list-toolbar [data-bg-library]',
                              '#chequeToolbar button', '#retentionClaimToolbar button'):
                 control = overview.locator(selector)
@@ -173,6 +210,8 @@ def check(browser, server, scripts, output, report, width, height):
             assert card.evaluate('e=>document.activeElement===e')
             toggle.tap() if mobile else toggle.click()
             assert not overview.evaluate('e => e.open')
+            page.evaluate('() => new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))')
+            check_alerts(page, app)
             assert not page.evaluate('submitAttempts') and finance.raw(page) == before and finance.public(page) == public
             print('PASS', name, 'first screen, management, KPI and unchanged synthetic snapshot', flush=True)
         except Exception:

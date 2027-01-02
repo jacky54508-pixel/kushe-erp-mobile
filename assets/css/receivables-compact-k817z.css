@@ -207,7 +207,7 @@
 @media screen and (max-width: 620px) {
   #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list {
     --ar-inset: 10px;
-    --ar-columns: 9px minmax(0, 1fr) minmax(0, 33%) 56px;
+    --ar-columns: 9px minmax(0, 1fr) minmax(0, max(102px, 33%)) 56px;
   }
   #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > .ar-columns,
   #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list :is(.ar-record-summary, .ar-k343-project-summary) {
@@ -347,8 +347,8 @@
     font-size: 1.15rem;
   }
   #appShell #receivablesApp .ar-overview { margin: 0 0 6px; }
-  /* Collapsed filter controls must not size the narrow summary column. */
-  #appShell #receivablesApp :is(.ar-filter-more,.mobile-filter-more):not([open]) > :not(summary) {
+  /* Closed disclosures must not lay out full-width tools in a narrow summary. */
+  #appShell #receivablesApp :is(.ar-overview,.ar-filter-more,.mobile-filter-more):not([open]) > :not(summary) {
     display: none;
   }
   #appShell #receivablesApp .ar-filter-more[open] {
@@ -717,5 +717,37 @@
   #appShell #receivablesApp .ar-glance-held { min-height: 44px; }
   #appShell #receivablesApp .commission-filters:has(.ar-filter-more) {
     padding: 4px 10px 10px;
+  }
+}
+@media screen and (max-width: 379px) {
+  /* Put counts below their tabs. Keep the cash tab alongside them. */
+  #appShell #receivablesApp .commission-filters:has(.ar-filter-more) .mobile-filter-views {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+    gap: 1px;
+  }
+  #appShell #receivablesApp .commission-filters:has(.ar-filter-more) .mobile-filter-views > button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 3px 2px;
+    line-height: 1.3;
+  }
+  #appShell #receivablesApp .mobile-filter-views .ar-count { margin: 0; }
+  /* Leave enough space for a seven-digit balance and a full touch target. */
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list {
+    --ar-columns: 9px minmax(0, 1fr) minmax(0, 108px);
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > .ar-columns {
+    grid-template-areas: "arrow identity due";
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-action-title { display: none; }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list :is(.ar-record-summary, .ar-k343-project-summary) {
+    grid-template-areas: "arrow identity due" "arrow identity action" "arrow status action";
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-collect-slot {
+    justify-self: end;
   }
 }

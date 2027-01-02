@@ -37,13 +37,13 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
-          ee5258c8a23d9784bf447bc536bd8a7c65f7388d0c6d26393251449675a09ee4  .k817z-tests/layout.py
+          d0619887126dadb6bd9e762e9aa76db4fc1f9d724a341c16f46cb80708c35d41  .k817z-tests/layout.py
           9a26603ce693a8253da942efd885ceec18ca069cb0479084bc740bdae7195c21  .k817z-tests/receipt_flow.py
           a32c8466fee1ce8068a88400c9ee587ab28ff037ac39accce660b1d0e95f0825  .p41-k34-tests/acceptance.py
-          3154ee4e77eb96e1cf8c056124f3452b676be1084173ea57862dd591ffffbef6  assets/css/receivables-compact-k817z.css
+          c50356563a30180ae259cc1ae83a7d23a9dc1b593ce6adf5717582d798a7eb07  assets/css/receivables-compact-k817z.css
           11f67006b7d1e526d49d71f6572458dcd38a1093b5be4ad37806924c75406949  assets/js/receivable-list.js
           83381e304acecbc77757dccdda27e1069eaf2739814af50fb110acd42a1854bf  assets/js/receivable-project-groups-k343.js
-          19ee4ad062badcb92664be691f478b0cd6cd33e129001c6bf37531f251a16868  index.html
+          d79eeead29d2b1c3debfdc8a3507f595bd6faa832735459a0d92d026542443cb  index.html
           HASHES
           node --check assets/js/receivable-list.js
           node --check assets/js/receivable-project-groups-k343.js
