@@ -511,7 +511,7 @@
     </div>${deductionNotice(totals.deductionReview)}${laborNotice(totals.laborReview)}`;
   }
   window.KusheProjectFinance = Object.freeze({prepare:prepareProjectFinance,untaxed,materialAmount,savedAmount,
-    profitTotals,projectMoney,marginLabel,profitBadge,profitStrip,deductionNotice,laborNotice,revenueMonth,revenuePeriods,revenueNotice});
+    profitTotals,projectMoney,marginLabel,profitBadge,profitStrip,deductionNotice,laborNotice,revenueMonth,revenuePeriods,revenueNotice,dateNotice,dateLabel});
   const isPayrollPaid = (row) => /已付款|已付|paid/i.test(text(row.status)) || Boolean(row.payDate && row.paymentTransactionId);
   const payrollPaidAmount = (data,row) => { const history=(data.salaryPayments||[]).filter((payment)=>text(payment.payrollId)===text(row.id)); return history.length?Math.min(number(row.total),sum(history,(payment)=>payment.amount)):isPayrollPaid(row)?number(row.total):0; };
   const collectionTx = (row) => /receipt|receivable/i.test(text(row.sourceType)) || /應收|收款/i.test(`${row.category || ''}${row.note || ''}`);
@@ -535,6 +535,80 @@
     const [year,month,day]=value.split('-').map(Number);
     const iso=new Date(Date.UTC(year,month-1,day)).toISOString();
     return iso.slice(0,10)===value ? value.slice(0,7) : '';
+  }
+  // A stored day and the first seven characters used by legacy filters answer
+  // different questions. Keep the latter only to explain the existing figures.
+  function dateLabel(value) {
+    if (value == null || typeof value==='string' && !value.trim()) return '日期空白';
+    return typeof value==='string' ? '「'+value+'」' : '日期格式異常';
+  }
+  function dateNotice(kind, data, month, matches) {
+    const labels={payroll:'薪資來源',workforce:'出勤與抽成',material:'領料',invoice:'已開發票'};
+    if (!Object.hasOwn(labels,kind)) return '';
+    const entries=[];
+    let unknown=0;
+    const source=kind==='material'?'materials':kind==='invoice'?'invoices':'commissions';
+    const restricted=window.KusheAuthGate?.canView?.(source)!==true;
+    const nameIndex=key=>new Map((data[key]||[]).map(r=>[text(r.id),r.name]));
+    let employees, projects, materials;
+    function add(row, label, amount, {date=row.date, reason='', related=[], attendance=false}={}) {
+      if (!reason && revenueMonth(date)) return;
+      const prefix=String(date||'').slice(0,7);
+      const original=/^(?!00)\d{4}-(0[1-9]|1[0-2])$/.test(prefix) ? prefix : '';
+      if (month && original && original!==month && !related.includes(month)) return;
+      if (matches && !matches(row,attendance)) return;
+      if (!original) unknown++;
+      if (restricted) { entries.push(''); return; }
+      const details=[label];
+      if (kind==='invoice') {
+        details.push(row.invoiceNumber || row.sourceNo || row.id || '缺少單號');
+      } else {
+        projects ??= nameIndex('projects');
+        details.push(projects.get(text(row.project||row.projectId)) || row.projectName);
+        if (kind==='material') {
+          materials ??= nameIndex('materials');
+          details.push(materials.get(text(row.material)) || row.materialName);
+        } else {
+          employees ??= nameIndex('employees');
+          details.push(employees.get(text(row.employee||row.employeeId)) || row.employeeName);
+        }
+        details.push(row.sourceNo || row.id || '缺少單號');
+      }
+      const day=dateLabel(date);
+      const problem=typeof date!=='string'||!date.trim() ? day :
+        day+(/^\d{4}-\d{2}-\d{2}$/.test(date)?'（日期不存在）':'（格式不符）');
+      details.push(reason || problem, amount(),
+        original?'原篩選月份 '+original:'無法確認月份');
+      entries.push('<li>'+details.filter(Boolean).map(escapeHtml).join(' · ')+'</li>');
+    }
+    if (kind==='invoice') {
+      for (const row of data.invoices || []) {
+        if (row.status!=='issued') continue;
+        const issue=row.dateReview;
+        add(row,row.invoiceType==='input'?'進項':'銷項',
+          ()=>'稅額 '+money(savedAmount(row.taxAmount))+'、含稅 '+money(savedAmount(row.grossAmount)),
+          {date:row.invoiceDate,reason:issue?.reason,related:issue?.months});
+      }
+    } else if (kind==='material') {
+      for (const row of data.materialUsages || []) add(row,'領料',()=>money(materialAmount(row)));
+    } else {
+      for (const row of data.attendance || []) {
+        add(row,'出勤',()=>money(savedAmount(row.amount))+(number(row.fuel)>0?'、油費 '+money(savedAmount(row.fuel)):''),{attendance:true});
+      }
+      for (const row of data.commissions || []) {
+        const paidSource=row.status==='已列入薪資';
+        if (kind==='payroll' && !paidSource) continue;
+        add(row,paidSource?'抽成':'抽成（未列薪）',()=>money(savedAmount(row.commission)));
+      }
+    }
+    if (!entries.length) return '';
+    const scope=month?month+' 相關原單'+(unknown?'及無法判月的紀錄':''):'全部月份';
+    const note=restricted?'請由有權限的人員核對原單。':'原篩選月份僅供追查，請依原單確認日期。';
+    return `<details data-date-review="${kind}">
+      <summary>${labels[kind]}日期待核對 · ${entries.length} 筆${unknown?'（'+unknown+' 筆無法判月）':''}</summary>
+      <p>${escapeHtml(scope)}。金額仍按原規則顯示。${note}</p>
+      ${restricted?'':'<ol>'+entries.join('')+'</ol>'}
+    </details>`;
   }
   function revenuePeriods(data) {
     const months=new Map(), review=[];
@@ -1279,7 +1353,7 @@
   }
   let lastPayrollNotice='';
   function renderPayroll(vm) {
-    const notice=$('#dashboardPayrollReview'), html=laborNotice(vm.payrollNotices,true);
+    const notice=$('#dashboardPayrollReview'), html=laborNotice(vm.payrollNotices,true)+dateNotice('payroll',vm.data,vm.month);
     if (notice && (html!==lastPayrollNotice || html && !notice.innerHTML)) {
       notice.innerHTML=html;
       lastPayrollNotice=html;

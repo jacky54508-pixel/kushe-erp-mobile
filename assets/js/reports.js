@@ -28,14 +28,16 @@
     return {total:NaN,paid:NaN,outstanding:NaN,rows:[],unavailable:true};
   }
   function invoiceSummary(month) {
-    const rows = store.invoiceRows().filter((row) => row.status === 'issued' && monthOf(row.invoiceDate) === month);
+    const all = window.KusheInvoices?.reviewedRows?.() || store.invoiceRows();
+    const rows = all.filter((row) => row.status === 'issued' && monthOf(row.invoiceDate) === month);
     const values = (type) => {
       const matches = rows.filter((row) => row.invoiceType === type);
       return { net:sum(matches,'netAmount'), tax:sum(matches,'taxAmount'), gross:sum(matches,'grossAmount'), count:matches.length };
     };
     const output = values('output'), input = values('input'),allowanceRows=(store.invoiceAllowanceRows?.()||[]).filter(row=>monthOf(row.date)===month),allowances={net:sum(allowanceRows,'netAmount'),tax:sum(allowanceRows,'taxAmount'),gross:sum(allowanceRows,'grossAmount'),count:allowanceRows.length};
     const inputReview=window.KusheInvoices?.inputReviewSummary?.(rows)||'';
-    return { output, input, allowances, inputReview, taxDifference: output.tax + allowances.tax - input.tax };
+    const dates=window.KusheProjectFinance.dateNotice?.('invoice',{invoices:all},month)||'';
+    return { output, input, allowances, inputReview, dates, taxDifference: output.tax + allowances.tax - input.tax };
   }
   function projectRows(snapshot) {
     return Array.isArray(snapshot?.reportProjects) ? snapshot.reportProjects : [];
@@ -76,6 +78,7 @@
       ${window.KusheProjectFinance.revenueNotice?.(snapshot.revenueReview) || ''}
       ${window.KusheBanks?.periodNotice?.(snapshot.periodReview,selectedMonth) || ''}
       ${payroll.unavailable?'<p role="status">薪資核對功能尚未載入，請重新整理。</p>':window.KusheProjectFinance.laborNotice?.(payroll.notices,true) || ''}
+      ${window.KusheProjectFinance.dateNotice?.('payroll',snapshot.data || {},selectedMonth) || ''}
       <section class="commission-kpis reports-kpis" aria-label="本期營運總覽">
         <article data-kpi="reports.revenue" role="button" tabindex="0" aria-label="查看本期未稅營業額對應明細" aria-expanded="false"><span>本期未稅營業額</span><strong>${money(revenue)}</strong><small>${Number.isFinite(revenue)?esc(selectedMonth)+' 原請款＋本期折讓／撤銷':'請展開明細核對未稅金額'}</small></article>
         <article class="${Number.isFinite(snapshot.collected)?'is-success':'is-warning'}" data-kpi="reports.received" role="button" tabindex="0" aria-label="查看本期實收本金對應明細" aria-expanded="false"><span>本期實收本金</span><strong>${money(snapshot.collected)}</strong><small>${Number.isFinite(snapshot.collected)?'依銀行入帳月，待繳回按代收月':'收款明細或日期待核對，請展開原單'}</small></article>
@@ -87,13 +90,14 @@
       <section class="commission-panel reports-section">
         <header class="reports-section-head"><div><h2>案場累計毛利</h2><p>未稅請款已計入正式折讓。毛利按案場累計，不隨報表月份切換。</p></div><span>累計／即時</span></header>
         ${window.KusheProjectFinance.profitStrip(snapshot.profitTotals)}
+        ${window.KusheProjectFinance.dateNotice?.('material',snapshot.data || {},selectedMonth) || ''}
         ${pending?`<p role="status">有 ${pending} 筆案場歸屬待核對。請至「客戶／案場」查看原單。</p>`:''}
         <div class="commission-table-wrap reports-project-desktop"><table class="commission-table reports-project-table"><thead><tr><th>案場／客戶</th><th class="num">未稅請款</th><th class="num">材料</th><th class="num">人工／抽成</th><th class="num">其他成本</th><th class="num">客戶扣款</th><th class="num">總成本</th><th class="num">毛利</th><th class="num">毛利率</th></tr></thead><tbody>${projectDesktop(projects)}</tbody></table></div>
         <div class="reports-project-mobile">${projectMobile(projects)}</div>
       </section>
       <section class="commission-panel reports-section">
         <header class="reports-section-head"><div><h2>發票稅額</h2><p>${esc(selectedMonth)} 已開發票與本期票後折讓／撤銷分列；開票前已納入票額的折讓不重複扣除。</p></div><span>唯讀</span></header>
-        ${invoices.inputReview}
+        ${invoices.inputReview}${invoices.dates}
         <div class="reports-tax-grid">${invoiceCards(invoices)}</div>
         <div class="reports-tax-difference"><span>銷項稅額＋本期折讓／撤銷稅額 − 進項稅額</span><strong>${money(invoices.taxDifference)}</strong></div>
         <p class="reports-tax-note">稅額差額僅為 ERP 已開票資料彙總，不等同最終申報應納稅額。</p>

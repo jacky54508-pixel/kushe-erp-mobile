@@ -98,17 +98,20 @@
   function commissionReviewIds() {
     return new Set((store.commissionSourceReviews?.()||[]).map(review=>String(review.commissionId)));
   }
+  function commissionMatches(state, row, query) {
+    if (filters.employee && row.employee !== filters.employee) return false;
+    if (filters.project && row.project !== filters.project) return false;
+    if (!query) return true;
+    const employee = label(state, 'employees', row.employee, row.employeeName || '');
+    const project = label(state, 'projects', row.project, row.projectName || '');
+    return `${employee} ${project} ${row.sourceNo || ''} ${row.note || ''}`.toLocaleLowerCase('zh-Hant').includes(query);
+  }
   function rowsFor(state) {
     // Resolve conflicts before filtering so the other entry can be outside the selected month.
     const reviewIds=commissionReviewIds();
     const query = filters.query.trim().toLocaleLowerCase('zh-Hant');
     const rows = (state.commissions || []).filter((row) => {
-      if (filters.month && !String(row.date || '').startsWith(filters.month)) return false;
-      if (filters.employee && row.employee !== filters.employee) return false;
-      if (filters.project && row.project !== filters.project) return false;
-      const employee = label(state, 'employees', row.employee, row.employeeName || '');
-      const project = label(state, 'projects', row.project, row.projectName || '');
-      return !query || `${employee} ${project} ${row.sourceNo || ''} ${row.note || ''}`.toLocaleLowerCase('zh-Hant').includes(query);
+      return (!filters.month || String(row.date || '').startsWith(filters.month)) && commissionMatches(state,row,query);
     }).map(row=>reviewIds.has(String(row.id))?{...row,sourceConflict:true}:row);
     const direction = filters.direction === 'asc' ? 1 : -1;
     return rows.sort((a, b) => {
@@ -128,17 +131,20 @@
     return `<button type="button" class="commission-sort" data-sort="${key}">${text}<span>${arrow}</span></button>`;
   }
   const workReviewLabel='出勤重複或人員不符，待核對';
+  function attendanceMatches(state, row, query) {
+    const employeeId = employeeIdOf(row), projectId = projectIdOf(row);
+    if (filters.employee && employeeId !== filters.employee) return false;
+    if (filters.project && projectId !== filters.project) return false;
+    if (!query) return true;
+    const employee = label(state, 'employees', employeeId, row.employeeName || '');
+    const project = label(state, 'projects', projectId, row.projectName || '');
+    return `${employee} ${project} ${row.sourceNo || ''} ${row.note || ''} ${row.workMode || ''}`.toLocaleLowerCase('zh-Hant').includes(query);
+  }
   function attendanceRowsFor(state) {
     const flagged=new Set((store.dailyAttendanceReviews?.()||[]).map(item=>item.attendanceId).filter(Boolean));
     const query = filters.query.trim().toLocaleLowerCase('zh-Hant');
     return (state.attendance || []).filter((row) => {
-      const employeeId = employeeIdOf(row), projectId = projectIdOf(row);
-      if (filters.month && !String(row.date || '').startsWith(filters.month)) return false;
-      if (filters.employee && employeeId !== filters.employee) return false;
-      if (filters.project && projectId !== filters.project) return false;
-      const employee = label(state, 'employees', employeeId, row.employeeName || '');
-      const project = label(state, 'projects', projectId, row.projectName || '');
-      return !query || `${employee} ${project} ${row.sourceNo || ''} ${row.note || ''} ${row.workMode || ''}`.toLocaleLowerCase('zh-Hant').includes(query);
+      return (!filters.month || String(row.date || '').startsWith(filters.month)) && attendanceMatches(state,row,query);
     }).map(row=>flagged.has(String(row.id||'').trim())?{...row,attendanceConflict:true}:row)
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   }
@@ -624,6 +630,12 @@
     return `<section class="commission-panel commission-table-panel workforce-summary-panel"><header><div><h2>月度彙總</h2><p>點工與業績各取唯一正式來源，避免每日作業衍生資料重複加總。</p></div></header><div class="commission-table-wrap summary-desktop-table"><table class="commission-table workforce-summary-table"><thead><tr><th>員工</th><th class="num">出勤天數</th><th class="num">工時</th><th class="num">點工薪資</th><th class="num">未稅業績</th><th class="num">抽成</th><th>薪資狀態</th><th>操作</th></tr></thead><tbody>${rows.map((row)=>{const status=row.payrollStatus;return `<tr><td><b>${esc(row.name)}</b></td><td class="num">${row.attendanceConflict?'待核對':row.days||'—'}</td><td class="num">${row.attendanceConflict?'待核對':row.hours||'—'}</td><td class="num"><b>${row.attendanceConflict?'待核對':money(row.work)}</b></td><td class="num">${row.sourceConflict?'待核對':row.untaxed?money(row.untaxed):'—'}</td><td class="num">${row.sourceConflict?'待核對':row.commission?money(row.commission):'—'}</td><td><span class="commission-status ${status.className}">${esc(status.label)}</span></td><td><button class="commission-link" type="button" data-view-payroll="${esc(row.employeeId)}">查看薪資</button></td></tr>`}).join('')||'<tr><td class="commission-empty" colspan="8">此月份沒有可彙總的出勤或抽成來源。</td></tr>'}</tbody></table></div><div class="summary-mobile-list">${rows.map((row)=>`<article class="summary-mobile-card"><header><h3>${esc(row.name)}</h3><span class="commission-status ${row.payrollStatus.className}">${esc(row.payrollStatus.label)}</span></header><dl><div><dt>出勤天數</dt><dd>${row.attendanceConflict?'待核對':row.days||'—'}</dd></div><div><dt>工時</dt><dd>${row.attendanceConflict?'待核對':row.hours||'—'}</dd></div><div><dt>點工薪資</dt><dd>${row.attendanceConflict?'待核對':money(row.work)}</dd></div><div><dt>未稅業績</dt><dd>${row.sourceConflict?'待核對':row.untaxed?money(row.untaxed):'—'}</dd></div><div><dt>抽成</dt><dd>${row.sourceConflict?'待核對':row.commission?money(row.commission):'—'}</dd></div></dl><footer><button class="commission-link" type="button" data-view-payroll="${esc(row.employeeId)}">查看薪資</button></footer></article>`).join('')||'<p class="summary-mobile-empty">此月份沒有可彙總的出勤或抽成來源。</p>'}</div></section>`;
   }
   function tabContent(state, batches, attendanceRows, commissionRows) {
+    const query=filters.query.trim().toLocaleLowerCase('zh-Hant');
+    const dates=window.KusheProjectFinance?.dateNotice?.('workforce',state,filters.month,
+      (row,attendance)=>(attendance?attendanceMatches:commissionMatches)(state,row,query)) || '';
+    return dates+tabBody(state,batches,attendanceRows,commissionRows);
+  }
+  function tabBody(state, batches, attendanceRows, commissionRows) {
     if(activeTab==='attendance')return attendanceSection(state,attendanceRows);
     if(activeTab==='commissions')return commissionSection(state,commissionRows);
     if(activeTab==='summary')return summarySection(state,attendanceRows,commissionRows);
