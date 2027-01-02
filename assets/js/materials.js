@@ -10,6 +10,10 @@
   const unitMoney=(value)=>`$${store.num(value).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:2})}`;
   let active=false,query='',searchTimer=0;
   const usageFilters={month:'',employee:'',project:'',material:'',query:''};
+  let focusUsage=false;
+  function resetUsageFilters(month=''){
+    Object.assign(usageFilters,{month,employee:'',project:'',material:'',query:''});
+  }
   function state(){return store.getState()}
   function vendorName(material,data){return data.vendors.find((row)=>row.id===material.vendor)?.name||material.vendorName||'—'}
   function optionRows(rows,selected,placeholder){return `<option value="">${esc(placeholder)}</option>${rows.map((row)=>`<option value="${esc(row.id)}" ${String(row.id)===String(selected||'')?'selected':''}>${esc(row.name||'—')}</option>`).join('')}`}
@@ -95,7 +99,7 @@
     const select=(id,key)=>{const node=$(id,host);if(node)node.onchange=()=>{usageFilters[key]=node.value;render()}};
     select('#materialUsageMonth','month');select('#materialUsageEmployee','employee');select('#materialUsageProject','project');select('#materialUsageMaterial','material');
     bindSearch($('#materialUsageQuery',host),(value)=>{usageFilters.query=value});
-    $('#materialUsageClear',host)?.addEventListener('click',()=>{Object.assign(usageFilters,{month:'',employee:'',project:'',material:'',query:''});render()});
+    $('#materialUsageClear',host)?.addEventListener('click',()=>{resetUsageFilters();render()});
   }
   function openEmployeeAssignment(id){
     const data=state(),row=(data.materialUsages||[]).find((item)=>String(item.id)===String(id||''));
@@ -135,6 +139,22 @@
     $$('[data-edit-material-master]',host).forEach((button)=>button.onclick=()=>openForm(button.dataset.editMaterialMaster));
     $$('[data-delete-material-master]',host).forEach((button)=>button.onclick=async()=>{if(!confirm('確定刪除此材料主檔？'))return;try{await store.deleteMaterial(button.dataset.deleteMaterialMaster);render();window.KushePhase1.toast('材料已刪除')}catch(error){window.KushePhase1.toast(error.message)}});
     window.KusheTableScroll?.refresh?.();
+    if(focusUsage){
+      focusUsage=false;
+      const heading=$('.material-usage-head h2',host);
+      // The mobile project view releases its fixed frame on navigation. Measure
+      // the actual scrolling pane after layout, below the sticky header.
+      if(heading)requestAnimationFrame(()=>{
+        if(!active || !heading.isConnected)return;
+        const frame=heading.closest('.page-frame');
+        heading.tabIndex=-1;
+        heading.focus({preventScroll:true});
+        if(!frame)return heading.scrollIntoView({block:'center'});
+        const offset=heading.getBoundingClientRect().top-frame.getBoundingClientRect().top;
+        const header=$('.topbar',frame)?.getBoundingClientRect().height||0;
+        frame.scrollTop+=offset-header-16;
+      });
+    }
   }
   function openOpeningStock(materialId){
     const data=state(),material=data.materials.find((row)=>String(row.id)===String(materialId||''));if(!material)return;
@@ -217,7 +237,16 @@
     };
   }
   window.addEventListener('kushe:data-updated',()=>{if(active)render()});
-  window.KusheMaterials={activate(){active=true;render()},deactivate(){active=false;clearTimeout(searchTimer);window.KusheSearchInput?.cancelWithin($('#materialsApp'))},render};
+  window.KusheMaterials={
+    activate({usageMonth}={}){
+      active=true;
+      focusUsage=typeof usageMonth==='string' && /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(usageMonth);
+      if(focusUsage)resetUsageFilters(usageMonth);
+      return render();
+    },
+    deactivate(){active=false;focusUsage=false;clearTimeout(searchTimer);window.KusheSearchInput?.cancelWithin($('#materialsApp'))},
+    render
+  };
 
   // P21: read-only KPI destinations; original calculations and save paths are unchanged.
 

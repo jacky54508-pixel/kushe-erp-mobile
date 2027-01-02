@@ -12,7 +12,8 @@
   const monthOf = (value) => String(value || '').slice(0, 7);
   let active = false;
   let ready = false;
-  let selectedMonth = businessDate().slice(0, 7);
+  // Keep the displayed month for KPI details. An empty pin follows Taipei time.
+  let selectedMonth = '', pinnedMonth = '';
 
   function sum(rows, key) {
     return rows.reduce((total, row) => total + store.num(typeof key === 'function' ? key(row) : row?.[key]), 0);
@@ -62,6 +63,9 @@
     if (!active) return;
     const host = $('#reportsApp');
     if (!host) return;
+    const month = pinnedMonth || monthOf(businessDate());
+    if (selectedMonth && month !== selectedMonth) window.KusheKpi?.close?.();
+    selectedMonth = month;
     const snapshot = window.KusheDashboard?.readSnapshot?.(selectedMonth);
     if (!snapshot || !window.KusheProjectFinance?.profitStrip) {
       host.innerHTML = '<section class="commission-panel reports-error"><h2>統計報表暫時無法讀取</h2><p>找不到首頁營運快照來源，未進行任何資料寫入。</p></section>';
@@ -73,7 +77,7 @@
     host.innerHTML = `
       <section class="commissions-heading reports-heading">
         <div><h1>統計報表</h1><p>唯讀彙整既有 ERP 正式資料；不建立第二套帳務資料。</p></div>
-        <label class="reports-month"><span>報表月份</span><input id="reportsMonth" type="month" value="${esc(selectedMonth)}"></label>
+        <label class="reports-month"><span>報表月份（${pinnedMonth?'已固定':'跟隨本月'}）</span><input id="reportsMonth" type="month" value="${esc(selectedMonth)}"></label>
       </section>
       ${window.KusheProjectFinance.revenueNotice?.(snapshot.revenueReview) || ''}
       ${window.KusheBanks?.periodNotice?.(snapshot.periodReview,selectedMonth) || ''}
@@ -104,7 +108,8 @@
       </section>`;
     $('#reportsMonth',host).onchange = (event) => {
       const value = String(event.target.value || '');
-      if (/^\d{4}-\d{2}$/.test(value)) selectedMonth = value;
+      if (!value || value === monthOf(businessDate())) pinnedMonth = '';
+      else if (/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value)) pinnedMonth = value;
       render();
     };
     window.KusheIcons?.render(host);
@@ -115,9 +120,12 @@
     render();
   }
   function deactivate() { active = false; }
+  function syncPeriod(current) {
+    if (active && ready && !pinnedMonth && current !== selectedMonth) render();
+  }
   window.addEventListener('kushe:data-updated', () => { if (active) render(); });
   window.addEventListener('storage', () => { if (active) render(); });
-  window.KusheReports = Object.freeze({ activate, deactivate, render });
+  window.KusheReports = Object.freeze({ activate, deactivate, render, syncPeriod });
 
   // P21: read-only KPI destinations; original calculations and save paths are unchanged.
 
