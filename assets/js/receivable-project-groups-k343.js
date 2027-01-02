@@ -97,7 +97,7 @@
     state.append(element('strong', '', status));
     const arrow = element('span', 'ar-k343-project-chevron');
     arrow.setAttribute('aria-hidden', 'true');
-    summary.append(identity, value('請款合計', amount, false), value('本期未收合計', outstanding, true), state, arrow);
+    summary.append(identity, value('請款合計', amount, false), value(group.held ? '保留款待收合計' : '本期未收合計', outstanding, true), state, arrow);
     return summary;
   }
 
@@ -130,6 +130,7 @@
     const wrappers = new Map();
     for (const key of selected) {
       const group = groups.get(key);
+      group.held = list.classList.contains('ar-held-view');
       const wrapper = element('details', 'ar-k343-project-group ar-k3442-hierarchy');
       wrapper.dataset.arProjectKey = key;
       wrapper.open = group.records.some(r => r.open);
@@ -138,7 +139,7 @@
       const hint = element('summary', 'ar-k3442-info-trigger', 'ⓘ 帳款說明');
       hint.setAttribute('aria-label', '展開帳款彙總說明');
       note.append(hint, element('p', 'ar-k3442-info-body',
-        '僅依目前篩選顯示彙總；每張原單與既有合併文件仍獨立保存、收款及核對。'));
+        '上方總額涵蓋全部案場。下方僅列出符合篩選的單據，保留款另計。請逐張原單核對及收款。'));
       wrapper.append(groupSummary(group, ui.money), note);
       const children = element('div', 'ar-k343-project-records');
       wrapper.append(children);

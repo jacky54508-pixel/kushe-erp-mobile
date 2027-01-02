@@ -154,12 +154,82 @@
     summary.insertBefore(slot, summary.lastElementChild);
   }
 
+  let ascending = false;
+
+  function orderProjects(list, models) {
+    const rows = [...list.querySelectorAll(':scope > .ar-record, :scope > .ar-k343-project-group')];
+    if (!rows.length) return;
+    const held = list.classList.contains('ar-held-view');
+    const amounts = new Map();
+    const heading = list.querySelector('.ar-list-heading');
+    const total = list.querySelectorAll('.ar-record').length;
+    const hasMerged = list.querySelector('.ar-record[data-ar-record^="group:"]');
+    heading.querySelector('span').textContent = hasMerged
+      ? total + ' 筆（含合併文件）'
+      : rows.length + ' 個案場 · ' + total + (held ? ' 筆保留款' : ' 張請款單');
+    for (const row of rows) {
+      const single = row.classList.contains('ar-record');
+      const records = single ? [row] : [...row.querySelectorAll('.ar-record')];
+      const values = records.map(doc => Number(doc.dataset.arBalance));
+      const valid = values.every(Number.isFinite) &&
+        !row.querySelector(':scope > summary [data-tone="review"]');
+      const balance = valid ? values.reduce((n, amount) => n + amount, 0) : null;
+      amounts.set(row, balance);
+      if (single && row.dataset.arRecord.startsWith('ar:')) {
+        const model = models.get(row.dataset.arRecord.slice(3));
+        const identity = row.querySelector(':scope > summary .ar-identity');
+        const caption = make('span', 'ar-customer', model.customerName);
+        identity.querySelector('strong').after(caption);
+      }
+      if (!valid) row.classList.add('ar-needs-review');
+    }
+    const column = list.querySelector('.ar-columns > :nth-child(3)');
+    const text = column.textContent;
+    const sort = make('button', 'ar-sort');
+    sort.type = 'button';
+    column.replaceChildren(sort);
+    column.parentElement.removeAttribute('aria-hidden');
+    function applyOrder() {
+      sort.textContent = text + (ascending ? ' ↑' : ' ↓');
+      sort.setAttribute('aria-label', text + (ascending ? '由小到大，改為由大到小' : '由大到小，改為由小到大'));
+      // Do not reorder the nested original bills or rebind any accounting actions.
+      rows.sort((a, b) => {
+        const x = amounts.get(a), y = amounts.get(b);
+        if (x === null || y === null) return Number(y === null) - Number(x === null);
+        return ascending ? x - y : y - x;
+      });
+      list.append(...rows);
+    }
+    sort.addEventListener('click', () => { ascending = !ascending; applyOrder(); });
+    applyOrder();
+  }
+
   function compactActions(root, models) {
     const list = root.querySelector('.ar-list.ar-compact');
     if (!list || list.classList.contains('ar-collect-list')) return;
     list.classList.add('ar-collect-list');
     list.querySelector('.ar-columns').append(make('span', 'ar-action-title', '操作'));
+    orderProjects(list, models);
+    if (list.classList.contains('ar-held-view')) {
+      for (const row of list.querySelectorAll('.ar-record, .ar-k343-project-group')) {
+        const summary = row.querySelector(':scope > summary');
+        const button = make('button', 'ar-held-detail', '明細');
+        button.type = 'button';
+        button.setAttribute('aria-label', '查看保留款明細 · ' +
+          summary.querySelector('.ar-reference, .ar-k343-project-identity strong, .ar-identity strong').textContent);
+        button.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          summary.click();
+        });
+        const slot = make('span', 'ar-collect-slot');
+        slot.append(button);
+        summary.insertBefore(slot, summary.lastElementChild);
+      }
+      return;
+    }
     for (const record of list.querySelectorAll('.ar-record')) {
+      if (record.dataset.arReview) continue;
       const key = record.dataset.arRecord;
       if (!receiptSources(record, models).length) continue;
       if (key.startsWith('group:')) {
@@ -190,7 +260,7 @@
       title.querySelector('small').append(make('span', 'ar-project-gross', '請款合計 ' + gross));
       // A project has no ledger entry of its own. Reveal the original rows
       // without selecting, opening or posting any receipt on the user's behalf.
-      if (!group.querySelector('.ar-collect-slot')) continue;
+      if (group.classList.contains('ar-needs-review') || !group.querySelector('.ar-collect-slot')) continue;
       addAction(group, '收款 · ' + title.querySelector('strong').textContent + '，展開選擇原單', () => {
         const heading = group.querySelector(':scope > summary');
         if (!group.open) heading.click();

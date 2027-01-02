@@ -90,11 +90,67 @@
     }
   }
 
+  // Outstanding is the existing native view for both kinds of balances.
+  // Keep the native filter handlers (including IME search) and split its
+  // presentation only. A merged document stays a single filter unit.
+  let heldOnly = false;
+  function balanceViews(root) {
+    const choices = root.querySelector('.receivable-view-switch');
+    const current = choices?.querySelector('[data-receivable-view="outstanding"]');
+    if (!current) return '';
+    const view = choices.querySelector('[aria-pressed="true"]')?.dataset.receivableView;
+    if (view !== 'outstanding') heldOnly = false;
+
+    const show = (held) => {
+      if (heldOnly === held && view === 'outstanding') return;
+      heldOnly = held;
+      if (view === 'outstanding') window.KusheReceivables.render();
+      else current.click();
+    };
+    for (const bar of [choices, root.querySelector('.mobile-filter-views')]) {
+      if (!bar) continue;
+      const [due, settled] = bar.querySelectorAll('button');
+      if (!due || !settled) continue;
+      due.textContent = '待收';
+      settled.textContent = '已結清';
+      const held = node('button', '', '保留款');
+      held.type = 'button';
+      held.dataset.arHeld = '';
+      held.addEventListener('click', () => show(true));
+      due.after(held);
+      if (view === 'outstanding') {
+        due.addEventListener('click', () => show(false));
+        due.classList.toggle('is-active', !heldOnly);
+        due.setAttribute('aria-pressed', String(!heldOnly));
+      }
+      held.classList.toggle('is-active', heldOnly);
+      held.setAttribute('aria-pressed', String(heldOnly));
+    }
+
+    // These two amounts come from the same global KPI render even when the
+    // visible models are restricted by month, search or a billing group.
+    const kpis = root.querySelector('.receivable-kpis');
+    const open = kpis?.querySelector('[data-kpi="ar.open"] strong');
+    const retained = kpis?.querySelector('[data-kpi="ar.retention"] strong');
+    if (open && retained) {
+      const header = node('section', 'ar-glance');
+      const due = node('div', 'ar-glance-due');
+      due.append(node('span', '', '本期未收 · 全部案場'), node('strong', '', open.textContent));
+      const held = node('button', 'ar-glance-held');
+      held.type = 'button';
+      held.append(node('span', '', '保留款另計'), node('strong', '', retained.textContent));
+      held.addEventListener('click', () => show(true));
+      header.append(due, held);
+      kpis.before(header);
+    }
+    return heldOnly ? 'held' : view;
+  }
+
   function compactControls(root) {
     const kpis = root.querySelector('.receivable-kpis');
     if (kpis) {
       const overview = node('details', 'ar-overview');
-      overview.open = overviewOpen ?? window.matchMedia('(min-width: 621px)').matches;
+      overview.open = overviewOpen ?? !root.querySelector('.ar-glance');
       overview.append(node('summary', '', '帳款總覽與管理'));
       kpis.before(overview);
       overview.append(kpis);
@@ -107,17 +163,51 @@
     if (!grid) return;
     const more = node('details', 'ar-filter-more');
     more.open = advancedOpen;
-    more.append(node('summary', '', '更多篩選'));
     const fields = node('div', 'ar-filter-fields');
     for (const label of Array.from(grid.children)) {
-      if (!label.querySelector('#receivableMonth, #receivableStatus, #receivableQuery')) fields.append(label);
+      if (!label.querySelector('#receivableQuery')) fields.append(label);
     }
-    more.append(fields);
+    const active = [...fields.querySelectorAll('input, select')].filter(input => input.value).length;
+    const caption = active ? '篩選 (' + active + ')' : '篩選';
+    more.append(node('summary', '', caption), fields);
+    const mobileMore = root.querySelector('.mobile-filter-more');
+    const common = root.querySelector('.mobile-filter-common');
+    if (mobileMore && common) {
+      const trigger = mobileMore.querySelector('summary');
+      trigger.textContent = caption;
+      trigger.after(common);
+    }
+    const note = root.querySelector('.receivable-filter-note');
+    if (note) {
+      if (mobileMore) mobileMore.append(note.cloneNode(true));
+      more.append(note);
+    }
     grid.append(more);
     more.addEventListener('toggle', () => { if (more.isConnected) advancedOpen = more.open; });
   }
 
+  function balances(entry, models) {
+    const {card, model, group} = entry;
+    if (!group) return [model];
+    // One rendering only. Never add the desktop and mobile copies together.
+    const ids = Array.from(card.querySelectorAll('[data-mobile-receivable]'), source => source.dataset.mobileReceivable);
+    if (new Set(ids).size !== ids.length || ids.some(id => !id)) return [];
+    return ids.map(id => models.get(id));
+  }
+
+  function projected(entry, models) {
+    const rows = balances(entry, models);
+    const valid = rows.length > 0 && rows.every(m => m && !m.gap && m.row.financial?.valid !== false &&
+      !m.statusText?.includes('待核對') &&
+      [m.outstanding, m.retentionOutstanding, m.received, m.retention].every(n => Number.isFinite(n) && n >= 0));
+    const review = !valid || (entry.group && entry.card.querySelector('.bg-state')?.textContent.includes('待核對'));
+    const due = review ? null : rows.reduce((sum, m) => sum + m.outstanding, 0);
+    const held = review ? null : rows.reduce((sum, m) => sum + m.retentionOutstanding, 0);
+    return {due, held};
+  }
+
   function mount(root, models, ui) {
+    const view = balanceViews(root);
     compactControls(root);
     const panel = root.querySelector('.billing-list-panel');
     const wrap = panel?.querySelector(':scope > .commission-table-wrap');
@@ -142,15 +232,24 @@
     if (!entries.length || entries.length !== cards.size) return;
 
     const list = node('div', 'ar-list');
+    const held = view === 'held';
+    list.classList.toggle('ar-held-view', held);
+    list.dataset.arView = view || 'all';
+    list.classList.toggle('ar-searching', Boolean(root.querySelector('#receivableQuery')?.value.trim()));
+    const shown = entries.map(entry => ({...entry, ...projected(entry, models)}))
+      .filter(item => held ? item.held !== 0 : view !== 'outstanding' || item.due !== 0);
+    const column = held ? '保留款待收' : labels[2];
     const heading = node('div', 'ar-list-heading');
-    heading.append(node('h2', '', '應收明細'), node('span', '', entries.length + ' 筆'));
+    const title = {held: '保留款待收', settled: '已結清原單', outstanding: '待收案場'};
+    heading.append(node('h2', '', title[view] || '全部帳款'), node('span', '', shown.length + ' 筆'));
     list.append(heading);
     const columns = node('div', 'ar-columns');
     columns.setAttribute('aria-hidden', 'true');
-    for (const label of labels) columns.append(node('span', '', label));
+    labels.forEach((label, i) => columns.append(node('span', '', i === 2 ? column : label)));
     list.append(columns);
 
-    for (const {row, card, model, group, key} of entries) {
+    if (!shown.length) list.append(node('p', 'ar-empty', held ? '目前沒有待收保留款。' : '目前沒有本期未收款。'));
+    for (const {row, card, model, group, key, due, held: retention} of shown) {
       const record = node('details', 'ar-record');
       record.dataset.arRecord = key;
       const body = node('div', 'ar-record-body');
@@ -188,10 +287,19 @@
         desktop.classList.add('ar-single');
         phone.classList.add('ar-single');
       }
+      const value = held ? retention : due;
+      if (value === null) {
+        values[2] = values[3] = '待核對';
+        record.dataset.arReview = 'true';
+      } else {
+        record.dataset.arBalance = String(value);
+        if (held) values[2] = ui.money(value);
+      }
       const state = values[3];
       const tone = state.includes('待核對') ? 'review' : state.includes('部分') ? 'partial'
         : state.includes('清') || state.includes('已沖銷') ? 'settled' : 'open';
       record.append(summary(values, reference, tone), body);
+      record.querySelector('.ar-open-amount .ar-field-label').textContent = column;
       desktop.append(desktopTable);
       phone.append(card);
       body.append(desktop, phone);

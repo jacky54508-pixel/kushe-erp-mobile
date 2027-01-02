@@ -11,6 +11,45 @@ sys.path.insert(0, str(ROOT / '.p41-k34-tests'))
 from acceptance import ARS, HTML, PREFIX, finance, source_paths
 
 
+def check_overview(page, mobile):
+    app = page.locator('#receivablesApp')
+    assert not app.locator('.ar-overview').evaluate('e=>e.open')
+    totals = {}
+    for field, kpi in [('due', 'open'), ('held', 'retention')]:
+        original = app.locator(f'[data-kpi="ar.{kpi}"] strong').text_content().strip()
+        value = app.locator(f'.ar-glance-{field} strong')
+        assert original and value.is_visible() and value.text_content().strip() == original
+        totals[field] = original
+
+    tabs = app.locator('.mobile-filter-views' if mobile else '.receivable-view-switch')
+    current = tabs.locator('button').first
+    held = tabs.locator('[data-ar-held]')
+    assert current.get_attribute('aria-pressed') == 'true'
+    held.tap() if mobile else held.click()
+    listing = app.locator('.ar-list.ar-held-view')
+    listing.wait_for()
+    assert held.get_attribute('aria-pressed') == 'true'
+    assert listing.locator(f'[data-ar-record="ar:{ARS[1]}"]').is_visible()
+    assert not listing.locator('.ar-quick-receive:visible, .ar-choose-bill:visible').count()
+    current.tap() if mobile else current.click()
+    listing.wait_for(state='detached')
+    assert current.get_attribute('aria-pressed') == 'true'
+
+    # Wait for the actual debounced render, including the total for all projects.
+    search = app.locator('.mobile-filter-bar input[type="search"]' if mobile else '#receivableQuery')
+    a = app.locator(f'[data-ar-record="ar:{ARS[0]}"]')
+    b = app.locator(f'[data-ar-record="ar:{ARS[1]}"]')
+    a.wait_for()
+    search.fill(PREFIX + 'NO-B')
+    a.wait_for(state='hidden')
+    assert b.is_visible() and app.locator('.ar-record:visible').count() == 1
+    for field, amount in totals.items():
+        assert app.locator(f'.ar-glance-{field} strong').text_content().strip() == amount
+    search.fill('')
+    a.wait_for()
+    assert b.is_visible()
+
+
 def check_device(browser, server, report, styles, scripts, mobile):
     viewport = dict(width=390, height=844) if mobile else dict(width=1440, height=1000)
     with browser.new_context(viewport=viewport, is_mobile=mobile, has_touch=mobile,
@@ -40,6 +79,8 @@ def check_device(browser, server, report, styles, scripts, mobile):
             window.submitAttempts++;
           }, true);
         }""")
+        check_overview(page, mobile)
+        assert page.evaluate('submitAttempts') == 0 and finance.raw(page) == before
         # A has 40,000 already cleared. B has a separate retention recovery only.
         for index, amount in enumerate((60000, 80000)):
             record = page.locator('[data-ar-record="ar:' + ARS[index] + '"]')

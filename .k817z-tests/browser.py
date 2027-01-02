@@ -172,6 +172,16 @@ def verify(page, mobile, output):
             button.click()
         settle()
 
+    # Only the top-level project/document order changes. A merged document
+    # appears once and settled accounts stay available in this unfiltered fixture.
+    order = listing.locator(':scope > details > summary').locator('.ar-open-amount strong, .ar-k343-project-amount.is-open strong')
+    expected = ['$314,000', '$198,500', '$125,600', '$65,000', '$48,500', '$20,000', '$0']
+    assert order.all_text_contents() == expected
+    press_button(listing.locator('.ar-sort'))
+    assert order.all_text_contents() == expected[::-1]
+    press_button(listing.locator('.ar-sort'))
+    assert order.all_text_contents() == expected
+    assert not page.evaluate('collections.length')
     assert listing.locator('[data-ar-record="ar:D"] .ar-quick-receive').count() == 0
     assert a.locator('[data-ar-record="ar:A3"] .ar-quick-receive').count() == 0
     press_button(a.locator(':scope > summary .ar-choose-bill'))
