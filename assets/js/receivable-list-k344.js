@@ -206,10 +206,18 @@
       const caption = groupId ? row.querySelector('.ar-identity strong').textContent
         : sources[0].projectName + ' ' + sources[0].sourceNo;
       add(row, action.merged ? '整組折讓' : '議價折讓', caption, action.open);
+      if (action.negotiation) {
+        const badge = make('span','ar-neg-hint',action.negotiation);
+        badge.dataset.negBadge = '';
+        row.querySelector(':scope > summary .ar-identity').append(badge);
+      }
     }
     for (const project of list.querySelectorAll(':scope > .ar-k343-project-group')) {
       if (project.classList.contains('ar-needs-review') || !project.querySelector('.ar-discount')) continue;
       const name = project.querySelector('.ar-k343-project-identity strong').textContent;
+      if (project.querySelector('[data-neg-badge]')) {
+        project.querySelector('.ar-k343-project-identity').append(make('span','ar-neg-hint','議價待核對 · 展開查看'));
+      }
       // A project is never an allowance target. Offer the original documents
       // immediately below the row and let the operator choose one explicitly.
       add(project, '議價折讓', name + '，展開選擇請款單', () => {

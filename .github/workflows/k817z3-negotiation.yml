@@ -1,0 +1,100 @@
+name: K81.7Z.3 non-posting negotiations and invoice safeguards
+on:
+  push:
+    branches: [codex/k81-7z3-negotiation-records-20270102]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  receivables-negotiation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent and complete candidate diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=ddd92442f642ac3af3c2f85a612b604bc339d536
+          git merge-base --is-ancestor "$parent" HEAD
+          test -z "$(git rev-list --merges "$parent"..HEAD)"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/paths"
+          .github/workflows/k817z3-negotiation.yml
+          .k817z-tests/negotiation_flow.py
+          .ci-tests/sync_editor_contract.cjs
+          assets/css/receivables-compact-k817z.css
+          assets/js/billing-allowance-ui.js
+          assets/js/billing.js
+          assets/js/cloud-sync.js
+          assets/js/erp-store.js
+          assets/js/receivable-list-k344.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          23cc643202a84fcdae72b7f2a5b010745482c8e69937032f7a475711872a8898  .k817z-tests/negotiation_flow.py
+          da6103db231037d58b4ddc667cc3324f3e335bb9783211e76f3559d74babde74  .ci-tests/sync_editor_contract.cjs
+          8e27c81a383eb8873f6593aedc7a0dcd92400bcf61838fee05c67b739fe68613  assets/css/receivables-compact-k817z.css
+          2bc5a5ac946e1a6e3a8b7c63fd25b11000658877c6147a94f832dd8bc8631328  assets/js/billing-allowance-ui.js
+          c2996457c3d2c4908490ab03a58c120e036786cde40b63ad9ecb671ff5b4b67b  assets/js/billing.js
+          7c38889eb0e8cff196f47f54dd4b04ac19d7142ce9791c679eac63aa80213545  assets/js/cloud-sync.js
+          34310deaff26913107031d541179cfad9c973c13fee6f58b537080ee58cff931  assets/js/erp-store.js
+          bce5b3d3b419004dc5a6ad38e57a075094c82f58dc453f8ceb2345125f49bac3  assets/js/receivable-list-k344.js
+          ff823593e4aeb966e0c6cf8c9a20ad870231886cadef4160ffbd2faca147d349  index.html
+          HASHES
+          node --check assets/js/erp-store.js
+          node --check assets/js/cloud-sync.js
+          node --check assets/js/billing-allowance-ui.js
+          node --check .ci-tests/sync_editor_contract.cjs
+          node --check assets/js/receivable-list-k344.js
+          node --check assets/js/billing.js
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        id: setup
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Check negotiation, cancellation, voucher requirements and unchanged balances
+        run: K817Z_SCREENSHOTS="$RUNNER_TEMP/k817z3-preview" python .k817z-tests/negotiation_flow.py
+      - name: Check prior formal allowance entry, roles and cancellation on synthetic data
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/discount_flow.py
+      - name: Check the complete ERP shell and merged documents at four viewport sizes
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/layout.py
+      - name: Check project switching and original documents with offline synthetic data
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/browser.py --output "$RUNNER_TEMP/list-scenarios"
+      - name: Verify the offline trial calculator
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/preview.py
+      - name: Open and cancel original receipt editor without submission
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: python .k817z-tests/receipt_flow.py
+      - name: Keep offline desktop and mobile previews
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: k817z3-preview
+          path: ${{ runner.temp }}/k817z3-preview/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Exercise previous receivables, bank and billing checks offline
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: |
+          set -eu
+          for suite in .k817{t,v,w,x,y1,y2,y3,y4}-tests/browser.py; do python "$suite"; done

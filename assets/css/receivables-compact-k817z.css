@@ -940,3 +940,177 @@
     font-size: .84rem;
   }
 }
+
+/* Keep informal negotiations visually separate from the posting controls. */
+.billing-allowance-modal.neg-open {
+  width: min(574px,100%);
+  max-height: min(94vh, calc(100dvh - 20px));
+}
+.billing-allowance-modal.neg-open > header {
+  padding: 18px 24px 14px;
+  border: 0;
+}
+.billing-allowance-modal.neg-open > header h2 {
+  font-size: 1.3rem;
+  line-height: 1.4;
+  margin-bottom: 3px;
+}
+.billing-allowance-modal.neg-open > header p, .billing-allowance-modal .neg-source {
+  font-size: .85rem;
+  color: #506982;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.billing-allowance-modal .neg-modes {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  margin: 14px 24px 0;
+  border-radius: 10px;
+  padding: 4px;
+  background: #edf2f7;
+}
+.billing-allowance-modal.neg-open .neg-modes { margin-top: 0; }
+.billing-allowance-modal .neg-modes button,
+.billing-allowance-modal .neg-buttons button {
+  min-width: 0;
+  min-height: 42px;
+  padding: 5px 10px;
+  color: #465e73;
+  font-size: .92rem;
+  font-weight: 600;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.billing-allowance-modal .neg-modes button[aria-pressed=true] {
+  background: #fff;
+  color: #045fae;
+  box-shadow: 0 1px 4px #1a416329;
+}
+.billing-allowance-modal [data-neg-panel] {
+  display: grid;
+  gap: 14px;
+  padding: 14px 24px 20px;
+  grid-template-columns: minmax(0,1fr);
+  font-variant-numeric: tabular-nums;
+}
+.billing-allowance-modal [data-neg-panel] p {
+  margin: 0;
+  font-size: .86rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.billing-allowance-modal .neg-source { font-weight: 600; }
+.billing-allowance-modal .neg-explain { margin-top: -8px !important; color: #466076; }
+.billing-allowance-modal .neg-values, .billing-allowance-modal .neg-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+}
+.billing-allowance-modal .neg-values {
+  padding: 14px;
+  border: 1px solid #d6e4ef;
+  border-radius: 10px;
+  color: #45617c;
+  background: #f4f8fc;
+  font-size: .85rem;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.billing-allowance-modal .neg-values > div + div {
+  padding-left: 14px;
+  border-left: 1px solid #cfdeeb;
+}
+.billing-allowance-modal .neg-values strong {
+  display: block;
+  color: #173653;
+  font-size: 1.24rem;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.billing-allowance-modal .neg-values [data-neg-gap] { color: #a34a06; }
+.billing-allowance-modal [data-neg-panel] :is(label,input) { min-width: 0; }
+.billing-allowance-modal [data-neg-panel] input { font-size: 16px; }
+.billing-allowance-modal [data-neg-panel] input:focus {
+  outline: 3px solid #d4eaff;
+  border-color: #126fb9;
+}
+.billing-allowance-modal [data-neg-panel] .neg-amount input {
+  font-size: 1.2rem;
+  font-weight: 650;
+  padding-inline: 14px;
+}
+.billing-allowance-modal .neg-amount input::placeholder { font-size: 1rem; font-weight: 400; }
+.billing-allowance-modal .neg-rule, .billing-allowance-modal .neg-history { color: #476279; }
+.billing-allowance-modal .neg-current, .receipt-card [data-neg-receipt] {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #fff5e3;
+  color: #804308;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.receipt-card [data-neg-receipt] { margin: 0 0 12px; font-size: .92rem; }
+.billing-allowance-modal [data-neg-message] { color: #a03320; }
+.billing-allowance-modal [data-neg-message]:empty { display: none; }
+.billing-allowance-modal .neg-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.billing-allowance-modal .neg-buttons button { border-color: #bed1df; background: white; color: #214562; }
+.billing-allowance-modal .neg-buttons [data-neg-save] { background: #0966bc; color: white; border-color: #0966bc; }
+.billing-allowance-modal .neg-buttons [data-neg-void] { border-color: transparent; color: #9a3821; margin-right: auto; }
+.billing-allowance-modal .neg-buttons [data-neg-confirm-void] { color: white; background: #ac3720; }
+.billing-allowance-modal [data-neg-confirm] p { margin-bottom: 10px; }
+.billing-allowance-modal .neg-history { font-size: .86rem; line-height: 1.6; }
+.billing-allowance-modal .neg-history summary { cursor: pointer; padding-block: 7px; }
+.billing-allowance-modal .neg-history div { padding: 8px 0; border-top: 1px solid #dce6ef; }
+#appShell #receivablesApp .ar-list.ar-collect-list .ar-neg-hint {
+  display: block;
+  font-weight: 600;
+  white-space: normal;
+  color: #874008;
+  font-size: .82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .billing-allowance-modal.neg-open > header { padding: 12px 14px; }
+  .billing-allowance-modal .neg-modes { margin-inline: 12px; }
+  .billing-allowance-modal [data-neg-panel] { padding: 12px 14px 16px; gap: 11px; }
+  .billing-allowance-modal .neg-values { padding: 10px; gap: 8px; }
+  .billing-allowance-modal .neg-values > div + div { padding-left: 10px; }
+  .billing-allowance-modal .neg-values strong { font-size: 1.05rem; }
+  .billing-allowance-modal .neg-fields { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .billing-allowance-modal .neg-buttons { gap: 5px; flex-wrap: wrap; }
+  .billing-allowance-modal .neg-buttons button { font-size: .875rem; padding-inline: 6px; min-height: 44px; }
+}
+@media (max-width: 620px) {
+  #appShell #receivablesApp .ar-list.ar-collect-list .ar-neg-hint {
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+  .receipt-card #receiptEditorForm .erp-detail-body:has([data-neg-receipt]) { padding: 12px 14px; }
+  .receipt-card #receiptEditorForm [data-neg-receipt] { font-size: .84rem; margin-bottom: 8px; padding: 7px 9px; }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .customer-settlement-preview {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 4px;
+    margin: 0 0 10px;
+  }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .customer-settlement-preview span {
+    padding: 4px 8px;
+    font-size: .74rem;
+  }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .customer-settlement-preview b {
+    margin-top: 1px;
+    overflow-wrap: anywhere;
+    font-size: .86rem;
+  }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .receipt-form-grid { row-gap: 8px; }
+
+  .erp-detail-overlay .receipt-card:has([data-neg-receipt]) > header { padding: 12px 14px; }
+  .erp-detail-overlay .receipt-card:has([data-neg-receipt]) > header p {
+    margin-top: 4px;
+    font-size: .8rem;
+    line-height: 1.4;
+  }
+  .receipt-card #receiptEditorForm [data-neg-receipt] ~ .receipt-form-grid > label:has([name="cashAmount"]) {
+    order: -1;
+  }
+}

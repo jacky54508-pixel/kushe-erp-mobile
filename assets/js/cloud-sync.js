@@ -523,6 +523,7 @@
     'addInventoryReceipt','recordInventoryReceiptPayable','setMaterialOpeningStock','closeMaterialMonthlySettlement',
     'saveReceivableCheque','clearReceivableCheque','cancelReceivableCheque',
     'saveExternalBillingDocument','archiveExternalBillingDocument',
+    'saveBillingNegotiation',
     'postBillingAllowance','reverseBillingAllowance',
     'createCommissionAgreement','finalizeCommissionAgreements','cancelCommissionAgreement'
   ]);
@@ -1123,6 +1124,11 @@
   }
 
   async function casWrite(auth, expectedSyncVersion, data, options = {}) {
+    if(options.previousData?.meta?.billingNegotiations!==undefined||data?.meta?.billingNegotiations!==undefined){
+      const check=window.KuSheERPStore?.assertBillingNegotiationHistory;
+      if(!check)throw new CloudSyncError('NEGOTIATION_HISTORY');
+      check(options.previousData,data);
+    }
     if(['payableReversals','salaryReversals','commissionReversals'].some(key=>
       options.previousData?.meta?.[key]!==undefined||data?.meta?.[key]!==undefined)){
       const check=window.KuSheERPStore?.assertPaymentReversalHistory;

@@ -14,6 +14,7 @@ const baseline=cp.execFileSync('git',['show',BASE+':'+relative],{cwd:ROOT});
 const bytes=mode==='baseline'?baseline:fs.readFileSync(arg('--cloud',path.join(ROOT,relative)));
 const source=bytes.toString('utf8'),digest=x=>crypto.createHash('sha256').update(x).digest('hex');
 const additions={
+  saveBillingNegotiation:['billing-allowance-ui.js'],
   postBillingAllowance:['billing-allowance-ui.js'],
   reverseBillingAllowance:['billing-allowance-ui.js'],
   createCommissionAgreement:['commission-agreement-ui.js'],
