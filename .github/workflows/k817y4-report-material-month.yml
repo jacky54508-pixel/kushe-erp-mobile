@@ -22,7 +22,9 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           parent=6f2555bba74e4b6769d55b38b95f0e094c07c500
-          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          initial=5375e2cce1b4d4dc9594db8dd84b96175c92964b
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $initial"
+          test "$(git rev-list --parents -n 1 "$initial")" = "$initial $parent"
           git diff --check "$parent" HEAD
           git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817y4-paths"
           sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817y4-paths"
@@ -37,14 +39,14 @@ jobs:
           index.html
           PATHS
           sha256sum --check - <<'HASHES'
-          523ae47ada8e78650adfabe094f252e3a082f91be545438ce12125125df128cf  .k817y4-tests/browser.py
+          82634e06cae33d0738c2891f97fc877ea2e34272ca402527f828f0867cffece4  .k817y4-tests/browser.py
           f748d79e662669b36bf4bb76d1889e6e5649f85df288d0740dd35c4deff866c0  .k817y4-tests/material.cjs
           0376e8921a4491a17bf2ed302e5e3e3b9e345a66daecc0925bd580f988fb79f7  .k817y4-tests/period.cjs
           59c7325ed44d5564119af8d5b99365b045444ea0ca3abd6f7839d707b05a5a7a  assets/js/app.js
-          61ef65a4aa0511fd09e0e42db50272c9f7877669ddf7c8355f6787b5a9b51087  assets/js/materials.js
+          ef4fb86a7d6395d26ebfc65039d04281723057cad7b58c36d9bddc9fbcc9dc41  assets/js/materials.js
           f6ba29212a2fec33dbccc89503bfd20aadf7ce2224c2ad1580eedfb0ae8103e0  assets/js/projects.js
           0481f3a39da4d50d7db3c2524f2fd952a2f22a8e5745df22b19fd7f76be205d9  assets/js/reports.js
-          550e43396115012ba692907f03d0efcc151442a7913285deecb87bc5b679b921  index.html
+          4a93a9364597786bd6c6bac7447e6c7dd486f55f57925e93efec8006b4b9d834  index.html
           HASHES
           for f in assets/js/{app,materials,projects,reports}.js .k817y4-tests/*.cjs; do node --check "$f"; done
           mkdir "$RUNNER_TEMP/k817y4-parent"

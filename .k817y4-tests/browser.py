@@ -53,12 +53,17 @@ def verify_materials(page, mobile):
         assert page.locator('body').get_attribute('data-route') == 'materials'
         assert picker.input_value() == month
         assert fields(ledger, ['[data-kpi="materials.amount"] strong']) == (amount,)
-        assert ledger.evaluate("""el=>{
+        page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))")
+        position = ledger.evaluate("""el=>{
           const h=el.querySelector('.material-usage-head h2'), rect=h.getBoundingClientRect();
-          return document.activeElement===h && rect.top>=-1 && rect.bottom<=innerHeight &&
-                 rect.left>=-1 && rect.right<=innerWidth+1 &&
-                 document.elementFromPoint(rect.left+4,rect.top+4)===h;
-        }"""), (month, amount)
+          const hit=document.elementFromPoint(rect.left+4,rect.top+4);
+          return {focused:document.activeElement===h, visible:rect.top>=-1 && rect.bottom<=innerHeight &&
+                  rect.left>=-1 && rect.right<=innerWidth+1, uncovered:hit===h,
+                  rect:rect.toJSON(), viewport:[innerWidth,innerHeight], hit:hit?.tagName,
+                  frame:h.closest('.page-frame').scrollTop, header:document.querySelector('.topbar').getBoundingClientRect().bottom};
+        }""")
+        print('Position', month, position, flush=True)
+        assert position['focused'] and position['visible'] and position['uncovered'], (month, amount, position)
         ledger.locator('[data-kpi="materials.amount"]').click()
         drawer = page.locator('dialog[data-kpi-detail="materials.amount"]')
         assert drawer.is_visible()

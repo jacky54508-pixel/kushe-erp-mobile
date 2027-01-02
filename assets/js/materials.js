@@ -142,12 +142,18 @@
     if(focusUsage){
       focusUsage=false;
       const heading=$('.material-usage-head h2',host);
-      if(heading?.scrollIntoView){
+      // The mobile project view releases its fixed frame on navigation. Measure
+      // the actual scrolling pane after layout, below the sticky header.
+      if(heading)requestAnimationFrame(()=>{
+        if(!active || !heading.isConnected)return;
+        const frame=heading.closest('.page-frame');
         heading.tabIndex=-1;
-        heading.style.scrollMarginTop=(($('.topbar')?.getBoundingClientRect().height||0)+16)+'px';
         heading.focus({preventScroll:true});
-        heading.scrollIntoView({block:'start',behavior:'instant'});
-      }
+        if(!frame)return heading.scrollIntoView({block:'center'});
+        const offset=heading.getBoundingClientRect().top-frame.getBoundingClientRect().top;
+        const header=$('.topbar',frame)?.getBoundingClientRect().height||0;
+        frame.scrollTop+=offset-header-16;
+      });
     }
   }
   function openOpeningStock(materialId){
