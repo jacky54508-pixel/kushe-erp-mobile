@@ -1,0 +1,107 @@
+name: K81.7Y3 read-only calendar and month checks
+on:
+  push:
+    branches: [codex/k81-7y3-date-review-20270102]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  date-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent and complete candidate diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=c05551f125e5fd317c9bc9cf409793fa328dce29
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817y3-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817y3-paths"
+          .github/workflows/k817y3-date-review.yml
+          .k817y3-tests/browser.py
+          .k817y3-tests/dates.cjs
+          .k817y3-tests/workforce.py
+          assets/css/project-profit.css
+          assets/js/commissions.js
+          assets/js/dashboard.js
+          assets/js/invoices.js
+          assets/js/materials.js
+          assets/js/payroll.js
+          assets/js/projects.js
+          assets/js/reports.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          2589d9d080d9cf21c4927460cf9c63e1719bd55aad2cde15202c4814244cafb1  .k817y3-tests/browser.py
+          7433b20b9a4890d37e4526fa0ee92e59468117d3f64b553db20c8ec0cf20b635  .k817y3-tests/dates.cjs
+          4c60cd730c45861ab6a2492b6c67911ac35209bf86c9caeb5ad96b3903c5c259  .k817y3-tests/workforce.py
+          11ab485cbae7db5dbcd6f28a0a63d8a193754747572a1d59df3e813c4d6e19fc  assets/css/project-profit.css
+          c8633c0454a7ca3a46741cb892333840f6fbbcfb16fedb8d7670bad0296feb3c  assets/js/commissions.js
+          0b3cd57644bec0cd902714c7e3beaf86f6a2187cef3311fbce3f31a51cc22796  assets/js/dashboard.js
+          bcc5aea95477da262b17ed3ded54b63999cccf20a9d61724415d04b625ed243b  assets/js/invoices.js
+          3f61664ef1bcd9ea15623a2e7b0f12233e3c1e5b33208ee6f1bf8f06a1dccd87  assets/js/materials.js
+          f05ac9576513985ef2c533672c062186dbf0e35aff4d52d71b4fce07e132885a  assets/js/payroll.js
+          6f07d93590e4102e0bb666a5f54c9a889fddd932afd839688fd8b04469afaabb  assets/js/projects.js
+          fd7c69c7416a0a16340811251944a68a890419ee5d8f5ab8d4f876bfebc2f2f9  assets/js/reports.js
+          5495a37d80f107eed0feb93f3ade1516d2d0958c36788dd09c348f4cd7c2cc70  index.html
+          HASHES
+          for f in assets/js/{commissions,dashboard,invoices,materials,payroll,projects,reports}.js .k817y3-tests/*.cjs; do node --check "$f"; done
+          mkdir "$RUNNER_TEMP/k817y3-parent"
+          git archive "$parent" assets/js .k817t-tests/fixture.cjs .k46-tests/store_fixture.cjs .p41-k31-tests/fixture.py .p41-k30-tests/k30_fixture.py .p41-k28-tests/{k28_browser_store,k28_fixture}.py | tar -x -C "$RUNNER_TEMP/k817y3-parent"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Verify the original month filters with synthetic data on the reviewed parent
+        shell: bash
+        working-directory: ${{ runner.temp }}/k817y3-parent
+        run: |
+          set -euo pipefail
+          for suite in "$GITHUB_WORKSPACE"/.k817y3-tests/*.cjs; do node "$suite" --baseline; done
+      - name: Verify date alerts, permissions and unchanged totals across four time zones
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tz in Asia/Taipei UTC America/Los_Angeles Pacific/Kiritimati; do
+            for suite in .k817y3-tests/*.cjs; do TZ="$tz" node "$suite"; done
+          done
+      - name: Check date notices on seven screens in offline Chromium
+        run: |
+          set -eu
+          python .k817y3-tests/browser.py
+          python .k817y3-tests/workforce.py
+          python .k817y2-tests/browser.py
+          python .k817y1-tests/browser.py
+          python .k817x-tests/browser.py
+          python .k817w-tests/browser.py
+          python .k817v-tests/browser.py
+          python .k817t-tests/browser.py
+      - name: Run existing in-memory regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' .k81[1-6]*-tests/*.cjs .k817{a,c,d,f,h,j,l,n,p,r}-tests/*.cjs .k817t-tests/{identity,ui,links,months}.cjs .k817v-tests/*.cjs .k817w-tests/*.cjs .k817x-tests/*.cjs .k817y1-tests/*.cjs .k817y2-tests/*.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs .k50-tests/payment_calendar_store.cjs | xargs -r -P 3 -n 1 node
+      - name: Check monthly materials, subcontract expenses, invoices, posting dates and payroll
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k815-tests/browser.py .k816{x,m,t,u,y}-tests/browser.py .k817{a,c,d,f,h,j,l,n,p,r}-tests/browser.py; do
+            python "$suite"
+          done

@@ -166,6 +166,7 @@
       <section class="commission-kpis project-kpis">${homeKpis.map((item)=>`<article${item.className?` class="${esc(item.className)}"`:''}${item.profitTotal?' data-profit-total':''} data-project-home-kpi-action="${esc(item.action)}" role="button" tabindex="0" aria-label="${esc(item.ariaLabel)}"><span>${esc(item.label)}</span><strong>${esc(item.value)}</strong><small>${esc(item.small)}</small></article>`).join('')}</section>
       ${window.KusheProjectFinance?.deductionNotice?.(finance.deductionReview) || ''}
       ${window.KusheProjectFinance?.laborNotice?.(finance.laborReview) || ''}
+      ${window.KusheProjectFinance?.dateNotice?.('material',data,month) || ''}
       ${projectRevenueNotice(data)}
       ${projectReviewMarkup(finance)}
       ${profitReviewList(all)}

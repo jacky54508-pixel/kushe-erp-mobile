@@ -94,7 +94,7 @@
 }
 
 /* Keep the evidence next to the affected figures on all three views. */
-#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review]) {
+#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review],[data-date-review]) {
   margin: 12px 0;
   padding: 0 14px;
   min-width: 0;
@@ -107,18 +107,20 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
-#dashboardPayrollReview [data-payroll-review],
+#dashboardPayrollReview :is([data-payroll-review],[data-date-review]),
 #dashboardProfit :is([data-deduction-review],[data-labor-review]) { margin-inline: 12px; }
-#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review]) summary {
+#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review],[data-date-review]) summary {
   padding: 11px 0;
   font-weight: 650;
   cursor: pointer;
 }
-#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review]) p { margin: 0 0 6px; }
-#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review]) ol {
+#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review],[data-date-review]) p { margin: 0 0 6px; }
+#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review],[data-date-review]) ol {
   margin: 0 0 12px;
   padding-inline-start: 1.65em;
   max-height: 14rem;
   overflow: auto;
 }
-#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review]) li + li { margin-top: 5px; }
+#appShell :is([data-deduction-review],[data-labor-review],[data-payroll-review],[data-date-review]) li + li { margin-top: 5px; }
+
+#appShell [data-date-review] li { white-space: pre-wrap; overflow-wrap: anywhere; }
