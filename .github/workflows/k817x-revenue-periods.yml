@@ -1,0 +1,95 @@
+name: K81.7X revenue periods and historical date review
+on:
+  push:
+    branches: [codex/k81-7x-revenue-periods-20270102]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  revenue-periods:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed parent and complete candidate diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          parent=222d2518e222406ec602ae9b257b5dde731a52b1
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          git diff --check "$parent" HEAD
+          git diff --no-renames --name-only "$parent" HEAD | sort > "$RUNNER_TEMP/k817x-paths"
+          sort <<'PATHS' | diff -u - "$RUNNER_TEMP/k817x-paths"
+          .github/workflows/k817x-revenue-periods.yml
+          .k817x-tests/browser.py
+          .k817x-tests/periods.cjs
+          .k817x-tests/store.cjs
+          assets/css/dashboard-periods.css
+          assets/js/dashboard.js
+          assets/js/projects.js
+          assets/js/reports.js
+          index.html
+          PATHS
+          sha256sum --check - <<'HASHES'
+          8093af08d247037e0db08f4485a6e07428a39300f40a13ffd0484a6c0660123a  .k817x-tests/browser.py
+          a4e6c216a9d9eda85d7455773ed60f36c642775e551813a370700ea890977478  .k817x-tests/periods.cjs
+          836073cbf96f437d924b80f753e3029ff6a01b12d6085f3046cc72cd36d3310d  .k817x-tests/store.cjs
+          291045713833f77e0dda69da36a843a13fc2cbcd6e588640e746a0f306d70e54  assets/css/dashboard-periods.css
+          221e33eced0fea84a68885a55c9576319f13ffa73b06851879cde460af921390  assets/js/dashboard.js
+          eaa4c1488a8fc4dfe63ad95006713d594017ff32fe9d759b105787a661c85609  assets/js/projects.js
+          b0488b4b32924383f23b396d796969b8675fee5fcac35ebbc599f22b76ca4f00  assets/js/reports.js
+          1c9683aa5224cf8c06e845bdbb96f7261a2a0594df42eff97a5897ab30195f54  index.html
+          HASHES
+          for f in assets/js/{dashboard,projects,reports}.js .k817x-tests/*.cjs; do node --check "$f"; done
+          mkdir "$RUNNER_TEMP/k817x-parent"
+          git archive "$parent" assets/js .k817t-tests/fixture.cjs .k46-tests/store_fixture.cjs .p41-k31-tests/fixture.py .p41-k30-tests/k30_fixture.py .p41-k28-tests/{k28_browser_store,k28_fixture}.py | tar -x -C "$RUNNER_TEMP/k817x-parent"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 6 --timeout 90 --no-cache-dir playwright==1.57.0
+          python -m playwright install chromium
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+      - name: Reproduce invalid-date revenue discrepancies on the synthetic parent
+        shell: bash
+        working-directory: ${{ runner.temp }}/k817x-parent
+        run: |
+          set -euo pipefail
+          for suite in "$GITHUB_WORKSPACE"/.k817x-tests/*.cjs; do node "$suite" --baseline; done
+      - name: Reconcile annual, quarterly and monthly totals, allowances and reversals
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tz in Asia/Taipei UTC America/Los_Angeles Pacific/Kiritimati; do
+            for suite in .k817x-tests/*.cjs; do TZ="$tz" node "$suite"; done
+          done
+      - name: Check the dashboard, report sources and project totals on desktop and mobile
+        run: |
+          set -eu
+          python .k817x-tests/browser.py
+          python .k817w-tests/browser.py
+          python .k817v-tests/browser.py
+          python .k817t-tests/browser.py
+      - name: Run existing in-memory regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' .k81[1-6]*-tests/*.cjs .k817{a,c,d,f,h,j,l,n,p,r}-tests/*.cjs .k817t-tests/{identity,ui,links,months}.cjs .k817v-tests/*.cjs .k817w-tests/*.cjs .k47-tests/{input_invoice,material_rounding}.cjs .k46-tests/monthly_material_store.cjs .k50-tests/payment_calendar_store.cjs | xargs -r -P 3 -n 1 node
+      - name: Check monthly materials, subcontract expenses, invoices, posting dates and payroll
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in .k815-tests/browser.py .k816{x,m,t,u,y}-tests/browser.py .k817{a,c,d,f,h,j,l,n,p,r}-tests/browser.py; do
+            python "$suite"
+          done
