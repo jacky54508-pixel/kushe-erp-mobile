@@ -57,7 +57,7 @@
     border-radius: 0;
   }
   #appShell #receivablesApp .ar-list.ar-compact > details > summary:hover { background: #f6f9fc; }
-  #appShell #receivablesApp .ar-list.ar-compact > details[open] > summary {
+  #appShell #receivablesApp .ar-list.ar-compact > :is(.ar-record, .ar-k3442-hierarchy)[open] > summary {
     background: #eaf4fc;
     box-shadow: inset 3px 0 #2875a7;
   }
@@ -147,18 +147,30 @@
 @media screen and (min-width: 621px) {
   #appShell #receivablesApp .ar-compact .ar-k343-project-amount > small { display: none; }
   #appShell #receivablesApp .ar-list.ar-compact :is(.ar-status, .ar-k343-project-status),
-  #appShell #receivablesApp .ar-list.ar-compact .ar-columns > span:last-child { padding-left: 8px; }
+  #appShell #receivablesApp .ar-list.ar-compact .ar-columns > span:last-child { padding-left: clamp(8px, 1.5vw, 24px); }
 }
 @media screen and (max-width: 620px) {
   #appShell #receivablesApp .ar-list.ar-compact { --ar-inset: 12px; }
   #appShell #receivablesApp .ar-list.ar-compact > :is(.ar-record, .ar-k3442-hierarchy) > summary,
   #appShell #receivablesApp .ar-list.ar-compact .ar-k344-month-records > .ar-record > summary {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 14px;
-    grid-template-areas: "identity identity arrow" "gross due arrow" "status status arrow";
-    gap: 5px 8px;
-    padding-block: 10px;
+    /* Let the identity span the space above both amounts, leaving room
+       for the status on its right. Keep both amount tracks near 50%. */
+    grid-template-columns: minmax(0, 1fr) max(12px, calc(50% - 108px)) 94px 12px;
+    grid-template-areas: "identity identity status arrow" "gross due due arrow";
+    gap: 4px 6px;
+    padding-block: 8px;
   }
-  #appShell #receivablesApp .ar-list.ar-compact .ar-k344-month-records .ar-identity { padding-left: 0; }
+  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-status, .ar-k343-project-status) {
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact :is(.ar-status, .ar-k343-project-status) > strong {
+    font-size: .78rem;
+  }
+  #appShell #receivablesApp .ar-list.ar-compact .ar-k344-month-records .ar-identity {
+    padding-left: 0;
+    column-gap: 8px;
+  }
   #appShell #receivablesApp .ar-list.ar-compact :is(.ar-money, .ar-k343-project-amount) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

@@ -134,7 +134,9 @@ def verify(page, mobile, output):
     assert listing.locator('.ar-list-heading .ar-k3442-info').count() == 1
     assert listing.locator('.ar-k3442-info').count() == 1
     assert listing.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
-    if not mobile:
+    if mobile:
+        assert child.locator(':scope > summary').bounding_box()['height'] < 100
+    else:
         assert child.locator(':scope > summary').bounding_box()['height'] <= 55
         for selector in ('.ar-money', '.ar-open-amount'):
             idx = 0 if selector == '.ar-money' else 1
@@ -147,6 +149,8 @@ def verify(page, mobile, output):
           window.scrollTo(0,0);
         }""")
         page.mouse.move(0, 0)
+        if mobile:
+            page.wait_for_timeout(400)  # Let the browser's native tap highlight fade.
         page.screenshot(path=output / ('mobile.png' if mobile else 'desktop.png'), animations='disabled')
 
     info = listing.locator('.ar-k3442-info')
@@ -207,6 +211,21 @@ def verify(page, mobile, output):
     page.evaluate("renderList('NONE');renderList()")
     check(None)
     assert not re.search(r'NaN|undefined|Infinity', listing.text_content())
+    if mobile:
+        # Stress a long synthetic amount, document number and project on narrow screens.
+        # Change only the rendered text, keeping all source models frozen.
+        single.locator('summary .ar-identity strong').first.evaluate(
+            "e=>e.textContent='北區商業大樓外牆更新與室內裝修工程第一期'")
+        single.locator('summary .ar-reference').first.evaluate(
+            "e=>e.textContent='TEST-LONG-DOCUMENT-20270102-000000001'")
+        single.locator('summary .ar-money strong').evaluate_all(
+            "els=>els.forEach(e=>e.textContent='$123,456,789')")
+        for width in (320, 360, 390, 430, 620):
+            page.set_viewport_size({'width':width, 'height':844})
+            settle()
+            assert listing.evaluate('e=>e.scrollWidth<=e.clientWidth+1'), width
+            assert single.locator('summary .ar-money strong').evaluate_all(
+                "els=>els.length===2 && els.every(e=>e.scrollWidth<=e.clientWidth+1)"), width
 
 
 def run(browser, markup, mobile, output):
