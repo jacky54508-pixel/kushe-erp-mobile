@@ -74,6 +74,7 @@
         <div><h1>統計報表</h1><p>唯讀彙整既有 ERP 正式資料；不建立第二套帳務資料。</p></div>
         <label class="reports-month"><span>報表月份</span><input id="reportsMonth" type="month" value="${esc(selectedMonth)}"></label>
       </section>
+      ${window.KusheProjectFinance.revenueNotice?.(snapshot.revenueReview) || ''}
       ${window.KusheBanks?.periodNotice?.(snapshot.periodReview,selectedMonth) || ''}
       <section class="commission-kpis reports-kpis" aria-label="本期營運總覽">
         <article data-kpi="reports.revenue" role="button" tabindex="0" aria-label="查看本期未稅營業額對應明細" aria-expanded="false"><span>本期未稅營業額</span><strong>${money(revenue)}</strong><small>${Number.isFinite(revenue)?esc(selectedMonth)+' 原請款＋本期折讓／撤銷':'請展開明細核對未稅金額'}</small></article>
@@ -136,7 +137,24 @@
       ].filter(Boolean).join('') || '按員工與薪資月份彙整，與本期薪資字卡相同。';
       return {title:selectedMonth+' '+(action==='unpaid'?'未付薪資':'薪資彙總'),scope,columns:['月份','員工','薪資總額','已付','未付'],rows};
     }
-    if(action==='revenue')return {title:selectedMonth+' 未稅營業額來源',scope:'原請款依請款月份列示，折讓及撤銷依核定日期另列。缺少未稅金額或欄位不一致時請核對原單。',columns:['日期','請款單','客戶','案場','來源','未稅金額'],rows:[...data.billings.filter(r=>monthOf(r.date)===selectedMonth).map(r=>({id:r.id,cells:[r.date,r.number,store.customerDisplayName?.(r,r.customerName||'',data)??r.customerName,r.projectName,'原請款',money(window.KusheProjectFinance?.untaxed?.(r)??NaN)]})),...(store.allowanceAccountingRows?.(data)||[]).filter(r=>monthOf(r.date)===selectedMonth).map(r=>({id:r.id,cells:[r.date,r.billingNo,store.customerDisplayName?.(r,'—',data)??(data.customers.find(c=>String(c.id)===String(r.customerId))?.name||'—'),data.projects.find(p=>String(p.id)===String(r.projectId))?.name||'—',r.eventType==='reverse'?'折讓撤銷':'正式折讓',money(r.untaxed)]}))]};return null;
+    if(action==='revenue'){
+      const finance=window.KusheProjectFinance;
+      const period=finance?.revenuePeriods?.(data);
+      if(!period)return {title:'營業額待核對',scope:'請重新整理以載入月份核對功能。',columns:['來源'],rows:[]};
+      const {billings,adjustments}=period.rows(selectedMonth);
+      const rows=billings.map(r=>({id:r.id,cells:[r.date,r.number,
+        store.customerDisplayName?.(r,r.customerName||'',data)??r.customerName,
+        r.projectName,'原請款',money(finance.untaxed(r))]}));
+      for(const r of adjustments){
+        const customer=store.customerDisplayName?.(r,'—',data)??(data.customers.find(c=>String(c.id)===String(r.customerId))?.name||'—');
+        const project=data.projects.find(p=>String(p.id)===String(r.projectId))?.name||'—';
+        rows.push({id:r.id,cells:[r.date,r.billingNo,customer,project,r.eventType==='reverse'?'折讓撤銷':'正式折讓',money(r.untaxed)]});
+      }
+      const note=period.review.length?'日期待核對的明細另列於報表上方。':'';
+      return {title:selectedMonth+' 未稅營業額來源',scope:'原請款依請款月份列示，折讓及撤銷依核定日期另列。缺少未稅金額或欄位不一致時請核對原單。'+note,
+        columns:['日期','請款單','客戶','案場','來源','未稅金額'],rows};
+    }
+    return null;
   }});
 
 }());

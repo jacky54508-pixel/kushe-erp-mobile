@@ -97,6 +97,15 @@
     const retention=summary.receivableReview?NaN:ars.reduce((sum,row)=>sum+receivableBalance(row,'retentionOutstanding'),0);
     return {...summary,construction,unbilled,received,outstanding,retention,bills,ars,materials,other,entries};
   }
+  function projectRevenueNotice(data,bills){
+    const finance=window.KusheProjectFinance;
+    if(!finance?.revenuePeriods)return '';
+    const {review}=finance.revenuePeriods(data);
+    if(!bills)return finance.revenueNotice(review);
+    const rows=new Set(bills), ids=new Set(bills.map(row=>text(row.id)).filter(Boolean));
+    return finance.revenueNotice(review.filter(({row,kind})=>
+      kind==='billings'?rows.has(row):ids.has(text(row.billingId))));
+  }
   function projectReviewMarkup(finance){
     if(finance.issue)return `<p class="commission-panel" role="status">${esc(finance.issue)}</p>`;
     const rows=finance.unassigned;
@@ -155,6 +164,7 @@
     ];
     $('#projectsApp').innerHTML=`<section class="commissions-heading project-page-heading"><div><h1>客戶／案場</h1><p>管理客戶、工程案場與完整經營狀況</p></div><div class="project-heading-actions"><button class="commission-secondary" id="manageCustomers" type="button">客戶主檔</button><button class="commission-secondary" id="newCustomer" type="button">＋ 新增客戶</button><button class="commission-primary" id="newProject" type="button">＋ 新增案場</button></div></section>
       <section class="commission-kpis project-kpis">${homeKpis.map((item)=>`<article${item.className?` class="${esc(item.className)}"`:''}${item.profitTotal?' data-profit-total':''} data-project-home-kpi-action="${esc(item.action)}" role="button" tabindex="0" aria-label="${esc(item.ariaLabel)}"><span>${esc(item.label)}</span><strong>${esc(item.value)}</strong><small>${esc(item.small)}</small></article>`).join('')}</section>
+      ${projectRevenueNotice(data)}
       ${projectReviewMarkup(finance)}
       ${profitReviewList(all)}
       <section class="commission-panel commission-filters"><div class="project-filter-grid"><label><span>客戶</span><select id="projectCustomerFilter">${optionRows(data.customers,filters.customer,'全部客戶')}</select></label><label><span>案場</span><select id="projectProjectFilter">${optionRows(data.projects,filters.project,'全部案場')}</select></label><label><span>工程狀態</span><select id="projectStatusFilter"><option value="">全部狀態</option>${['進行中','已完工','暫停'].map((value)=>`<option ${filters.status===value?'selected':''}>${value}</option>`).join('')}</select></label><label><span>開工／建立年份</span><select id="projectYearFilter"><option value="">全部年份</option>${[...new Set(data.projects.map((row)=>String(row.startDate||row.createdAt||'').slice(0,4)).filter(Boolean))].sort().reverse().map((year)=>`<option ${filters.year===year?'selected':''}>${year}</option>`).join('')}</select></label><label class="project-search"><span>關鍵字</span><input id="projectQuery" type="search" value="${esc(filters.query)}" placeholder="案場、客戶、地址或備註"></label></div></section>
@@ -246,7 +256,7 @@
   }
   function renderDetail(){
     if(!active)return;hideProjectScrollbar();const project=projectById(selectedProjectId);if(!project){selectedProjectId='';return renderHome()}const metrics=projectMetrics(project),tabs=[['overview','總覽'],['daily','每日施工'],['billing','請款／收款'],['costs','材料／成本'],['people','員工／點工'],['settings','設定'],['history','案場歷程']];
-    $('#projectsApp').innerHTML=`<section class="project-detail-head"><button class="project-back" id="backProjects" type="button"><i data-icon="arrow-left"></i>返回案場列表</button><div><span>${esc(customerName(project))}</span><h1>${esc(project.name)}</h1><p>${statusBadge(projectStatus(project))}${project.address?`<em>${esc(project.address)}</em>`:''}</p></div><div class="project-row-actions"><button class="commission-secondary" id="editCurrentProject" type="button">編輯案場</button><button class="commission-secondary danger" id="deleteCurrentProject" type="button">刪除案場</button></div></section><section class="commission-kpis project-detail-kpis">${detailKpis(metrics)}</section><nav class="project-tabs" aria-label="案場資料分類">${tabs.map(([key,label])=>`<button type="button" data-project-tab="${key}" class="${detailTab===key?'is-active':''}">${label}</button>`).join('')}</nav><div id="projectTabContent"></div>`;
+    $('#projectsApp').innerHTML=`<section class="project-detail-head"><button class="project-back" id="backProjects" type="button"><i data-icon="arrow-left"></i>返回案場列表</button><div><span>${esc(customerName(project))}</span><h1>${esc(project.name)}</h1><p>${statusBadge(projectStatus(project))}${project.address?`<em>${esc(project.address)}</em>`:''}</p></div><div class="project-row-actions"><button class="commission-secondary" id="editCurrentProject" type="button">編輯案場</button><button class="commission-secondary danger" id="deleteCurrentProject" type="button">刪除案場</button></div></section><section class="commission-kpis project-detail-kpis">${detailKpis(metrics)}</section>${projectRevenueNotice(state(),metrics.bills)}<nav class="project-tabs" aria-label="案場資料分類">${tabs.map(([key,label])=>`<button type="button" data-project-tab="${key}" class="${detailTab===key?'is-active':''}">${label}</button>`).join('')}</nav><div id="projectTabContent"></div>`;
     $('#backProjects').onclick=()=>{selectedProjectId='';renderHome()};$('#editCurrentProject').onclick=()=>openProjectForm(project.id);$('#deleteCurrentProject').onclick=(event)=>deleteProjectFromDetail(project,event.currentTarget);$$('[data-project-tab]').forEach((button)=>button.onclick=()=>{detailTab=button.dataset.projectTab;renderDetail()});const kpiTargets=new Set(['overview','daily','billing','costs','people']),openKpiTab=(card)=>{const target=card.dataset.projectKpiTab;if(!kpiTargets.has(target))return;if(target!==detailTab){detailTab=target;renderDetail()}scrollProjectDetailTabsIntoView();};$$('[data-project-kpi-tab]').forEach((card)=>{card.onclick=()=>openKpiTab(card);card.onkeydown=(event)=>{if(event.key!=='Enter'&&event.key!==' ')return;if(event.key===' ')event.preventDefault();openKpiTab(card)}});renderTab(project,metrics);window.KusheIcons?.render($('#projectsApp'));
   }
   async function deleteProjectFromDetail(project,button){

@@ -261,7 +261,7 @@
     </div>`;
   }
   window.KusheProjectFinance = Object.freeze({prepare:prepareProjectFinance,untaxed,materialAmount,savedAmount,
-    profitTotals,projectMoney,marginLabel,profitBadge,profitStrip});
+    profitTotals,projectMoney,marginLabel,profitBadge,profitStrip,revenueMonth,revenuePeriods,revenueNotice});
   const isPayrollPaid = (row) => /已付款|已付|paid/i.test(text(row.status)) || Boolean(row.payDate && row.paymentTransactionId);
   const payrollPaidAmount = (data,row) => { const history=(data.salaryPayments||[]).filter((payment)=>text(payment.payrollId)===text(row.id)); return history.length?Math.min(number(row.total),sum(history,(payment)=>payment.amount)):isPayrollPaid(row)?number(row.total):0; };
   const collectionTx = (row) => /receipt|receivable/i.test(text(row.sourceType)) || /應收|收款/i.test(`${row.category || ''}${row.note || ''}`);
@@ -278,7 +278,52 @@
       employees: new Map(data.employees.map((row) => [text(row.id), row]))
     };
   }
-  function monthRevenue(data, month, read = untaxed) { return sum(data.billings.filter((row) => inMonth(row, month)), read) + sum((window.KuSheERPStore?.allowanceAccountingRows?.(data)||[]).filter(row=>inMonth(row,month)),row=>row.untaxed); }
+  // Accounting days are calendar dates. A prefix, timestamp or coerced value
+  // cannot establish a reporting period. Never repair a source row here.
+  function revenueMonth(value) {
+    if (typeof value!=='string' || !/^(?!00)\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+    const [year,month,day]=value.split('-').map(Number);
+    const iso=new Date(Date.UTC(year,month-1,day)).toISOString();
+    return iso.slice(0,10)===value ? value.slice(0,7) : '';
+  }
+  function revenuePeriods(data) {
+    const months=new Map(), review=[];
+    function add(row,kind) {
+      const month=revenueMonth(row.date);
+      if (!month) {
+        review.push({row,kind});
+        return;
+      }
+      if (!months.has(month)) months.set(month,{billings:[],adjustments:[]});
+      months.get(month)[kind].push(row);
+    }
+    for (const row of data.billings || []) add(row,'billings');
+    for (const row of window.KuSheERPStore?.allowanceAccountingRows?.(data) || []) add(row,'adjustments');
+    const rows=month=>months.get(month) || {billings:[],adjustments:[]};
+    function total(month,read=untaxed) {
+      const {billings,adjustments}=rows(month);
+      return sum(billings,read) + sum(adjustments,row=>row.untaxed);
+    }
+    return {rows,total,review};
+  }
+  function revenueNotice(review) {
+    if (!review?.length) return '';
+    const item=({row,kind})=>{
+      const bill=kind==='billings';
+      const label=bill?'請款':row.eventType==='reverse'?'折讓撤銷':'折讓';
+      const ref=(bill?row.number:row.billingNo) || row.id || '未提供單號';
+      const day=typeof row.date==='string' && row.date.trim() ? '「'+row.date+'」' :
+        row.date==null || typeof row.date==='string' ? '日期空白' : '日期格式異常';
+      return `<li>${label} ${escapeHtml(ref)} · <span>${escapeHtml(day)}</span></li>`;
+    };
+    return `<details data-revenue-review>
+      <summary>營業額日期待核對 · ${review.length} 筆</summary>
+      <p>以下明細未計入月、季、年營業額。案場累計仍依原請款及已核定的折讓與撤銷計算。</p>
+      <ol>${review.slice(0,5).map(item).join('')}</ol>
+      ${review.length>5?`<details><summary>另有 ${review.length-5} 筆</summary><ol start="6">${review.slice(5).map(item).join('')}</ol></details>`:''}
+    </details>`;
+  }
+
   function collectionTransaction(data, receipt, retention = false) {
     const transactions = Array.isArray(data.bankTransactions) ? data.bankTransactions : [];
     const transactionId = text(receipt?.bankTransactionId);
@@ -714,8 +759,9 @@
     const effectiveBilling = row => billingFinancialForDisplay(row.id,data);
     const maps = relationMaps(data);
     const prev = previousMonth(month);
-    const verifiedRevenue = monthRevenue(data, month);
-    const revenue = Number.isFinite(verifiedRevenue) ? verifiedRevenue : monthRevenue(data, month, provisionalBilling);
+    const periods = revenuePeriods(data);
+    const verifiedRevenue = periods.total(month);
+    const revenue = Number.isFinite(verifiedRevenue) ? verifiedRevenue : periods.total(month, provisionalBilling);
     const principalSources = { current: 0, prior: 0, retention: 0, review: 0 };
     const credits = window.KusheBanks?.receiptReview?.(data);
     const gaps = Array.from(credits?.gaps?.values() || []);
@@ -808,11 +854,11 @@
     ].filter((row) => row.count || row.amount);
 
     return {
-      data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, collected, principalSources, outstandingAR, outstandingAP, paymentDateCount,
+      data, month, maps, bank: bankTotal(data), revenue, verifiedRevenue, revenueBasis, revenueReview:periods.review, collected, principalSources, outstandingAR, outstandingAP, paymentDateCount,
       cash, cashIssues,
       periodReview: {retentionIssues:credits?.retentionIssues,postingIssues:credits?.postingIssues,chequeIssues:credits?.chequeIssues},
       deltas: {
-        bank: { text: '即時', className: 'neutral' }, revenue: delta(verifiedRevenue, monthRevenue(data, prev)),
+        bank: { text: '即時', className: 'neutral' }, revenue: delta(verifiedRevenue, periods.total(prev)),
         collected: delta(collected, missingIn(prev) ? NaN : collectionPrincipalForMonth(data, prev)),
         // Current balances span all dates. There is no historical closing snapshot.
         ar: { text: financialIssues.length ? '待核對' : `${nf.format(openAR.length)} 筆未結清`, className: 'neutral' },
@@ -829,7 +875,18 @@
     return vm.revenueBasis === '未稅' ? `${vm.month} 未稅營業額` : `${vm.month} 營業額（稅額待核對）`;
   }
 
+  let lastRevenueNotice='';
   function renderKpis(vm) {
+    const host=$('#revenueDateReview');
+    if (host) {
+      const html=revenueNotice(vm.revenueReview);
+      // Leave focus and open details intact across the regular dashboard refresh.
+      if (html!==lastRevenueNotice) {
+        host.innerHTML=html;
+        lastRevenueNotice=html;
+      }
+      host.hidden=!html;
+    }
     const cards = [
       ['銀行總餘額', vm.bank, 'bank', 'banks', 'violet', 'landmark'], [revenueLabel(vm), vm.verifiedRevenue, 'revenue', 'billings', 'green', 'chart-no-axes-combined'],
       [`${vm.month} 已收本金`, vm.collected, 'collected', 'receivables', 'blue', 'arrow-down-to-line'], ['目前未收帳款', vm.outstandingAR, 'ar', 'receivables', 'orange', 'circle-dollar-sign'],
@@ -869,24 +926,26 @@
   }
 
   function trendPoints(data, month, range) {
-    const base = new Date(`${month}-01T00:00:00`);
-    if (range === 4) {
-      const points = [];
-      for (let i = 3; i >= 0; i -= 1) {
-        const cursor = new Date(base.getFullYear(), base.getMonth() - i * 3, 1);
-        const q = Math.floor(cursor.getMonth() / 3);
-        let value = 0;
-        for (let m = 0; m < 3; m += 1) { const d = new Date(cursor.getFullYear(), q * 3 + m, 1); value += monthRevenue(data, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
-        points.push({ key: `${cursor.getFullYear()} Q${q + 1}`, label: `Q${q + 1}`, value });
+    // All three views add the same signed monthly amounts, including reversals.
+    const periods=revenuePeriods(data);
+    const [year,m]=month.split('-').map(Number);
+    const size=range===3?12:range===4?3:1;
+    const count=size===12?3:size===3?4:12;
+    const last=year*12+Math.floor((m-1)/size)*size;
+    return Array.from({length:count},(_,index)=>{
+      const first=last-(count-1-index)*size;
+      const y=String(Math.floor(first/12)).padStart(4,'0');
+      const start=first%12+1;
+      const monthKey=n=>y+'-'+String(n).padStart(2,'0');
+      let value=0;
+      for (let i=0;i<size;i+=1) value+=periods.total(monthKey(start+i));
+      if (size===12) return {key:y,label:y,value};
+      if (size===3) {
+        const label='Q'+Math.ceil(start/3);
+        return {key:y+' '+label,label,value};
       }
-      return points;
-    }
-    if (range === 3) {
-      return [2,1,0].map((back) => { const year = base.getFullYear() - back; return { key: String(year), label: String(year), value: data.billings.filter((row) => monthOf(row).startsWith(String(year))).reduce((total, row) => total + untaxed(row), 0)+(window.KuSheERPStore?.allowanceAccountingRows?.(data)||[]).filter(row=>String(row.date).startsWith(String(year))).reduce((total,row)=>total+number(row.untaxed),0) }; });
-    }
-    const points = [];
-    for (let i = 11; i >= 0; i -= 1) { const d = new Date(base.getFullYear(), base.getMonth() - i, 1); const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; points.push({ key, label: `${d.getMonth() + 1}月`, value: monthRevenue(data, key) }); }
-    return points;
+      return {key:monthKey(start),label:start+'月',value};
+    });
   }
 
   let activeVm = null;
