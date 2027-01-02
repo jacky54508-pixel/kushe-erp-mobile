@@ -187,13 +187,13 @@
     for (const group of list.querySelectorAll(':scope > .ar-k343-project-group')) {
       const title = group.querySelector('.ar-k343-project-identity');
       const gross = group.querySelector('.ar-k343-project-amount strong').textContent;
-      title.querySelector('small').append(make('span', 'ar-project-gross', ' · 請款合計 ' + gross));
+      title.querySelector('small').append(make('span', 'ar-project-gross', '請款合計 ' + gross));
       // A project has no ledger entry of its own. Reveal the original rows
       // without selecting, opening or posting any receipt on the user's behalf.
       if (!group.querySelector('.ar-collect-slot')) continue;
       addAction(group, '收款 · ' + title.querySelector('strong').textContent + '，展開選擇原單', () => {
-        group.open = true;
         const heading = group.querySelector(':scope > summary');
+        if (!group.open) heading.click();
         heading.focus({preventScroll: true});
         heading.scrollIntoView({block: 'nearest'});
       }, true);

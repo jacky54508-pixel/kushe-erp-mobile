@@ -187,9 +187,11 @@ def verify(page, mobile, output):
         assert child.locator(':scope > summary').bounding_box()['height'] < 100
     else:
         assert child.locator(':scope > summary').bounding_box()['height'] <= 55
-        top = a.locator('.ar-k343-project-amount.is-open').bounding_box()
-        doc = child.locator('.ar-open-amount').first.bounding_box()
-        assert abs(top['x'] + top['width'] - doc['x'] - doc['width']) <= 1
+    top = a.locator('.ar-k343-project-amount.is-open').bounding_box()
+    doc = child.locator('.ar-open-amount').first.bounding_box()
+    assert abs(top['x'] + top['width'] - doc['x'] - doc['width']) <= 1
+    assert abs(child.locator('.ar-quick-receive').bounding_box()['x'] -
+               single.locator('.ar-quick-receive').bounding_box()['x']) <= 1
     assert not child.locator(':scope > summary .ar-money').first.is_visible()
     assert a.locator('.ar-project-gross').is_visible()
     if output:

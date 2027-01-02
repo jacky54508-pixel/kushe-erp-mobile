@@ -176,6 +176,7 @@
     font-size: .84rem;
     color: #536d82;
   }
+  #appShell #receivablesApp .ar-collect-list .ar-project-gross { margin-left: 10px; }
   #appShell #receivablesApp .ar-list .ar-collect-slot > button {
     display: inline-flex;
     justify-content: center;
@@ -217,6 +218,14 @@
   }
   #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > .ar-columns {
     grid-template-areas: "identity due action arrow";
+  }
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-k344-month-records > .ar-record > summary {
+    gap: 2px 6px;
+    padding-block: 5px;
+  }
+  #appShell #receivablesApp .ar-collect-list .ar-project-gross {
+    display: block;
+    margin-left: 0;
   }
   #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > .ar-columns > span:nth-child(4),
   #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list .ar-open-amount .ar-field-label {
