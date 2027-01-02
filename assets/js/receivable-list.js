@@ -1,7 +1,6 @@
 (function () {
   'use strict';
 
-  const expanded = new Set();
   let overviewOpen;
   let advancedOpen = false;
   const labels = ['案場', '請款金額', '本期未收', '收款狀態'];
@@ -196,7 +195,6 @@
       desktop.append(desktopTable);
       phone.append(card);
       body.append(desktop, phone);
-      record.open = expanded.has(key);
       function showDetail() {
         if (!group) {
           if (!body.querySelector(':scope > .ar-facts')) body.prepend(billingFacts(model, ui));
@@ -205,8 +203,7 @@
       }
       record.addEventListener('toggle', event => {
         if (event.target !== record || !record.isConnected) return;
-        if (record.open) { expanded.add(key); showDetail(); }
-        else { expanded.delete(key); }
+        if (record.open) showDetail();
       });
       list.append(record);
     }

@@ -63,13 +63,25 @@
         if (!b) return -1;
         return b.localeCompare(a);
       });
+      const compact = wrapper.parentElement.classList.contains('ar-compact');
+      const project = clean(wrapper.querySelector(':scope > summary .ar-k343-project-identity strong')?.textContent);
       const sections = keys.map(month => {
         const section = make('section', 'ar-k344-month-block');
         section.dataset.arMonth = month || 'unknown';
         section.append(monthHeading(month, buckets.get(month).length));
         const records = make('div', 'ar-k344-month-records');
         // Move the ORIGINAL bound card elements. Do not clone or rebind controls.
-        for (const record of buckets.get(month)) records.append(record);
+        for (const record of buckets.get(month)) {
+          if (compact) {
+            const identity = record.querySelector(':scope > summary .ar-identity');
+            const reference = clean(identity?.querySelector('.ar-reference')?.textContent);
+            if (reference && project && project === clean(identity.querySelector('strong')?.textContent)) {
+              identity.classList.add('ar-same-project');
+            }
+            identity?.prepend(make('span', 'ar-doc-month', month ? month.replace('-', '/') : '日期待核對'));
+          }
+          records.append(record);
+        }
         section.append(records);
         return section;
       });
