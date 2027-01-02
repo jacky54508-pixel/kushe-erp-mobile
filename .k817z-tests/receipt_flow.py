@@ -13,10 +13,27 @@ from acceptance import ARS, HTML, PREFIX, finance, source_paths
 
 def check_overview(page, mobile):
     app = page.locator('#receivablesApp')
-    overview = app.locator('.ar-overview')
-    assert overview.evaluate('e=>e.open') == (not mobile)
-    if not mobile:
-        assert overview.locator('[data-kpi]:visible').count() == 5
+    overview = app.locator('details.ar-overview')
+    summary = overview.locator(':scope > summary')
+    kpis = overview.locator('.receivable-kpis [data-kpi]')
+    assert summary.is_visible() and not overview.evaluate('e=>e.open')
+    assert kpis.count() == 5 and not app.locator('[data-kpi]:visible').count()
+    assert not app.locator('#chequeToolbar button:visible, #retentionClaimToolbar button:visible').count()
+    # This fixture has no merged documents. A dormant toolbar must not occupy a row.
+    assert not app.locator('.bg-list-toolbar:visible').count()
+    assert app.locator('.ar-glance').is_visible() and app.locator('.ar-list').is_visible()
+    summary.tap() if mobile else summary.click()
+    assert overview.evaluate('e=>e.open') and overview.locator('[data-kpi]:visible').count() == 5
+    assert sorted(kpis.evaluate_all('items=>items.map(e=>e.dataset.kpi)')) == [
+        'ar.cash', 'ar.open', 'ar.overdue', 'ar.retention', 'ar.total']
+    for selector in ('#chequeToolbar button', '#retentionClaimToolbar button'):
+        button = overview.locator(selector)
+        assert button.count() == 1 and button.is_visible() and button.is_enabled()
+        button.click(trial=True)
+    assert not app.locator('.bg-list-toolbar:visible').count()
+    summary.tap() if mobile else summary.click()
+    assert not overview.evaluate('e=>e.open') and not overview.locator('[data-kpi]:visible').count()
+    assert not app.locator('#chequeToolbar button:visible, #retentionClaimToolbar button:visible').count()
     filters = app.locator('.mobile-filter-more' if mobile else '.ar-filter-more')
     toggle = filters.locator(':scope > summary')
     fields = filters.locator('input,select')
@@ -55,6 +72,7 @@ def check_overview(page, mobile):
     held.tap() if mobile else held.click()
     listing = app.locator('.ar-list.ar-held-view')
     listing.wait_for()
+    assert not overview.evaluate('e=>e.open') and not app.locator('[data-kpi]:visible').count()
     assert held.get_attribute('aria-pressed') == 'true'
     assert listing.locator(f'[data-ar-record="ar:{ARS[1]}"]').is_visible()
     assert not listing.locator('.ar-quick-receive:visible, .ar-choose-bill:visible').count()

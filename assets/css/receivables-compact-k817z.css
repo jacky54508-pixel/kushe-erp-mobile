@@ -615,3 +615,107 @@
     font-size: .825rem;
   }
 }
+
+/* Keep the full ERP header, balances and list in the first viewport. */
+@media screen {
+  #appShell #receivablesView:has(.ar-glance) > .view-breadcrumb {
+    margin-bottom: 4px;
+  }
+  /* The shell already names this page. Preserve its heading for screen readers. */
+  #appShell #receivablesView #receivablesApp:has(.ar-glance) > .commissions-heading:not(:has(button, a, input, select, [tabindex])) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #appShell #receivablesApp .ar-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    margin: 0 0 12px;
+  }
+  #appShell #receivablesApp .ar-header .ar-glance {
+    flex: 1 1 540px;
+    min-width: 0;
+    padding: 4px 0;
+  }
+  #appShell #receivablesApp .ar-header .ar-overview {
+    margin: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+  #appShell #receivablesApp .ar-header .ar-overview[open] {
+    flex-basis: 100%;
+  }
+  #appShell #receivablesApp .ar-overview > summary {
+    width: fit-content;
+    max-width: 100%;
+    margin-left: auto;
+    border: 1px solid #cfdeea;
+    border-radius: 8px;
+    padding: 9px 13px;
+    background: white;
+    line-height: 1.5;
+    font-size: .86rem;
+    color: #305679;
+  }
+  #appShell #receivablesApp .ar-overview > summary:hover,
+  #appShell #receivablesApp .ar-overview[open] > summary {
+    background: #edf5ff;
+    border-color: #a8c7e1;
+    color: #07569f;
+  }
+  #appShell #receivablesApp .ar-overview[open] > summary { margin-bottom: 8px; }
+  #appShell #receivablesApp .ar-overview .ar-reminders {
+    display: block;
+    color: #9a4805;
+    font-size: .8rem;
+  }
+  #appShell #receivablesApp .ar-overview > .bg-list-toolbar { margin: 0 0 8px; }
+  #appShell #receivablesApp .ar-overview > .ar-k3442-info {
+    color: #466681;
+    font-size: .875rem;
+  }
+  #appShell #receivablesApp .ar-overview .ar-k3442-info-trigger { cursor: pointer; }
+
+  /* Join adjacent filters and results, never a warning or an unrelated panel. */
+  #appShell #receivablesApp .commission-filters:has(.ar-filter-more):has(+ .billing-list-panel > .ar-list) {
+    margin-bottom: 0;
+    border-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    box-shadow: none;
+  }
+  #appShell #receivablesApp .commission-filters:has(.ar-filter-more) + .billing-list-panel:has(> .ar-list) {
+    margin-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+}
+@media screen and (min-width: 621px) and (max-height: 800px) {
+  #appShell #receivablesApp .ar-list.ar-compact.ar-collect-list > details > summary {
+    min-height: 64px;
+    padding-block: 7px;
+  }
+}
+@media screen and (max-width: 620px) {
+  #appShell #receivablesApp .ar-header {
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  #appShell #receivablesApp .ar-header .ar-overview,
+  #appShell #receivablesApp .ar-header .ar-overview > summary {
+    width: 100%;
+  }
+  #appShell #receivablesApp .ar-header .ar-overview > summary,
+  #appShell #receivablesApp .ar-glance-held { min-height: 44px; }
+  #appShell #receivablesApp .commission-filters:has(.ar-filter-more) {
+    padding: 4px 10px 10px;
+  }
+}
