@@ -139,7 +139,7 @@
       const hint = element('summary', 'ar-k3442-info-trigger', 'ⓘ 帳款說明');
       hint.setAttribute('aria-label', '展開帳款彙總說明');
       note.append(hint, element('p', 'ar-k3442-info-body',
-        '上方總額涵蓋全部案場。下方僅列出符合篩選的單據，保留款另計。請逐張原單核對及收款。'));
+        '上方總額涵蓋全部案場，保留款另計。清單只顯示符合篩選的單據。每張原單與既有合併文件仍獨立保存，收款與核對請逐張原單辦理。'));
       wrapper.append(groupSummary(group, ui.money), note);
       const children = element('div', 'ar-k343-project-records');
       wrapper.append(children);
