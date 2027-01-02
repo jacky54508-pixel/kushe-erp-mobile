@@ -287,7 +287,7 @@
   async function activateDraft(){draftActive=true;billingActive=false;if(!ready){await store.load();ready=true}if(!draft){window.KushePhase1.toast('請先從待請款施工選擇案場');window.KushePhase1.navigate('unbilled-work');return}renderDraft()}
   function deactivateBilling(){if(document.querySelector('.k42-search-detail-overlay[data-search-detail-kind="billings"]'))closeSearchDocument?.(false);billingActive=false;window.KusheSearchInput?.cancelWithin($('#billingsApp'));clearBillingSelection(false)}function deactivateDraft(){draftActive=false}
 
-  let receivableActive=false,pendingReceivableId='';const receivableFilters={view:'outstanding',month:'',receiptMonth:'',customer:'',project:'',status:'',overdue:'',invoice:'',query:''},openReceiptHistories=new Set();
+  let receivableActive=false,pendingReceivableId='';const receivableFilters={view:'outstanding',month:'',receiptMonth:'',receiptBasis:'',customer:'',project:'',status:'',overdue:'',invoice:'',query:''},openReceiptHistories=new Set();
   function receivableRows(){const state=store.getState(),q=receivableFilters.query.toLocaleLowerCase('zh-Hant');return state.receivables.filter((row)=>{const status=store.num(row.received)>=store.num(row.amount)&&store.num(row.amount)>0?'已收':store.num(row.received)>0?'部分收款':'未收';return(!receivableFilters.month||monthOf(row.date)===receivableFilters.month)&&(!receivableFilters.status||status===receivableFilters.status)&&(!q||`${row.sourceNo||''} ${store.customerDisplayName?.(row,row.customerName||'',state)??(row.customerName||'')} ${row.customerName||''} ${row.projectName||''} ${row.invoiceNo||''}`.toLocaleLowerCase('zh-Hant').includes(q))}).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))}
   function renderReceivables(){if(!receivableActive)return;const rows=receivableRows(),state=store.getState(),total=rows.reduce((sum,row)=>sum+store.num(row.amount),0),received=rows.reduce((sum,row)=>sum+store.num(row.received),0);$('#receivablesApp').innerHTML=`<section class="commissions-heading"><div><h1>應收帳款</h1><p>由正式請款單建立，支援分次收款與銀行連動</p></div></section><section class="unbilled-summary receivable-summary"><article><span>應收金額</span><strong>${money(total)}</strong><small>${rows.length} 筆</small></article><article><span>已收金額</span><strong>${money(received)}</strong><small>累計收款</small></article><article><span>未收金額</span><strong>${money(Math.max(0,total-received))}</strong><small>尚待收款</small></article></section><section class="commission-panel commission-filters"><div class="receivable-filter-grid"><label><span>月份</span><input id="receivableMonth" type="month" value="${esc(receivableFilters.month)}"></label><label><span>收款狀態</span><select id="receivableStatus"><option value="">全部狀態</option><option ${receivableFilters.status==='未收'?'selected':''}>未收</option><option ${receivableFilters.status==='部分收款'?'selected':''}>部分收款</option><option ${receivableFilters.status==='已收'?'selected':''}>已收</option></select></label><label><span>搜尋</span><input id="receivableQuery" type="search" value="${esc(receivableFilters.query)}" placeholder="請款單、客戶、案場、發票"></label></div></section><section class="commission-panel"><div class="commission-table-wrap"><table class="commission-table receivable-table"><thead><tr><th>日期</th><th>請款單號</th><th>客戶</th><th>案場</th><th class="num">應收金額</th><th class="num">已收金額</th><th class="num">未收金額</th><th>發票號碼</th><th>狀態</th><th>操作</th></tr></thead><tbody>${rows.map((row)=>{const outstanding=Math.max(0,store.num(row.amount)-store.num(row.received)),status=outstanding<=0&&store.num(row.amount)>0?'已收':store.num(row.received)>0?'部分收款':'未收';return `<tr><td>${esc(row.date||'—')}</td><td><b>${esc(row.sourceNo||'—')}</b></td><td>${esc(store.customerDisplayName?.(row,row.customerName||'—',state)??(row.customerName||state.customers.find((item)=>item.id===row.customer)?.name||'—'))}</td><td>${esc(row.projectName||state.projects.find((item)=>item.id===row.project)?.name||'—')}</td><td class="num">${money(row.amount)}</td><td class="num">${money(row.received)}</td><td class="num"><b>${money(outstanding)}</b></td><td>${esc(row.invoiceNo||'—')}</td><td><span class="commission-status ${status==='已收'?'settled':status==='部分收款'?'partial':''}">${status}</span></td><td>${outstanding>0?`<button class="commission-link" type="button" data-receive="${esc(row.id)}">新增收款</button>`:'—'}</td></tr>`}).join('')||'<tr><td colspan="10" class="billing-empty">此篩選條件下沒有應收帳款。</td></tr>'}</tbody></table></div></section>`;
     $('#receivableMonth').onchange=(event)=>{receivableFilters.month=event.target.value;renderReceivables()};$('#receivableStatus').onchange=(event)=>{receivableFilters.status=event.target.value;renderReceivables()};bindImeSafeSearch($('#receivableQuery'),(value)=>{receivableFilters.query=value},renderReceivables,160);$$('[data-receive]').forEach((button)=>button.onclick=()=>openReceipt(button.dataset.receive));if(pendingReceivableId){const id=pendingReceivableId;pendingReceivableId='';setTimeout(()=>openReceipt(id),0)}
@@ -303,7 +303,7 @@
   function receiptDetailMarkup(id,state){const history=state.receipts.filter((receipt)=>receipt.receivableId===id).sort((a,b)=>String(b.date).localeCompare(String(a.date))),retentionHistory=(state.retentionReceipts||[]).filter((receipt)=>receipt.receivableId===id).sort((a,b)=>String(b.date).localeCompare(String(a.date))),row=receivableView(state.receivables.find((item)=>item.id===id)||{},state);return `<tr class="receipt-history-row" data-receipt-detail="${esc(id)}"><td colspan="12"><h3>本期收款紀錄</h3>${history.length?`<div class="receipt-history-scroll"><table class="receipt-detail-table"><thead><tr><th>收款日期</th><th class="num">本次收款</th><th>銀行帳戶</th><th>收款方式</th><th class="num">手續費</th><th class="num">實際入帳</th><th>備註</th><th>操作</th></tr></thead><tbody>${history.map((receipt)=>{const bank=state.banks.find((item)=>item.id===(receipt.bankAccountId||receipt.bankId));return `<tr><td>${esc(receipt.date||'—')}</td><td class="num">${money(receipt.amount)}</td><td>${esc(bank?.name||bank?.bank||bank?.account||'—')}</td><td>${esc(receipt.paymentMethod||'銀行轉帳')}</td><td class="num">${money(receipt.fee)}</td><td class="num">${money(receipt.netAmount??store.num(receipt.amount)-store.num(receipt.fee))}</td><td>${esc(receipt.note||'—')}</td><td><button class="commission-link" type="button" data-edit-receipt="${esc(receipt.id)}">編輯</button><button class="commission-link" type="button" data-delete-receipt="${esc(receipt.id)}">刪除</button></td></tr>`}).join('')}</tbody></table></div>`:`<div class="receipt-empty-state"><span>尚無收款紀錄</span>${row.outstanding>0?`<button class="commission-secondary compact" type="button" data-empty-receive="${esc(id)}">＋ 新增收款</button>`:''}</div>`}<h3>保留款收回紀錄</h3>${retentionHistory.length?`<div class="receipt-history-scroll"><table class="receipt-detail-table"><thead><tr><th>收回日期</th><th class="num">本次收回</th><th>銀行帳戶</th><th>收款方式</th><th class="num">手續費</th><th>備註</th><th>操作</th></tr></thead><tbody>${retentionHistory.map((receipt)=>{const bank=state.banks.find((item)=>item.id===(receipt.bankAccountId||receipt.bankId));return `<tr><td>${esc(receipt.date||'—')}</td><td class="num">${money(receipt.amount)}</td><td>${esc(bank?.name||bank?.bank||bank?.account||'未指定')}</td><td>${esc(receipt.paymentMethod||'銀行轉帳')}</td><td class="num">${money(receipt.fee)}</td><td>${esc(receipt.note||'—')}</td><td><button class="commission-link" type="button" data-edit-retention-receipt="${esc(receipt.retentionReceiptId||receipt.id)}">編輯</button><button class="commission-link" type="button" data-delete-retention-receipt="${esc(receipt.retentionReceiptId||receipt.id)}">刪除</button></td></tr>`}).join('')}</tbody></table></div>`:`<div class="receipt-empty-state"><span>${row.retention>0?'尚無保留款收回紀錄':'此筆無保留款'}</span>${row.retentionOutstanding>0?`<button class="commission-secondary compact" type="button" data-empty-retention-receive="${esc(id)}">＋ 收回保留款</button>`:''}</div>`}</td></tr>`}
   function toggleReceivableDetail(id,force){const main=$$('[data-expand-receivable]').find((row)=>row.dataset.expandReceivable===id);if(!main)return;let detail=main.nextElementSibling?.matches(`[data-receipt-detail]`)?main.nextElementSibling:null;const expanded=force===undefined?!main.classList.contains('is-expanded'):Boolean(force);if(expanded&&!detail){const displayed=store.getState();main.insertAdjacentHTML('afterend',receiptDetailMarkup(id,displayed));detail=main.nextElementSibling;$$('[data-source-toggle]',detail).forEach((toggle)=>toggle.onclick=(event)=>{event.stopPropagation();const originalIndex=toggle.dataset.sourceToggle,expanded=toggle.getAttribute('aria-expanded')==='true';$$('[data-source-parent-line]',detail).filter((row)=>row.dataset.sourceParentLine===originalIndex).forEach((row)=>{row.hidden=expanded});toggle.setAttribute('aria-expanded',String(!expanded));toggle.textContent=expanded?'查看來源 '+toggle.dataset.sourceCount+'筆':'收合來源'});const emptyButton=$('[data-empty-receive]',detail),retentionButton=$('[data-empty-retention-receive]',detail);if(emptyButton)emptyButton.onclick=(event)=>{event.stopPropagation();openReceipt(id)};if(retentionButton)retentionButton.onclick=(event)=>{event.stopPropagation();openRetentionReceipt(id)};$$('[data-edit-receipt]',detail).forEach((button)=>button.onclick=(event)=>{event.stopPropagation();openEditReceipt(button.dataset.editReceipt)});$$('[data-delete-receipt]',detail).forEach((button)=>button.onclick=(event)=>{event.stopPropagation();deleteReceiptAction(button.dataset.deleteReceipt,id,displayed)});$$('[data-edit-retention-receipt]',detail).forEach((button)=>button.onclick=(event)=>{event.stopPropagation();openEditRetentionReceipt(button.dataset.editRetentionReceipt)});$$('[data-delete-retention-receipt]',detail).forEach((button)=>button.onclick=(event)=>{event.stopPropagation();deleteRetentionReceiptAction(button.dataset.deleteRetentionReceipt,id,displayed)});}if(detail)detail.hidden=!expanded;main.classList.toggle('is-expanded',expanded);main.setAttribute('aria-expanded',String(expanded));const button=$('[data-expand-button]',main);if(button){button.setAttribute('aria-expanded',String(expanded));button.setAttribute('aria-label',expanded?'收合收款歷程':'查看收款歷程');button.textContent=expanded?'收合歷程':'收款歷程'}if(expanded)openReceiptHistories.add(id);else openReceiptHistories.delete(id);renderMobileReceivableDetail(id)}
   receivableRows=function(){
-    const state=store.getState(),receiptMonths=receivableFilters.receiptMonth?receivableReceiptMonthsById(state):new Map(),all=state.receivables.map(row=>receivableView(row,state));
+    const state=store.getState(),receiptMonths=receivableFilters.receiptMonth?receivableReceiptMonthsById(state,receivableFilters.receiptBasis):new Map(),all=state.receivables.map(row=>receivableView(row,state));
     const match=(row,f)=>{const q=f.query.toLocaleLowerCase('zh-Hant');if(f.view==='outstanding'&&row.outstanding<=0&&row.retentionOutstanding<=0)return false;if(f.view==='settled'&&(row.financial?.valid===false||row.outstanding>0||row.retentionOutstanding>0))return false;if(f.month&&monthOf(row.billingDate)!==f.month)return false;if(f.receiptMonth&&!receiptMonths.get(String(row.id||''))?.has(f.receiptMonth))return false;if(f.customer&&row.customer!==f.customer)return false;if(f.project&&row.project!==f.project)return false;if(f.status&&row.status!==f.status&&!(f.status==='本期已收清'&&row.status==='全部收清'))return false;if(f.overdue==='overdue'&&!row.overdue)return false;if(f.invoice&&row.invoiceStatus!==f.invoice)return false;const deductionText=(state.receipts||[]).filter((receipt)=>String(receipt.receivableId||'')===String(row.id)).flatMap((receipt)=>store.receiptDeductions(receipt)).map((deduction)=>`${deduction.category} ${deduction.note||''}`).join(' ');return !q||`${row.sourceNo||''} ${row.customerName} ${row.projectName} ${row.invoiceNo||row.billing?.invoiceNo||''} ${deductionText}`.toLocaleLowerCase('zh-Hant').includes(q)};
     return (billingDocumentGroupsApi()?billingDocumentGroupsApi().filterRows(all,'receivable',receivableFilters,match):all.filter(r=>match(r,receivableFilters))).sort((a,b)=>String(b.billingDate).localeCompare(String(a.billingDate)));
   };
@@ -443,17 +443,71 @@
     const eligible=(row,receivable,principal)=>{const id=clean(receivable.id),sourceType=clean(row.sourceType).toLowerCase();if(!clean(row.id)||isModernReceiptTransaction(row)||isRetentionTransaction(row)||!isReceivableIncome(row)||!principalMatches(row,principal))return false;if(row.receivableId&&clean(row.receivableId)!==id)return false;if(sourceType==='receivable'&&row.sourceId&&clean(row.sourceId)!==id)return false;return true};
     return receivables.reduce((sum,receivable)=>{const principal=store.num(receivable.legacyReceived),id=clean(receivable.id);if(principal<=0||!id)return sum;let candidates=transactions.filter((row)=>eligible(row,receivable,principal)&&(clean(row.receivableId)===id||clean(row.sourceType).toLowerCase()==='receivable'&&clean(row.sourceId)===id));if(candidates.length>1)return sum;if(candidates.length===0){const sourceNo=clean(receivable.sourceNo);if(!sourceNo||receivables.filter((row)=>clean(row.sourceNo)===sourceNo).length!==1)return sum;candidates=transactions.filter((row)=>eligible(row,receivable,principal)&&clean(row.sourceNo)===sourceNo)}if(candidates.length!==1)return sum;const transaction=candidates[0],transactionId=clean(transaction.id);if(usedTransactionIds.has(transactionId)||monthOf(transaction.date)!==month)return sum;usedTransactionIds.add(transactionId);return sum+principal},0)
   }
+  // Month filters never infer a day from an incomplete or impossible ledger date.
+  function receiptDateMonth(value){
+    if(typeof value!=='string'||!/^(?!00)\d{4}-\d{2}-\d{2}$/.test(value))return '';
+    const [year,month,day]=value.split('-').map(Number);
+    return new Date(Date.UTC(year,month-1,day)).toISOString().slice(0,10)===value?value.slice(0,7):'';
+  }
+  function collectionMonth(row){
+    const date=row.collectionType==='employee_cash'?store.employeeCashCollectionDate?.(row):row.date;
+    return receiptDateMonth(date);
+  }
+  // Keep bank-first lookup for the default view. Explicit bank dates never fall back to collection dates.
   function actualReceiptMonth(receipt,state,retention=false){
     const clean=(value)=>String(value||'').trim(),transactions=Array.isArray(state.bankTransactions)?state.bankTransactions:[],transactionId=clean(receipt.bankTransactionId),receiptId=clean(receipt.retentionReceiptId||receipt.id),explicit=transactionId?transactions.filter((row)=>clean(row.id)===transactionId):[];
-    if(explicit.length===1&&/^\d{4}-\d{2}$/.test(monthOf(explicit[0].date)))return monthOf(explicit[0].date);
+    const explicitMonth=explicit.length===1&&receiptDateMonth(explicit[0].date);
+    if(explicitMonth)return explicitMonth;
     const sourceTypes=retention?['retention_receipt']:['receipt','receivable_receipt'],linked=receiptId?transactions.filter((row)=>(clean(row.sourceId)===receiptId&&sourceTypes.includes(clean(row.sourceType).toLowerCase()))||(retention?clean(row.retentionReceiptId)===receiptId:clean(row.receiptId)===receiptId)):[];
-    return linked.length===1&&/^\d{4}-\d{2}$/.test(monthOf(linked[0].date))?monthOf(linked[0].date):monthOf(receipt.date)
+    return (linked.length===1&&receiptDateMonth(linked[0].date))||collectionMonth(receipt);
   }
-  function verifiedLegacyReceiptMonths(receivable,state){
-    const principal=store.num(receivable.legacyReceived),months=new Set();if(principal<=0)return months;const candidateMonths=new Set((state.bankTransactions||[]).map((row)=>monthOf(row.date)).filter((month)=>/^\d{4}-\d{2}$/.test(month))),isolatedState={...state,receivables:(state.receivables||[]).map((row)=>row===receivable?row:{...row,legacyReceived:0})};candidateMonths.forEach((month)=>{if(verifiedLegacyReceivablePrincipalForMonth(isolatedState,month)===principal)months.add(month)});return months
+  function verifiedLegacyReceiptMonths(receivable,state,review){
+    const principal=store.num(receivable.legacyReceived),months=new Set();
+    if(principal<=0)return months;
+    const blocked=new Set((review?.postingIssues||[]).map(issue=>issue.index));
+    const candidateMonths=new Set();
+    // Keep rejected entries in the ambiguity checks without using their dates.
+    const bankTransactions=(state.bankTransactions||[]).map((row,index)=>{
+      const month=receiptDateMonth(row.date);
+      if(!month||blocked.has(index)||review?.repeated?.has(row))return {...row,date:''};
+      candidateMonths.add(month);
+      return row;
+    });
+    const isolatedState={...state,bankTransactions,receivables:(state.receivables||[]).map((row)=>row===receivable?row:{...row,legacyReceived:0})};
+    candidateMonths.forEach((month)=>{if(verifiedLegacyReceivablePrincipalForMonth(isolatedState,month)===principal)months.add(month)});
+    return months;
   }
-  function receivableReceiptMonthsById(state){
-    const clean=(value)=>String(value||'').trim(),receivables=Array.isArray(state.receivables)?state.receivables:[],result=new Map(receivables.map((row)=>[clean(row.id),new Set()])),byId=new Map(receivables.map((row)=>[clean(row.id),row])),resolve=(row)=>{const direct=byId.get(clean(row.receivableId));if(direct)return direct;if(row.receivableId||!row.billingId)return null;const matches=receivables.filter((item)=>clean(item.billingId)===clean(row.billingId));return matches.length===1?matches[0]:null},add=(row,retention)=>{const receivable=resolve(row);if(!receivable)return;const month=actualReceiptMonth(row,state,retention);if(/^\d{4}-\d{2}$/.test(month))result.get(clean(receivable.id))?.add(month)};(state.receipts||[]).forEach((row)=>add(row,false));(state.retentionReceipts||[]).forEach((row)=>add(row,true));receivables.forEach((row)=>verifiedLegacyReceiptMonths(row,state).forEach((month)=>result.get(clean(row.id))?.add(month)));return result
+  function receivableReceiptMonthsById(state,basis=''){
+    const clean=value=>String(value||'').trim(),receivables=Array.isArray(state.receivables)?state.receivables:[];
+    const result=new Map(receivables.map(row=>[clean(row.id),new Set()]));
+    const byId=new Map(receivables.map(row=>[clean(row.id),row]));
+    const review=basis==='bank'?receiptHistoryReview(state):null;
+    const resolve=row=>{
+      const direct=byId.get(clean(row.receivableId));
+      if(direct)return direct;
+      if(row.receivableId||!row.billingId)return null;
+      const matches=receivables.filter(item=>clean(item.billingId)===clean(row.billingId));
+      return matches.length===1?matches[0]:null;
+    };
+    const add=(row,retention)=>{
+      const receivable=resolve(row);
+      if(!receivable)return;
+      let month;
+      if(basis==='bank'){
+        const entry=review?.byRow.get(row);
+        if(!entry||entry.issue||entry.matches.length!==1)return;
+        month=receiptDateMonth(entry.matches[0].date);
+      }else if(basis==='collection')month=collectionMonth(row);
+      else month=actualReceiptMonth(row,state,retention);
+      if(month)result.get(clean(receivable.id)).add(month);
+    };
+    (state.receipts||[]).forEach(row=>add(row,false));
+    (state.retentionReceipts||[]).forEach(row=>add(row,true));
+    // A legacy credit proves a bank date only. It cannot supply a collection day.
+    if(basis!=='collection'&&(basis!=='bank'||review))receivables.forEach(row=>{
+      verifiedLegacyReceiptMonths(row,state,review).forEach(month=>result.get(clean(row.id)).add(month));
+    });
+    return result;
   }
   const renderReceivablesWithRetention=renderReceivables;
   renderReceivables=function(){renderReceivablesWithRetention();if(!receivableActive)return;const state=store.getState(),month=monthOf(today()),retentionMonth=(state.retentionReceipts||[]).filter((row)=>monthOf(row.date)===month).reduce((sum,row)=>sum+store.num(row.amount),0),legacyMonth=verifiedLegacyReceivablePrincipalForMonth(state,month),monthCard=$$('.receivable-kpis article')[1];if(monthCard){const value=$('strong',monthCard);if(value)value.textContent=money(state.receipts.filter((row)=>monthOf(row.date)===month).reduce((sum,row)=>sum+store.num(row.amount),0)+retentionMonth+legacyMonth)}$$('[data-expand-receivable]').forEach((tr)=>{const id=tr.dataset.expandReceivable,ar=state.receivables.find((item)=>item.id===id);if(!ar)return;const row=receivableView(ar,state),actions=$('.receivable-actions',tr),status=$('.commission-status',tr),retentionCell=tr.children[8];if(status){status.textContent=row.status;status.classList.toggle('settled',row.status==='本期已收清'||row.status==='全部收清');status.classList.toggle('partial',row.status==='部分收款')}if(retentionCell&&row.retention>0){retentionCell.innerHTML=`<span class="retention-amount">${money(row.retentionOutstanding)}</span><span class="retention-status-badge ${row.retentionStatus}">${row.retentionOutstanding<=0?'已收回':row.retentionReceived>0?`已收 ${money(row.retentionReceived)} / 尚餘 ${money(row.retentionOutstanding)}`:'保留款待收'}</span>`}if(actions&&row.retentionOutstanding>0&&!$('[data-retention-receive]',actions)){const button=document.createElement('button');button.type='button';button.className='commission-secondary compact';button.dataset.retentionReceive=id;button.textContent='收回保留款';actions.insertBefore(button,$('[data-expand-button]',actions));button.onclick=(event)=>{event.stopPropagation();openRetentionReceipt(id)}}})};
@@ -553,7 +607,29 @@
   }
   const receivableViewTabs = [['outstanding', '待收款'], ['settled', '已沖銷完'], ['all', '全部']];
   const renderReceivablesWithViewTabs=renderReceivables;
-  renderReceivables=function(){renderReceivablesWithViewTabs();if(!receivableActive)return;const panel=$('#receivablesApp .commission-filters');if(!panel)return;panel.insertAdjacentHTML('afterbegin',`<div class="receivable-view-switch" role="group" aria-label="應收帳款查帳篩選">${receivableViewTabs.map(([value,label])=>`<button type="button" class="${receivableFilters.view===value?'is-active':''}" data-receivable-view="${value}" aria-pressed="${receivableFilters.view===value}">${label}</button>`).join('')}</div>`);const receivableMonth=$('#receivableMonth',panel),monthLabel=receivableMonth?.closest('label');if(monthLabel){const label=$('span',monthLabel);if(label)label.textContent='應收月份';monthLabel.insertAdjacentHTML('afterend',`<label><span>收款月份</span><input id="receivableReceiptMonth" type="month" value="${esc(receivableFilters.receiptMonth)}"></label>`)}const receiptMonth=$('#receivableReceiptMonth',panel);if(receiptMonth)receiptMonth.onchange=(event)=>{receivableFilters.receiptMonth=event.target.value;renderReceivables()};panel.insertAdjacentHTML('beforeend','<p class="receivable-filter-note" style="margin:10px 0 0;color:#718096;font-size:12px">應收月份＝請款／應收建立月份｜收款月份＝實際收款月份</p>');$$('[data-receivable-view]',panel).forEach((button)=>button.onclick=()=>{const value=button.dataset.receivableView;if(receivableFilters.view===value)return;receivableFilters.view=value;renderReceivables()});compactReceivableTable()};
+  const receiptBasisOptions=[['','入帳優先'],['collection','收款日（含代收）'],['bank','銀行入帳日']];
+  const receiptBasisHint='「入帳優先」在沒有入帳日時按收款日查詢。查員工代收日請選「收款日」，查已核對的繳回款請選「銀行入帳日」。';
+  renderReceivables=function(){
+    renderReceivablesWithViewTabs();
+    if(!receivableActive)return;
+    const panel=$('#receivablesApp .commission-filters');
+    if(!panel)return;
+    panel.insertAdjacentHTML('afterbegin',`<div class="receivable-view-switch" role="group" aria-label="應收帳款查帳篩選">${receivableViewTabs.map(([value,label])=>`<button type="button" class="${receivableFilters.view===value?'is-active':''}" data-receivable-view="${value}" aria-pressed="${receivableFilters.view===value}">${label}</button>`).join('')}</div>`);
+    const monthLabel=$('#receivableMonth',panel)?.closest('label');
+    if(monthLabel){
+      const label=$('span',monthLabel);
+      if(label)label.textContent='應收月份';
+      const options=receiptBasisOptions.map(([value,text])=>`<option value="${value}" ${value===receivableFilters.receiptBasis?'selected':''}>${text}</option>`).join('');
+      monthLabel.insertAdjacentHTML('afterend',`<label><span>月份依據</span><select id="receivableReceiptBasis">${options}</select></label><label><span>收款月份</span><input id="receivableReceiptMonth" type="month" value="${esc(receivableFilters.receiptMonth)}"></label>`);
+    }
+    for(const [id,key] of [['receivableReceiptMonth','receiptMonth'],['receivableReceiptBasis','receiptBasis']]){
+      const control=$('#'+id,panel);
+      if(control)control.onchange=()=>{receivableFilters[key]=control.value;renderReceivables()};
+    }
+    panel.insertAdjacentHTML('beforeend','<p class="receivable-filter-note" style="margin:10px 0 0;color:#718096;font-size:12px">應收月份按請款／應收建立日。'+receiptBasisHint+'</p>');
+    $$('[data-receivable-view]',panel).forEach((button)=>button.onclick=()=>{const value=button.dataset.receivableView;if(receivableFilters.view===value)return;receivableFilters.view=value;renderReceivables()});
+    compactReceivableTable();
+  };
   const customerDeductionCategories=store.CUSTOMER_DEDUCTION_CATEGORIES||['垃圾清運費','清潔費','修繕／缺失扣款','管理費／水電','工安／罰款','代墊／代扣','其他扣款'];
   function deductionOptions(selected){return customerDeductionCategories.map((value)=>'<option '+(value===selected?'selected':'')+'>'+esc(value)+'</option>').join('')}
   function deductionRowMarkup(row={}){return '<div class="customer-deduction-row" data-deduction-id="'+esc(row.id||'')+'"><label><span>類別</span><select name="deductionCategory">'+deductionOptions(row.category||customerDeductionCategories[0])+'</select></label><label><span>金額</span><input name="deductionAmount" type="number" min="1" step="1" value="'+(store.num(row.amount)||'')+'" placeholder="0"></label><label class="customer-deduction-note"><span>說明／備註</span><input name="deductionNote" value="'+esc(row.note||'')+'" placeholder="扣款原因或說明"></label><button type="button" class="customer-deduction-remove" aria-label="刪除此扣款">刪除</button></div>'}
@@ -928,13 +1004,17 @@
       return {id:receipt.retentionReceiptId||receipt.id,chequeId:receipt.chequeId,chequeNumber:receipt.chequeNumber,values:[receipt.date||'—',money(receipt.amount),label,receipt.paymentMethod||'銀行轉帳',money(receipt.fee),receipt.note||'—']};
     });
   }
-  function receivableHistoryPresentation(state,id){
-    const key=String(id);
+  function receiptHistoryReview(state){
     if(historyState!==state){
       historyState=state;
       receivableHistoryPresentations.clear();
       historyReview=window.KusheBanks?.receiptReview?.(state);
     }
+    return historyReview;
+  }
+  function receivableHistoryPresentation(state,id){
+    const key=String(id);
+    receiptHistoryReview(state);
     if(receivableHistoryPresentations.has(key))return receivableHistoryPresentations.get(key);
     const history=receivablePaymentHistory(state,id),retentionHistory=receivableRetentionHistory(state,id);
     const presentation={history,payments:buildPaymentPresentation(history,state,historyReview),
@@ -984,6 +1064,7 @@
     holder.append(mobileReceivableSection('本期收款紀錄',model.payments,['收款日期','客戶付款','客戶扣款','本次沖銷','銀行／代收狀態','銀行實際入帳','備註'],id,'payment'));
     if(model.retention>0||model.retentions.length)holder.append(mobileReceivableSection('保留款收回紀錄',model.retentions,['收回日期','本次收回','銀行帳戶','收款方式','手續費','備註'],id,'retention'));
   }
+  let mobileReceivableMoreOpen=false;
   function renderMobileReceivableFilters(panel,state){
     const bar=mobileReceivableNode('div','mobile-filter-bar');
     const control=(label,key,tag,options)=>{
@@ -991,6 +1072,8 @@
       const input=document.createElement(tag);
       if(tag==='input'){input.type=key==='query'?'search':'month';if(key==='query')input.placeholder='請款單、客戶、案場、發票'}
       else options.forEach(([value,text])=>{const option=document.createElement('option');option.value=value;option.textContent=text;input.append(option)});
+      if(key==='receiptMonth')input.id='mobileReceivableReceiptMonth';
+      if(key==='receiptBasis')input.id='mobileReceivableReceiptBasis';
       input.value=receivableFilters[key]||'';
       if(key==='query')bindImeSafeSearch(input,(value)=>{receivableFilters[key]=value},renderReceivables,160);
       else input.addEventListener('change',()=>{receivableFilters[key]=input.value;renderReceivables()});
@@ -1010,7 +1093,10 @@
     bar.append(common);
     const more=mobileReceivableNode('details','mobile-filter-more');more.append(mobileReceivableNode('summary','','更多篩選'));
     const master=(name,label)=>[['','全部'+label],...store.masterOptions(name).map(row=>[String(row.id),row.name||'—'])];
-    more.append(control('收款月份','receiptMonth','input'),control('客戶','customer','select',master('customers','客戶')),control('案場','project','select',master('projects','案場')));
+    more.open=mobileReceivableMoreOpen;
+    more.addEventListener('toggle',()=>{if(more.isConnected)mobileReceivableMoreOpen=more.open});
+    more.append(control('月份依據','receiptBasis','select',receiptBasisOptions),control('收款月份','receiptMonth','input'));
+    more.append(control('客戶','customer','select',master('customers','客戶')),control('案場','project','select',master('projects','案場')));
     more.append(control('逾期','overdue','select',[['','全部'],['overdue','只看逾期']]),control('發票狀態','invoice','select',[['','全部發票狀態'],['no_invoice','免開發票'],['invoice_pending','待開發票'],['invoiced','已開發票']]));
     bar.append(more);panel.append(bar);
   }
@@ -1021,9 +1107,7 @@
     historyState=historyReview=null;
     const result=renderReceivablesBeforeMobilePilot();if(!receivableActive)return result;
     const app=$('#receivablesApp'),panel=$('.commission-filters',app),list=$('.billing-list-panel',app),state=store.getState();
-    const review=window.KusheBanks?.receiptReview?.(state);
-    historyState=state;
-    historyReview=review;
+    const review=receiptHistoryReview(state);
     const card=$$('.receivable-kpis article',app)[1];
     if(card && [...(review?.gaps?.values()||[])].some(issue=>issue.months.includes(monthOf(today())))){
       $('strong',card).textContent='待核對';
@@ -1104,7 +1188,10 @@
       const handoverBank=(state.banks||[]).find((row)=>String(row.id||'')===String(receipt.handoverBankId||receipt.bankAccountId||receipt.bankId||''));
       return {receipt,receivableId:String(receipt.receivableId||''),date:String(receipt.collectedAt||receipt.date||''),employeeId:String(receipt.collectorEmployeeId||''),employeeName:identity.employee,identity,projectId,projectName:ar?.projectName||billing?.projectName||project?.name||'—',customerName:store.customerDisplayName?.(receipt,ar?.customerName||billing?.customerName||'—',state)??(ar?.customerName||billing?.customerName||customer?.name||'—'),billingNo:ar?.sourceNo||billing?.number||'—',amount:store.receiptCashAmount(receipt),status,issue,statusLabel:issue?'待核對':employeeCashStatusLabel(receipt),handoverDate:String(receipt.handedOverAt||receipt.handoverDate||''),handoverBankName:handoverBank?.name||handoverBank?.bank||handoverBank?.account||''};
     }).filter((row)=>{
-      const filterDate=employeeCashFilters.monthBasis==='handover'?row.handoverDate:row.date;if(employeeCashFilters.month&&monthOf(filterDate)!==employeeCashFilters.month)return false;
+      if(employeeCashFilters.month){
+        const month=employeeCashFilters.monthBasis==='handover'?receiptDateMonth(row.handoverDate):collectionMonth(row.receipt);
+        if(month!==employeeCashFilters.month)return false;
+      }
       if(employeeCashFilters.employee&&row.employeeId!==employeeCashFilters.employee)return false;
       if(employeeCashFilters.project&&row.projectId!==employeeCashFilters.project)return false;
       if(employeeCashFilters.status&&row.status!==employeeCashFilters.status)return false;
