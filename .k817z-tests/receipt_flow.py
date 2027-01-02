@@ -40,6 +40,14 @@ def check_overview(page, mobile):
 
     tabs = app.locator('.mobile-filter-views' if mobile else '.receivable-view-switch')
     current = tabs.locator('button').first
+    assert tabs.locator('.ar-count').count() == 4 and app.locator('.ar-stats').is_visible()
+    assert tabs.evaluate('e=>e.scrollWidth <= e.clientWidth+1')
+    assert app.evaluate('e=>e.scrollWidth <= e.clientWidth+1')
+    output = os.getenv('K817Z_SCREENSHOTS')
+    if output:
+        page.evaluate('window.scrollTo(0,0)')
+        page.mouse.move(0,0)
+        page.screenshot(path=Path(output) / ('form-mobile.png' if mobile else 'form-desktop.png'), animations='disabled')
     held = tabs.locator('[data-ar-held]')
     assert current.get_attribute('aria-pressed') == 'true'
     held.tap() if mobile else held.click()
@@ -60,6 +68,9 @@ def check_overview(page, mobile):
     search.fill(PREFIX + 'NO-B')
     a.wait_for(state='hidden')
     assert b.is_visible() and app.locator('.ar-record:visible').count() == 1
+    b.locator('.ar-k342-hero').wait_for()
+    assert b.evaluate('e=>e.open') and not page.locator('#receiptEditorForm').count()
+    assert '$80,000' in app.locator('.ar-list-heading').inner_text()
     for field, amount in totals.items():
         assert app.locator(f'.ar-glance-{field} strong').text_content().strip() == amount
     search.fill('')

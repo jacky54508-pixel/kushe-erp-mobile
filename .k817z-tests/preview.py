@@ -16,11 +16,22 @@ window.previewReceipt = model => {
   const money = n => '$' + n.toLocaleString('en-US');
   document.querySelector('#trial-doc').textContent = model.projectName + ' · ' + model.sourceNo;
   document.querySelector('#trial-due').textContent = money(due);
+  document.querySelector('#trial-retained').textContent = model.retentionOutstanding
+    ? '另有保留款 ' + money(model.retentionOutstanding) + '，不列入本次試算。' : '';
   input.max = input.value = String(due);
   input.oninput = () => {
     document.querySelector('#trial-result').textContent = input.checkValidity()
       ? '試算後本期未收　' + money(due - input.valueAsNumber)
       : '請輸入 1 至 ' + money(due) + ' 的整數金額';
+  };
+  const total = models.filter(m => m.row.customer === model.row.customer && m.row.project === model.row.project)
+    .reduce((sum, m) => sum + m.outstanding, 0);
+  const recalc = input.oninput;
+  input.oninput = () => {
+    recalc();
+    if (total > due && input.checkValidity()) {
+      document.querySelector('#trial-result').textContent += '，案場未收 ' + money(total - input.valueAsNumber);
+    }
   };
   input.oninput();
   document.querySelector('#trial-close').onclick = () => dialog.close();
@@ -79,7 +90,7 @@ FIXTURE = r"""
     bar.append(tabs, search);
     root.prepend(kpis, bar);
   }
-  function include(model) {
+  function include(model, {view,query}) {
     const open = model.outstanding > 0 || model.retentionOutstanding > 0;
     if (view === 'outstanding' && !open || view === 'settled' && open) return false;
     return [model.projectName, model.customerName, model.sourceNo]
@@ -102,10 +113,15 @@ def build():
     setup = ('rows => {\n' + fixture[fixture.index('  const root = '):fixture.index('    if (!filter) {')]
              + fixture[fixture.index('    KusheReceivableList.mount('):])
     setup = setup.replace('  window.renderList =', FIXTURE + '  window.renderList =')
-    setup = setup.replace('    const table =', '    filters();\n    const table =')
-    setup = setup.replace('      visible.set(model.id,model);', '      if (include(model)) visible.set(model.id,model); else continue;')
-    setup = setup.replace('    KusheReceivableList.mount(root,visible,ui);', '''    KusheReceivableList.mount(root,visible,ui);
-    if (!visible.size) root.querySelector('.billing-list-panel').textContent = '沒有符合條件的單據。';''')
+    setup = setup.replace('    const table =', '''    filters();
+    const all = models.map(m => ({...m.row, sourceNo:m.sourceNo, outstanding:m.outstanding,
+      projectName:m.projectName, customerName:m.customerName}));
+    const plan = KusheReceivableOverview.select(all, {view, query}, f=>all.filter(m=>include(m,f)));
+    const allowed = new Set(plan.rows.map(r => r.id));
+    ui.overview = plan.overview;
+    ui.clearQuery = () => {query = ''};
+    const table =''')
+    setup = setup.replace('      visible.set(model.id,model);', '      if (allowed.has(model.id)) visible.set(model.id,model); else continue;')
     scripts += '\n(' + setup + ')(' + json.dumps(test['ROWS'], ensure_ascii=False) + ');\n' + DEMO
     assert not re.search(r'fetch\(|XMLHttpRequest|indexedDB|localStorage|sessionStorage|supabase|</script>|\.setItem\(|window\.open\(|WebSocket|https?:|navigator\.|document\.cookie', scripts, re.I)
     assert not re.search(r'@import|url\s*\(|</style>', styles, re.I)
@@ -128,9 +144,9 @@ body{margin:0;background:#f1f5f9;color:#153650;font:16px/1.5 system-ui,"Microsof
 .preview-intro{padding:22px 0 16px}
 .preview-intro h1{font-size:24px;margin:0 0 6px;line-height:1.4}
 .preview-intro p{font-size:15px;margin:0;color:#425b71}
-#receivablesApp .billing-list-panel{border-radius:10px;background:white;box-shadow:0 1px 4px #1736500c;border:1px solid #d4e0ec;padding:0;margin:0;overflow:clip}
+#receivablesApp .billing-list-panel{border-radius:0 0 14px 14px;background:white;box-shadow:0 1px 4px #1736500c;border:1px solid #d4e0ec;padding:0;margin:0;overflow:clip}
 #receivablesApp .ar-record-body > .ar-desktop:has(.receivable-actions-cell),#receivablesApp .ar-record-body > .ar-mobile{display:none}
-#appShell #receivablesApp .commission-filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;justify-content:space-between;margin:0 0 12px}
+#appShell #receivablesApp .commission-filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;justify-content:space-between;margin:0;border:1px solid #d4e0ec;border-bottom:0;border-radius:14px 14px 0 0}
 #appShell #receivablesApp .ar-overview{display:none}
 .receivable-view-switch{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .receivable-view-switch button{font:600 .9rem/1.35 system-ui;min-height:44px;border:0;border-bottom:3px solid transparent;background:transparent;color:#516a82;cursor:pointer}
@@ -142,16 +158,19 @@ body{margin:0;background:#f1f5f9;color:#153650;font:16px/1.5 system-ui,"Microsof
 #trial p{margin:8px 0 18px}#trial label{display:block;font-size:14px;margin-bottom:5px}
 #trial input,#trial button{width:100%;min-height:46px;border:1px solid #a0bbd0;border-radius:8px;padding:8px 12px;font-size:17px}
 #trial button{background:#125f9f;color:white;cursor:pointer;border:0;font-weight:600}#trial-result{font-size:15px;color:#0e6b5b}
+#appShell #receivablesApp .ar-glance{padding:24px 0 20px}
+#appShell #receivablesApp .ar-list:not(.ar-searching) .ar-list-heading{display:none}
+#appShell #receivablesApp .commission-filters{background:white;padding:12px 18px}
+@media(max-width:620px){#appShell #receivablesApp .commission-filters{padding:8px 10px}}
 .preview-note{font-size:13px;color:#526b80;margin:16px 0 30px}
 @media(max-width:620px){.wrap{width:calc(100% - 24px)}.preview-intro h1{font-size:21px}.preview-intro p{font-size:14px}.preview-intro{padding:14px 0}}
 </style>
 <style>"""+styles+"""</style></head>
 <body data-route="receivables">
 <div id="appShell"><div class="page-frame">
-<header class="preview-bar"><div class="wrap"><b>酷舍 ERP</b><span>離線試用　／　虛構資料</span></div></header>
+<header class="preview-bar"><div class="wrap"><b>酷舍 ERP　｜　應收帳款</b><span>離線試用　／　虛構資料</span></div></header>
 <main class="app-view commissions-view is-active wrap" id="receivablesView" data-view="receivables">
-<div class="preview-intro"><h1>應收帳款</h1>
-<p>直接點「收款」試算金額。若有多張請款單，先選要收的那一張。</p></div>
+
 <div id="receivablesApp" aria-live="polite"></div>
 <noscript>請下載後用瀏覽器開啟，並允許此離線頁面執行 JavaScript。</noscript>
 <p class="preview-note">點案場可切換明細，點單號可看請款金額。此頁只做試算，不會儲存或連線到正式系統。</p>
@@ -161,6 +180,7 @@ body{margin:0;background:#f1f5f9;color:#153650;font:16px/1.5 system-ui,"Microsof
 <h2 id="trial-title">收款</h2>
 <p id="trial-doc"></p>
 <p>本期未收　<b id="trial-due"></b></p>
+<span id="trial-retained"></span>
 <label for="trial-amount">本次收款金額（元）</label>
 <input id="trial-amount" inputmode="numeric" type="number" required min="1" step="1">
 <p id="trial-result" aria-live="polite"></p>
@@ -192,6 +212,9 @@ if __name__ == '__main__':
                 assert rows.count() == 5 and not listing.locator('details[open]').count()
                 assert page.locator('.ar-glance-due strong').inner_text() == '$706,600'
                 assert page.locator('.ar-glance-held strong').inner_text() == '$12,000'
+                assert page.locator('.ar-stats').inner_text() == '5 個案場 · 7 張待收'
+                assert page.locator('.ar-count').all_text_contents() == ['5','1','1','6']
+                assert '另有保留款' in rows.first.locator(':scope > summary').inner_text()
                 assert rows.first.locator(':scope > summary').inner_text().find('$314,000') >= 0
                 assert rows.locator(':scope > summary .ar-collect-slot button:visible').count() == 5
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
@@ -205,13 +228,23 @@ if __name__ == '__main__':
                 assert rows.count() == 1 and '$12,000' in rows.first.locator(':scope > summary').inner_text()
                 assert not listing.locator('.ar-quick-receive, .ar-choose-bill').count()
                 page.locator('[data-receivable-view="settled"]').click()
-                assert rows.count() == 2 and not listing.locator('.ar-quick-receive').count()
+                assert rows.count() == 1 and '沐澤商辦大樓' in rows.first.inner_text()
+                assert not listing.locator('.ar-quick-receive').count()
                 page.locator('[data-receivable-view="all"]').click()
-                assert rows.count() == 6
+                assert rows.count() == 6 and listing.locator('[data-ar-record="ar:A3"]').count() == 1
                 page.locator('#receivableQuery').fill('B20261223')
-                assert rows.count() == 1
+                assert rows.count() == 1 and '$314,000' in rows.first.inner_text()
+                assert '$314,000' in listing.locator('.ar-list-heading').inner_text()
                 assert page.locator('.ar-glance-due strong').inner_text() == '$706,600'
-                page.locator('#receivableQuery').fill('')
+                page.locator('#receivableQuery').fill('b20261223-001')
+                assert listing.locator('[data-ar-record="ar:A2"][open]').count() == 1
+                listing.locator('[data-ar-record="ar:A2"] .ar-k342-hero').wait_for()
+                assert listing.locator('[data-ar-record="ar:A1"]').is_visible()
+                assert not page.locator('dialog').is_visible()
+                page.locator('#receivableQuery').fill('SYN-NO-MATCH')
+                assert rows.count() == 0
+                page.locator('.ar-empty button').click()
+                assert rows.count() == 6 and not page.locator('#receivableQuery').input_value()
                 page.locator('.ar-glance-held').click()
                 assert rows.count() == 1
                 page.locator('[data-receivable-view="outstanding"]').click()
@@ -221,8 +254,10 @@ if __name__ == '__main__':
                 trigger.tap() if width == 390 else trigger.click()
                 assert '20261223' in page.locator('#trial-doc').inner_text()
                 assert page.locator('#trial-amount').input_value() == '128000'
+                assert '$12,000' in page.locator('#trial-retained').inner_text()
                 page.locator('#trial-amount').fill('28000')
                 assert '$100,000' in page.locator('#trial-result').inner_text()
+                assert '$286,000' in page.locator('#trial-result').inner_text()
                 page.locator('#trial-amount').fill('128001')
                 assert not page.locator('#trial-amount').evaluate('e=>e.checkValidity()')
                 page.locator('#trial-close').click()

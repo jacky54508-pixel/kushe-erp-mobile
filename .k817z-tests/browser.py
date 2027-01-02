@@ -315,6 +315,44 @@ def verify(page, mobile, output):
       window.models = original;
       renderList();
     }""")
+    # The original editor reserves pending current-period cheques even when
+    # no allowance projection exists. Reservations must not reduce the displayed debt.
+    page.evaluate("""() => {
+      const original = models, calls = collections.length;
+      const bill = original.find(m => m.id === 'A2');
+      const paid = original.find(m => m.id === 'D');
+      const pending = reservedAmount => ({status:'pending', reservedAmount});
+      const held = {...pending(12000), purpose:'retention'};
+      const check = (label, source, tickets, expected, settlement) => {
+        const row = {...source.row, receivableCheques:tickets,
+          financial:settlement ? {valid:true, settlement} : null};
+        window.models = [{...source, row}];
+        renderList(row.project);
+        const record = document.querySelector('[data-ar-record="ar:' + source.id + '"]');
+        if (!record || record.querySelectorAll('.ar-quick-receive').length !== Number(expected))
+          throw Error(label + ': incorrect receipt shortcut');
+        if (record.querySelector('.ar-open-amount strong').textContent !==
+            '$' + source.outstanding.toLocaleString('en-US'))
+          throw Error(label + ': cheque was counted as a payment');
+        if (collections.length !== calls) throw Error(label + ': unexpected receipt action');
+      };
+      try {
+        check('fully reserved', bill, [pending(128000)], false);
+        check('combined reservations', bill, [pending(90000), pending(38000)], false);
+        check('partially reserved', bill, [pending(90000)], true);
+        check('retention only', bill, [held], true);
+        check('separate retention', bill, [pending(116000), held], true);
+        check('cleared or cancelled', bill, [{status:'cleared', reservedAmount:100000},
+          {status:'cancelled', reservedAmount:28000}], true);
+        check('already paid', paid, [], false);
+        check('projected reservation', bill, [], false, {pendingChequeReserved:128000});
+        check('projected available', bill, [pending(90000)], true,
+          {available:38000, pendingChequeReserved:90000});
+      } finally {
+        window.models = original;
+        renderList();
+      }
+    }""")
 
 
 def run(browser, markup, mobile, output):

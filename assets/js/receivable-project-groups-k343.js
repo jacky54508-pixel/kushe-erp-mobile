@@ -5,7 +5,7 @@
   const previous = window.KusheReceivableList;
   if (!previous || typeof previous.mount !== 'function') return;
 
-  let activeKey = '';
+  let activeKey = '', lastMode = '', lastQuery = '';
   let listNumber = 0;
   const openDocuments = new Set();
   let groupingEnabled = true; // K34.4 view mode only; defaults to previous K34.3A behavior.
@@ -79,9 +79,11 @@
     const amount = valid ? gross.reduce((a, b) => a + b, 0) : null;
     const outstanding = valid ? due.reduce((a, b) => a + b, 0) : null;
     const [status, tone] = groupStatus(group.records, outstanding, valid);
-    const label = group.records.every(r => !r.dataset.arRecord.startsWith('group:'))
+    let label = group.records.every(r => !r.dataset.arRecord.startsWith('group:'))
       ? '張原請款' : '筆請款／合併文件';
 
+    if (label === '張原請款' && group.view === 'outstanding' && valid) label = '張待收';
+    if (label === '張原請款' && group.held && valid) label = '張保留款';
     const summary = element('summary', 'ar-k343-project-summary');
     const identity = element('span', 'ar-k343-project-identity');
     identity.append(element('strong', '', group.projectName || '未命名案場'),
@@ -131,6 +133,7 @@
     for (const key of selected) {
       const group = groups.get(key);
       group.held = list.classList.contains('ar-held-view');
+      group.view = list.dataset.arView;
       const wrapper = element('details', 'ar-k343-project-group ar-k3442-hierarchy');
       wrapper.dataset.arProjectKey = key;
       wrapper.open = group.records.some(r => r.open);
@@ -139,7 +142,7 @@
       const hint = element('summary', 'ar-k3442-info-trigger', 'ⓘ 帳款說明');
       hint.setAttribute('aria-label', '展開帳款彙總說明');
       note.append(hint, element('p', 'ar-k3442-info-body',
-        '上方總額涵蓋全部案場，保留款另計。清單只顯示符合篩選的單據。每張原單與既有合併文件仍獨立保存，收款與核對請逐張原單辦理。'));
+        '上方總額涵蓋全部案場，保留款另計。已結清以整個案場判斷。搜尋單號會列出同案場符合篩選的單據。每張原單與既有合併文件仍獨立保存，收款與核對請逐張原單辦理。'));
       wrapper.append(groupSummary(group, ui.money), note);
       const children = element('div', 'ar-k343-project-records');
       wrapper.append(children);
@@ -200,6 +203,20 @@
     // Only peers share a native disclosure name. Invoice, receipt and source
     // details inside the active project remain independently expandable.
     const name = 'ar-project-' + (++listNumber);
+    const exact = list.querySelector('.ar-record[data-ar-exact]');
+    const mode = list.dataset.arView;
+    const query = list.closest('#receivablesApp')?.querySelector('#receivableQuery')?.value || '';
+    if (lastMode !== mode || lastQuery !== query) {
+      activeKey = '';
+      openDocuments.clear();
+    }
+    lastMode = mode;
+    lastQuery = query;
+    if (exact) {
+      const target = exact.closest('.ar-k343-project-group') || exact;
+      activeKey = rowKey(target);
+      if (target !== exact) openDocuments.add(exact.dataset.arRecord);
+    }
     const restored = rows.find(row => rowKey(row) === activeKey);
     for (const row of rows) {
       row.setAttribute('name', name);

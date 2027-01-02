@@ -94,7 +94,62 @@
   // Keep the native filter handlers (including IME search) and split its
   // presentation only. A merged document stays a single filter unit.
   let heldOnly = false;
-  function balanceViews(root) {
+  // Compute the four project counts before applying the query. No names are
+  // used as project IDs. An ambiguous external document remains its own unit.
+  function select(all, filters, selectRows, groups = [], gaps) {
+    if (filters.view === 'employee_cash') {
+      heldOnly = false;
+      return;
+    }
+    const key = row => {
+      const id = field => String(row[field] || row[field+'Id'] || row.billing?.[field] ||
+        row.billing?.[field+'Id'] || '').trim();
+      const customer = id('customer'), project = id('project');
+      return customer && project ? JSON.stringify([customer, project]) : 'ar:' + row.id;
+    };
+    const byId = new Map(all.map(row => [String(row.id), row]));
+    const merged = new Map();
+    for (const group of groups) {
+      const members = group.ids.map(id => byId.get(String(id))).filter(Boolean);
+      const matches = new Set(members.filter(r => String(r.projectName).trim() === String(group.projectName).trim()
+        && String(r.customerName).trim() === String(group.customerName).trim()).map(key));
+      const target = matches.size === 1 ? [...matches][0] : 'group:' + group.id;
+      for (const m of members) merged.set(m, target);
+    }
+    const project = row => merged.get(row) || key(row);
+    const projects = new Map();
+    let documents = 0;
+    for (const row of all) {
+      const id = project(row);
+      if (!projects.has(id)) projects.set(id, {due: false, held: false, review: false});
+      const p = projects.get(id);
+      if (row.outstanding > 0) { p.due = true; documents++; }
+      if (row.retentionOutstanding > 0) p.held = true;
+      if (row.financial?.valid === false || gaps?.has(String(row.id).trim()) ||
+          ![row.outstanding, row.retentionOutstanding].every(n => Number.isFinite(n) && n >= 0)) p.review = true;
+    }
+    const settled = p => !p.review && !p.due && !p.held;
+    const values = [...projects.values()];
+    const counts = [values.filter(p => p.due).length, values.filter(p => p.held).length,
+      values.filter(settled).length, values.length];
+    const query = filters.query.trim().toLowerCase();
+    const eligible = row => filters.view !== 'settled' || settled(projects.get(project(row)));
+    let rows = selectRows(filters).filter(eligible);
+    const matches = query ? rows.filter(r => String(r.sourceNo || '').toLowerCase().includes(query) &&
+      (filters.view !== 'outstanding' || (heldOnly ? r.retentionOutstanding : r.outstanding) > 0)) : [];
+    // A document number selects its project. Keep month, customer, invoice,
+    // receipt-date and other filters. Never break a merged document apart.
+    if (matches.length) {
+      const keys = new Set(matches.map(project)), hits = new Set(rows);
+      rows = selectRows({...filters, query:''}).filter(r => hits.has(r) || keys.has(project(r)));
+    }
+    const exact = matches.filter(r => String(r.sourceNo || '').toLowerCase() === query && !merged.has(r));
+    const heldIds = new Set(rows.filter(r => projects.get(project(r)).held).map(r => String(r.id)));
+    return {rows, overview:{counts, documents, heldIds, exactId:exact.length === 1 ? String(exact[0].id) : ''}};
+  }
+  window.KusheReceivableOverview = Object.freeze({select});
+
+  function balanceViews(root, ui) {
     const choices = root.querySelector('.receivable-view-switch');
     const current = choices?.querySelector('[data-receivable-view="outstanding"]');
     if (!current) return '';
@@ -103,13 +158,14 @@
 
     const show = (held) => {
       if (heldOnly === held && view === 'outstanding') return;
+      ui.clearQuery?.();
       heldOnly = held;
       if (view === 'outstanding') window.KusheReceivables.render();
       else current.click();
     };
     for (const bar of [choices, root.querySelector('.mobile-filter-views')]) {
       if (!bar) continue;
-      const [due, settled] = bar.querySelectorAll('button');
+      const [due, settled, all] = bar.querySelectorAll('button');
       if (!due || !settled) continue;
       due.textContent = '待收';
       settled.textContent = '已結清';
@@ -118,6 +174,13 @@
       held.dataset.arHeld = '';
       held.addEventListener('click', () => show(true));
       due.after(held);
+      for (const [i, tab] of [due, held, settled, all].entries()) {
+        if (!tab) continue;
+        if (ui.overview) tab.append(node('span', 'ar-count', ui.overview.counts[i]));
+        if (tab !== held) tab.addEventListener('click', () => {
+          if (tab.getAttribute('aria-pressed') !== 'true') ui.clearQuery?.();
+        }, true);
+      }
       if (view === 'outstanding') {
         due.addEventListener('click', () => show(false));
         due.classList.toggle('is-active', !heldOnly);
@@ -135,7 +198,10 @@
     if (open && retained) {
       const header = node('section', 'ar-glance');
       const due = node('div', 'ar-glance-due');
-      due.append(node('span', '', '本期未收 · 全部案場'), node('strong', '', open.textContent));
+      due.append(node('span', '', '本期未收'), node('strong', '', open.textContent));
+      if (ui.overview) due.append(node('span', 'ar-stats',
+        ui.overview.counts[0] + ' 個案場 · ' + ui.overview.documents + ' 張待收'));
+      due.title = '全部案場，未套用下方篩選';
       const held = node('button', 'ar-glance-held');
       held.type = 'button';
       held.append(node('span', '', '保留款另計'), node('strong', '', retained.textContent));
@@ -207,7 +273,7 @@
   }
 
   function mount(root, models, ui) {
-    const view = balanceViews(root);
+    const view = balanceViews(root, ui);
     compactControls(root);
     const panel = root.querySelector('.billing-list-panel');
     const wrap = panel?.querySelector(':scope > .commission-table-wrap');
@@ -217,19 +283,21 @@
 
     // Pair the two already-filtered renderings in display order. A grouped
     // document owns its originals, so it appears exactly once in this list.
-    const cards = new Map(Array.from(mobile.children, card => [
+    const sourceCards = [...mobile.children].filter(card => !card.matches('p.mobile-detail-item'));
+    const cards = new Map(sourceCards.map(card => [
       card.dataset.bgGroup ? 'group:' + card.dataset.bgGroup : 'ar:' + card.dataset.mobileReceivable, card
     ]));
     const entries = [];
     for (const row of table.tBodies[0].rows) {
       if (row.matches('[data-bg-details], [data-receipt-detail]')) continue;
+      if (!cards.size && row.querySelector(':scope > td.billing-empty')) continue;
       const group = row.dataset.bgGroup, id = group || row.dataset.expandReceivable;
       const key = (group ? 'group:' : 'ar:') + id;
       const card = cards.get(key), model = models.get(id);
       if (!card || (group ? !card.hasAttribute('data-billing-amount') : !model)) return;
       entries.push({row, card, model, group, key});
     }
-    if (!entries.length || entries.length !== cards.size) return;
+    if (entries.length !== cards.size || cards.size !== sourceCards.length) return;
 
     const list = node('div', 'ar-list');
     const held = view === 'held';
@@ -240,7 +308,7 @@
       .filter(item => held ? item.held !== 0 : view !== 'outstanding' || item.due !== 0);
     const column = held ? '保留款待收' : labels[2];
     const heading = node('div', 'ar-list-heading');
-    const title = {held: '保留款待收', settled: '已結清原單', outstanding: '待收案場'};
+    const title = {held: '保留款待收', settled: '已結清案場', outstanding: '待收案場'};
     heading.append(node('h2', '', title[view] || '全部帳款'), node('span', '', shown.length + ' 筆'));
     list.append(heading);
     const columns = node('div', 'ar-columns');
@@ -248,10 +316,27 @@
     labels.forEach((label, i) => columns.append(node('span', '', i === 2 ? column : label)));
     list.append(columns);
 
-    if (!shown.length) list.append(node('p', 'ar-empty', held ? '目前沒有待收保留款。' : '目前沒有本期未收款。'));
+    if (!shown.length) {
+      const empty = node('p', 'ar-empty');
+      empty.append(node('span', '', '此篩選條件下沒有應收帳款。'));
+      const active = root.querySelector('.ar-filter-fields :is(input,select)') &&
+        [...root.querySelectorAll('.ar-filter-fields input,.ar-filter-fields select')].some(field => field.value);
+      const reset = node('button', '', active ? '清除搜尋並查看篩選結果' : '查看全部案場');
+      reset.type = 'button';
+      reset.onclick = () => {
+        ui.clearQuery?.();
+        const all = root.querySelector('[data-receivable-view="all"]');
+        if (view !== 'all' && all) all.click();
+        else window.KusheReceivables?.render();
+      };
+      empty.append(reset);
+      list.append(empty);
+    }
     for (const {row, card, model, group, key, due, held: retention} of shown) {
       const record = node('details', 'ar-record');
       record.dataset.arRecord = key;
+      if (ui.overview?.heldIds.has(String(model?.id)) || retention > 0) record.dataset.arHasHeld = 'true';
+      if (!group && ui.overview?.exactId === String(model.id)) record.dataset.arExact = 'true';
       const body = node('div', 'ar-record-body');
       const desktop = node('div', 'ar-desktop');
       const desktopTable = node('table', 'commission-table receivable-table');
